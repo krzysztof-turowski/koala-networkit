@@ -1,3 +1,5 @@
+#include <concepts>
+
 #include <cstdint>
 #include <iostream>
 #include <map>
@@ -5,24 +7,19 @@
 #include <string>
 
 #include "benchmark/utils.hpp"
-#include "vertex_cover/BakerKOuterplanarGraphVertexCover.hpp"
-#include "vertex_cover/BakerPlanarGraphVertexCover.hpp"
+#include "decomposition/KatsikarelisKOuterplanarTreewidth.hpp"
 #include "vertex_cover/PlanarVertexCover.hpp"
+#include "vertex_cover/planar/BakerKOuterplanarGraphVertexCover.hpp"
+#include "vertex_cover/planar/BakerPlanarGraphVertexCover.hpp"
+#include "vertex_cover/planar/BodlaenderFixedTreewidthVertexCover.hpp"
+#include "vertex_cover/planar/BodlaenderPlanarGraphVertexCover.hpp"
 
-template <typename T>
-int run_algorithm(NetworKit::Graph &graph) {
-    auto algorithm = T(graph);
-    algorithm.run();
-    const auto &vertex_cover = algorithm.getVertexCover();
-    std::cout << vertex_cover.size() << " " << std::flush;
-    algorithm.check();
-    return vertex_cover.size();
-}
-
-template <typename T>
-int run_approximation_algorithm(
-        NetworKit::Graph &graph, double epsilon) {
-    auto algorithm = T(graph, epsilon);
+template <typename T, typename... Args>
+int run_algorithm(NetworKit::Graph &graph, const Args &...args) {
+    if constexpr (std::derived_from<T, Koala::PlanarVertexCover>) {
+        // TODO(codex): Check whether the graph is planar.
+    }
+    auto algorithm = T(graph, args...);
     algorithm.run();
     const auto &vertex_cover = algorithm.getVertexCover();
     std::cout << vertex_cover.size() << " " << std::flush;
@@ -32,26 +29,37 @@ int run_approximation_algorithm(
 
 enum class Algorithm : std::uint32_t {
     KOUTERPLANAR,
-    PLANAR,
+    FIXED_TREEWIDTH,
+    BAKER_PTAS,
+    BODLAENDER_PTAS,
     PLANAR_SEPARATOR
 };
 
 std::map<std::string, Algorithm> ALGORITHM = {
     {"k-outerplanar", Algorithm::KOUTERPLANAR},
-    {"planar", Algorithm::PLANAR},
-    {"Baker", Algorithm::PLANAR},
+    {"fixed-treewidth", Algorithm::FIXED_TREEWIDTH},
+    {"Baker", Algorithm::BAKER_PTAS},
+    {"Bodlaender", Algorithm::BODLAENDER_PTAS},
     {"planar_separator", Algorithm::PLANAR_SEPARATOR}
 };
 
-void choose_algorithm(
-        NetworKit::Graph &graph, Algorithm algorithm, double epsilon) {
+void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsilon) {
     switch (algorithm) {
         case Algorithm::KOUTERPLANAR:
             run_algorithm<Koala::BakerKOuterplanarGraphVertexCover>(graph);
             break;
-        case Algorithm::PLANAR:
-            run_approximation_algorithm<
-                Koala::BakerPlanarGraphVertexCover>(graph, epsilon);
+        case Algorithm::FIXED_TREEWIDTH: {
+            Koala::KatsikarelisKOuterplanarTreewidth treewidth(graph);
+            treewidth.run();
+            run_algorithm<Koala::BodlaenderFixedTreewidthVertexCover>(
+                graph, treewidth.getTreeDecomposition());
+            break;
+        }
+        case Algorithm::BAKER_PTAS:
+            run_algorithm<Koala::BakerPlanarGraphVertexCover>(graph, epsilon);
+            break;
+        case Algorithm::BODLAENDER_PTAS:
+            run_algorithm<Koala::BodlaenderPlanarGraphVertexCover>(graph, epsilon);
             break;
         case Algorithm::PLANAR_SEPARATOR:
             run_algorithm<Koala::PlanarSeparatorVertexCover>(graph);
@@ -74,10 +82,11 @@ int main(int argc, const char *argv[]) {
         throw std::invalid_argument(
             "Unknown algorithm: " + algorithm_name);
     }
-    const bool is_approximation = algorithm->second == Algorithm::PLANAR;
+    const bool is_approximation = algorithm->second == Algorithm::BAKER_PTAS
+        || algorithm->second == Algorithm::BODLAENDER_PTAS;
     if (argc != (is_approximation ? 4 : 3)) {
         throw std::invalid_argument(
-            "The planar Baker algorithm requires an epsilon argument");
+            "Baker, Bodlaender and planar require epsilon. Other modes take only a file.");
     }
     const double epsilon = is_approximation ? std::stod(argv[3]) : 0.0;
     Koala::Benchmark::executeForEachGraph(

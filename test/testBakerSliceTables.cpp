@@ -6,9 +6,9 @@
 #include <optional>
 #include <vector>
 
-#include "dominating_set/BakerDominatingSet.hpp"
-#include "independent_set/BakerIndependentSet.hpp"
-#include "vertex_cover/BakerVertexCover.hpp"
+#include "dominating_set/planar/BakerDominatingSet.hpp"
+#include "independent_set/planar/BakerIndependentSet.hpp"
+#include "vertex_cover/planar/BakerVertexCover.hpp"
 
 namespace Koala {
 

@@ -3,7 +3,7 @@
 #include <algorithm>
 
 #include "decomposition/KatsikarelisKOuterplanarTreewidth.hpp"
-#include "techniques/BakerPlanarApproximationScheme.hpp"
+#include "techniques/baker/BakerPlanarApproximationScheme.hpp"
 
 namespace Koala {
 

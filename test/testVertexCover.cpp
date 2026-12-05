@@ -10,13 +10,13 @@
 
 #include <networkit/graph/AdjListGraph.hpp>
 
-#include "dominating_set/BakerDominatingSet.hpp"
-#include "dominating_set/BakerKOuterplanarGraphDominatingSet.hpp"
+#include "dominating_set/planar/BakerDominatingSet.hpp"
+#include "dominating_set/planar/BakerKOuterplanarGraphDominatingSet.hpp"
 #include "dominating_set/ExactDominatingSet.hpp"
 #include "independent_set/IndependentSet.hpp"
-#include "vertex_cover/BakerKOuterplanarGraphVertexCover.hpp"
-#include "vertex_cover/BakerPlanarGraphVertexCover.hpp"
-#include "vertex_cover/BodlaenderPlanarGraphVertexCover.hpp"
+#include "vertex_cover/planar/BakerKOuterplanarGraphVertexCover.hpp"
+#include "vertex_cover/planar/BakerPlanarGraphVertexCover.hpp"
+#include "vertex_cover/planar/BodlaenderPlanarGraphVertexCover.hpp"
 
 namespace Koala {
 namespace {

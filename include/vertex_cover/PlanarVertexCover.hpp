@@ -9,7 +9,13 @@ struct Bipartite {
     std::vector<int> Y;
 };
 
-class PlanarSeparatorVertexCover : public VertexCover {
+/** Base class for vertex cover algorithms that require a planar graph. */
+class PlanarVertexCover : public VertexCover {
+ public:
+    using VertexCover::VertexCover;
+};
+
+class PlanarSeparatorVertexCover : public PlanarVertexCover {
 public:
     explicit PlanarSeparatorVertexCover(const NetworKit::Graph &G);
     void run() override;

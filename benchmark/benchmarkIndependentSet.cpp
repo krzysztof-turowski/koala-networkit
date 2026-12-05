@@ -1,57 +1,53 @@
+#include <concepts>
+
 #include <cassert>
 #include <iostream>
 #include <map>
 #include <set>
 #include <string>
-#include <vector>
 
 #include <benchmark/utils.hpp>
+#include <decomposition/KatsikarelisKOuterplanarTreewidth.hpp>
 #include <independent_set/ChordalIndependentSet.hpp>
-#include <independent_set/IndependentSet.hpp>
-#include <independent_set/BakerKOuterplanarGraphIndependentSet.hpp>
-#include <independent_set/BakerPlanarGraphIndependentSet.hpp>
 #include <independent_set/CographIndependentSet.hpp>
+#include <independent_set/IndependentSet.hpp>
+#include <independent_set/PlanarIndependentSet.hpp>
+#include <independent_set/planar/BakerKOuterplanarGraphIndependentSet.hpp>
+#include <independent_set/planar/BakerPlanarGraphIndependentSet.hpp>
+#include <independent_set/planar/BodlaenderFixedTreewidthIndependentSet.hpp>
+#include <independent_set/planar/BodlaenderPlanarGraphIndependentSet.hpp>
 #include <recognition/ChordalGraphRecognition.hpp>
 #include <recognition/CographRecognition.hpp>
 
-template<typename T>
-int run_algorithm(NetworKit::Graph &G) {
-    std::vector<NetworKit::node> independent_set;
-    if constexpr (std::is_same_v<T, Koala::CographIndependentSet>) {
-        auto recognition = Koala::HabibPaulCographRecognition(G);
-        recognition.run();
-        auto algorithm = T(G, recognition.cotree);
+template <typename T, typename... Args>
+int run_algorithm(NetworKit::Graph &graph, const Args &...args) {
+    auto run = [](T &&algorithm) {
         algorithm.run();
-        independent_set = algorithm.getIndependentSet();
-    } else if constexpr (std::is_same_v<T, Koala::ChordalIndependentSet>) {
-        auto recognition = Koala::MaximumCardinalitySearchChordalGraphRecognition(G);
+        algorithm.check();
+        const auto size = algorithm.getIndependentSet().size();
+        std::cout << size << " " << std::flush;
+        return size;
+    };
+    if constexpr (std::derived_from<T, Koala::CographIndependentSet>) {
+        Koala::HabibPaulCographRecognition recognition(graph);
         recognition.run();
-        auto algorithm = T(G, recognition.getPEO());
-        algorithm.run();
-        independent_set = algorithm.getIndependentSet();
+        return run(T(graph, recognition.cotree));
+    } else if constexpr (std::derived_from<T, Koala::ChordalIndependentSet>) {
+        Koala::MaximumCardinalitySearchChordalGraphRecognition recognition(graph);
+        recognition.run();
+        return run(T(graph, recognition.getPEO()));
     } else {
-        auto algorithm = T(G);
-        algorithm.run();
-        independent_set = algorithm.getIndependentSet();
+        if constexpr (std::derived_from<T, Koala::PlanarIndependentSet>) {
+            // TODO(codex): Check whether the graph is planar.
+        }
+        return run(T(graph, args...));
     }
-
-    std::cout << independent_set.size() << " " << std::flush;
-    return independent_set.size();
-}
-
-template <typename T>
-int run_approximation_algorithm(NetworKit::Graph &graph, double epsilon) {
-    auto algorithm = T(graph, epsilon);
-    algorithm.run();
-    algorithm.check();
-    const auto &independent_set = algorithm.getIndependentSet();
-    std::cout << independent_set.size() << " " << std::flush;
-    return independent_set.size();
 }
 
 enum class Algorithm : uint32_t {
     EXACT, BRUTE_FORCE, MIS1, MIS2, MIS3, MIS4, MIS5,
-    MEASURE_AND_CONQUER, COGRAPH, KOUTERPLANAR, PLANAR, CHORDAL
+    MEASURE_AND_CONQUER, COGRAPH, CHORDAL,
+    KOUTERPLANAR, FIXED_TREEWIDTH, BAKER_PTAS, BODLAENDER_PTAS
 };
 
 std::map<std::string, Algorithm> ALGORITHM = {
@@ -61,10 +57,11 @@ std::map<std::string, Algorithm> ALGORITHM = {
     { "MIS4", Algorithm::MIS4 }, { "MIS5", Algorithm::MIS5 },
     { "MeasureAndConquer", Algorithm::MEASURE_AND_CONQUER },
     { "cograph", Algorithm::COGRAPH },
+    { "chordal", Algorithm::CHORDAL },
     { "k-outerplanar", Algorithm::KOUTERPLANAR },
-    { "planar", Algorithm::PLANAR },
-    { "Baker", Algorithm::PLANAR },
-    { "chordal", Algorithm::CHORDAL }
+    { "fixed-treewidth", Algorithm::FIXED_TREEWIDTH },
+    { "Baker", Algorithm::BAKER_PTAS },
+    { "Bodlaender", Algorithm::BODLAENDER_PTAS }
 };
 
 NetworKit::Graph normalize_graph(NetworKit::Graph &G_directed) {
@@ -77,53 +74,61 @@ NetworKit::Graph normalize_graph(NetworKit::Graph &G_directed) {
     return G;
 }
 
-void choose_algorithm(
-        NetworKit::Graph &G, Algorithm algorithm, double epsilon) {
+void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsilon) {
     std::set<int> independent_sets;
     switch (algorithm) {
     case Algorithm::EXACT:
-        independent_sets.insert(run_algorithm<Koala::BruteForceIndependentSet>(G));
-        independent_sets.insert(run_algorithm<Koala::Mis1IndependentSet>(G));
-        independent_sets.insert(run_algorithm<Koala::Mis2IndependentSet>(G));
-        independent_sets.insert(run_algorithm<Koala::Mis3IndependentSet>(G));
-        independent_sets.insert(run_algorithm<Koala::Mis4IndependentSet>(G));
-        independent_sets.insert(run_algorithm<Koala::Mis5IndependentSet>(G));
-        independent_sets.insert(run_algorithm<Koala::MeasureAndConquerIndependentSet>(G));
+        independent_sets.insert(run_algorithm<Koala::BruteForceIndependentSet>(graph));
+        independent_sets.insert(run_algorithm<Koala::Mis1IndependentSet>(graph));
+        independent_sets.insert(run_algorithm<Koala::Mis2IndependentSet>(graph));
+        independent_sets.insert(run_algorithm<Koala::Mis3IndependentSet>(graph));
+        independent_sets.insert(run_algorithm<Koala::Mis4IndependentSet>(graph));
+        independent_sets.insert(run_algorithm<Koala::Mis5IndependentSet>(graph));
+        independent_sets.insert(run_algorithm<Koala::MeasureAndConquerIndependentSet>(graph));
         assert(independent_sets.size() == 1);
         break;
     case Algorithm::BRUTE_FORCE:
-        run_algorithm<Koala::BruteForceIndependentSet>(G);
+        run_algorithm<Koala::BruteForceIndependentSet>(graph);
         break;
     case Algorithm::MIS1:
-        run_algorithm<Koala::Mis1IndependentSet>(G);
+        run_algorithm<Koala::Mis1IndependentSet>(graph);
         break;
     case Algorithm::MIS2:
-        run_algorithm<Koala::Mis2IndependentSet>(G);
+        run_algorithm<Koala::Mis2IndependentSet>(graph);
         break;
     case Algorithm::MIS3:
-        run_algorithm<Koala::Mis3IndependentSet>(G);
+        run_algorithm<Koala::Mis3IndependentSet>(graph);
         break;
     case Algorithm::MIS4:
-        run_algorithm<Koala::Mis4IndependentSet>(G);
+        run_algorithm<Koala::Mis4IndependentSet>(graph);
         break;
     case Algorithm::MIS5:
-        run_algorithm<Koala::Mis5IndependentSet>(G);
+        run_algorithm<Koala::Mis5IndependentSet>(graph);
         break;
     case Algorithm::MEASURE_AND_CONQUER:
-        run_algorithm<Koala::MeasureAndConquerIndependentSet>(G);
+        run_algorithm<Koala::MeasureAndConquerIndependentSet>(graph);
         break;
     case Algorithm::COGRAPH:
-        run_algorithm<Koala::CographIndependentSet>(G);
+        run_algorithm<Koala::CographIndependentSet>(graph);
         break;
     case Algorithm::KOUTERPLANAR:
-        run_algorithm<Koala::BakerKOuterplanarGraphIndependentSet>(G);
+        run_algorithm<Koala::BakerKOuterplanarGraphIndependentSet>(graph);
         break;
-    case Algorithm::PLANAR:
-        run_approximation_algorithm<
-            Koala::BakerPlanarGraphIndependentSet>(G, epsilon);
+    case Algorithm::FIXED_TREEWIDTH: {
+        Koala::KatsikarelisKOuterplanarTreewidth treewidth(graph);
+        treewidth.run();
+        run_algorithm<Koala::BodlaenderFixedTreewidthIndependentSet>(
+            graph, treewidth.getTreeDecomposition());
+        break;
+    }
+    case Algorithm::BAKER_PTAS:
+        run_algorithm<Koala::BakerPlanarGraphIndependentSet>(graph, epsilon);
+        break;
+    case Algorithm::BODLAENDER_PTAS:
+        run_algorithm<Koala::BodlaenderPlanarGraphIndependentSet>(graph, epsilon);
         break;
     case Algorithm::CHORDAL:
-        run_algorithm<Koala::ChordalIndependentSet>(G);
+        run_algorithm<Koala::ChordalIndependentSet>(graph);
         break;
     default:
         throw std::invalid_argument("Unknown algorithm");
@@ -132,8 +137,7 @@ void choose_algorithm(
 
 int main(int argc, const char *argv[]) {
     if (argc < 3 || argc > 4) {
-        std::cerr << "Usage: " << argv[0]
-                  << " <algorithm> <file> [epsilon]" << std::endl;
+        std::cerr << "Usage: " << argv[0] << " <algorithm> <file> [epsilon]" << std::endl;
         return 1;
     }
     std::string algorithm_name(argv[1]);
@@ -141,10 +145,10 @@ int main(int argc, const char *argv[]) {
     if (algorithm == ALGORITHM.end()) {
         throw std::invalid_argument("Unknown algorithm: " + algorithm_name);
     }
-    const bool is_approximation = algorithm->second == Algorithm::PLANAR;
+    const bool is_approximation = algorithm->second == Algorithm::BAKER_PTAS
+        || algorithm->second == Algorithm::BODLAENDER_PTAS;
     if (argc != (is_approximation ? 4 : 3)) {
-        throw std::invalid_argument(
-            "The planar Baker algorithm requires an epsilon argument");
+        throw std::invalid_argument("PTAS requires epsilon. Other modes take only a file.");
     }
     const double epsilon = is_approximation ? std::stod(argv[3]) : 0.0;
     Koala::Benchmark::executeForEachGraph(

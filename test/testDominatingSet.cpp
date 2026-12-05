@@ -9,9 +9,9 @@
 
 #include <networkit/graph/AdjListGraph.hpp>
 
-#include <dominating_set/BakerKOuterplanarGraphDominatingSet.hpp>
-#include <dominating_set/BakerPlanarGraphDominatingSet.hpp>
-#include <dominating_set/BodlaenderPlanarGraphDominatingSet.hpp>
+#include <dominating_set/planar/BakerKOuterplanarGraphDominatingSet.hpp>
+#include <dominating_set/planar/BakerPlanarGraphDominatingSet.hpp>
+#include <dominating_set/planar/BodlaenderPlanarGraphDominatingSet.hpp>
 #include <dominating_set/ExactDominatingSet.hpp>
 #include <set_cover/BranchAndReduceSetCover.hpp>
 

@@ -5,12 +5,11 @@
 #include "networkit/Globals.hpp"
 #include "networkit/graph/GraphTools.hpp"
 #include "techniques/separator/MISP.hpp"
-#include "vertex_cover/VertexCover.hpp"
 #include <networkit/auxiliary/Log.hpp>
 
 namespace Koala {
 PlanarSeparatorVertexCover::PlanarSeparatorVertexCover(const NetworKit::Graph &G)
-    : VertexCover(G) {}
+    : PlanarVertexCover(G) {}
 
 // It is worth noting that in contrary to prepare algorithm described in
 // **Bar-Yehuda, Reuven, and Shimon Even. "On approximating a vertex cover for

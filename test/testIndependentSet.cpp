@@ -8,9 +8,9 @@
 #include <set>
 #include <vector>
 
-#include "independent_set/BakerKOuterplanarGraphIndependentSet.hpp"
-#include "independent_set/BakerPlanarGraphIndependentSet.hpp"
-#include "independent_set/BodlaenderPlanarGraphIndependentSet.hpp"
+#include "independent_set/planar/BakerKOuterplanarGraphIndependentSet.hpp"
+#include "independent_set/planar/BakerPlanarGraphIndependentSet.hpp"
+#include "independent_set/planar/BodlaenderPlanarGraphIndependentSet.hpp"
 #include "independent_set/ChordalIndependentSet.hpp"
 #include "independent_set/CographIndependentSet.hpp"
 #include "independent_set/IndependentSet.hpp"

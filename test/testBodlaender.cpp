@@ -7,12 +7,12 @@
 #include <utility>
 #include <vector>
 
-#include "dominating_set/BodlaenderFixedTreewidthDominatingSet.hpp"
-#include "dominating_set/BodlaenderPlanarGraphDominatingSet.hpp"
-#include "independent_set/BodlaenderFixedTreewidthIndependentSet.hpp"
-#include "independent_set/BodlaenderPlanarGraphIndependentSet.hpp"
-#include "vertex_cover/BodlaenderFixedTreewidthVertexCover.hpp"
-#include "vertex_cover/BodlaenderPlanarGraphVertexCover.hpp"
+#include "dominating_set/planar/BodlaenderFixedTreewidthDominatingSet.hpp"
+#include "dominating_set/planar/BodlaenderPlanarGraphDominatingSet.hpp"
+#include "independent_set/planar/BodlaenderFixedTreewidthIndependentSet.hpp"
+#include "independent_set/planar/BodlaenderPlanarGraphIndependentSet.hpp"
+#include "vertex_cover/planar/BodlaenderFixedTreewidthVertexCover.hpp"
+#include "vertex_cover/planar/BodlaenderPlanarGraphVertexCover.hpp"
 
 namespace Koala {
 
