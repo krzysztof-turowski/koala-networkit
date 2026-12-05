@@ -23,10 +23,15 @@ namespace Koala {
 class BakerVertexCover {
  public:
     using Value = std::int64_t;
+    using Table = BakerSliceTable<Value>;
     using Solution = std::set<NetworKit::node>;
 
     static constexpr std::size_t EXCLUDED = 0;
     static constexpr std::size_t INCLUDED = 1;
+
+    void create(const BakerOriginalEdges &edges, Table &out) const;
+    void adjust(const BakerOriginalEdges &edges, const Table &in, Table &out) const;
+    void extend(const BakerOriginalEdges &edges, const Table &in, Table &out) const;
 
     bool isMaximization() const {
         return false;
@@ -53,8 +58,8 @@ class BakerVertexCover {
     }
 
     bool isValidEdge(
-            NetworKit::node, std::size_t first_state,
-            NetworKit::node, std::size_t second_state) const {
+        NetworKit::node, std::size_t first_state,
+        NetworKit::node, std::size_t second_state) const {
         return first_state == INCLUDED || second_state == INCLUDED;
     }
 
@@ -70,6 +75,7 @@ class BakerVertexCover {
         return value - vertexValue(vertex, state);
     }
 
+    // Full-boundary interface for custom adapters using the generic slice program.
     std::optional<Value> directValue(
             const auto &graph,
             const BakerSliceBoundary &boundary,
@@ -278,14 +284,17 @@ class BakerVertexCover {
     }
 
     void appendToSolution(
-            NetworKit::node vertex, std::size_t state,
-            Solution &solution) const {
+        NetworKit::node vertex, std::size_t state, Solution &solution) const {
         if (state == INCLUDED) {
             solution.insert(vertex);
         }
     }
 
-    void finalizeSolution(Solution &) const { }
+    void finalizeSolution(Solution &) const {}
 };
+
+inline const BakerVertexCover &bakerSliceOperations(const BakerVertexCover &problem) {
+    return problem;
+}
 
 }  // namespace Koala

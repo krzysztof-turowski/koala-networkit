@@ -31,11 +31,16 @@ namespace Koala {
 class BakerDominatingSet {
  public:
     using Value = std::int64_t;
+    using Table = BakerSliceTable<Value>;
     using Solution = std::set<NetworKit::node>;
 
     static constexpr std::size_t SELECTED = 0;
     static constexpr std::size_t CERTIFIED = 1;
     static constexpr std::size_t PENDING = 2;
+
+    void create(const BakerOriginalEdges &edges, Table &out) const;
+    void adjust(const BakerOriginalEdges &edges, const Table &in, Table &out) const;
+    void extend(const BakerOriginalEdges &edges, const Table &in, Table &out) const;
 
     /**
      * Mark the vertices requiring domination. A nonempty mask is indexed by
@@ -606,5 +611,9 @@ class BakerDominatingSet {
         return output_state;
     }
 };
+
+inline const BakerDominatingSet &bakerSliceOperations(const BakerDominatingSet &problem) {
+    return problem;
+}
 
 }  // namespace Koala

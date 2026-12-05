@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -9,6 +10,23 @@
 #include <boost/graph/boyer_myrvold_planar_test.hpp>
 
 namespace Koala {
+
+// One append-only arena per construction. Published paths own the arena and
+// store indices, so they survive vector growth, forest copies, and moves.
+class BakerBoundaryPath::Builder {
+    std::shared_ptr<Storage> storage = std::make_shared<Storage>();
+
+ public:
+    BakerBoundaryPath prepend(NetworKit::node vertex, const BakerBoundaryPath &tail) {
+        BakerBoundaryPath path;
+        path.storage = storage;
+        path.head = storage->size();
+        path.length = tail.size() + 1;
+        storage->push_back({vertex, tail.head});
+        return path;
+    }
+};
+
 namespace {
 using NetworKit::node;
 using Id = std::size_t;
@@ -333,6 +351,7 @@ struct TreeBuilder {
     LevelEmbedding rings;
     Walk component, face_vertex, position, base;
     std::vector<Walk> leaf_darts;
+    BakerBoundaryPath::Builder paths;
     Walk attachment;
     std::vector<bool> visited_face;
 
@@ -490,9 +509,13 @@ struct TreeBuilder {
             Id left = 0;
             for (Id i = 0; i < t.leaves.size(); ++i) {
                 Id e = leaf_darts[id][i];
-                // The triangle on this exterior occurrence supplies the S4
-                // middle point. Its lower corner identifies the occurrence
-                // even when a cutpoint occurs repeatedly on the boundary.
+                // Figure 13 in Baker's paper contains an error in the rule for p.
+                // Choosing the first vertex adjacent to y can select the opening
+                // occurrence of a closed face walk when the spoke to y meets the
+                // closing occurrence. This can omit an intervening spoke from x.
+                // The lower corner of the triangle on this side of (x,y) separates
+                // the spokes from x and y. Its dart identifies the correct occurrence
+                // even at cutpoints and doubled bridges.
                 Id spoke = m.next[e ^ 1] ^ 1;
                 Id middle = position[rings.following[spoke]];
                 if (middle < left && p.vertices[children[0]].labelLeft == m.tail[spoke])
@@ -517,18 +540,12 @@ struct TreeBuilder {
                 v.leftBoundaryIndex = t.vertices[v.children.front()].leftBoundaryIndex;
                 v.rightBoundaryIndex = t.vertices[v.children.back()].rightBoundaryIndex;
             }
-            v.boundary = {{v.labelLeft}, {v.labelRight}};
-            if (t.enclosingTree) {
-                const auto &p = f.trees[*t.enclosingTree];
-                const auto &children = p.vertices[*t.enclosingVertex].children;
-                auto cut = [&](Id j) -> const std::vector<node> & {
-                    return j == children.size() ? p.vertices[children.back()].boundary.right
-                                                : p.vertices[children[j]].boundary.left;
-                };
-                const auto &left = cut(v.leftBoundaryIndex), &right = cut(v.rightBoundaryIndex);
-                v.boundary.left.insert(v.boundary.left.end(), left.begin(), left.end());
-                v.boundary.right.insert(v.boundary.right.end(), right.begin(), right.end());
-            }
+            auto cut = [&](Id j) {
+                return t.enclosingTree ? f.trees[*t.enclosingTree].cut(*t.enclosingVertex, j)
+                                       : BakerBoundaryPath{};
+            };
+            v.boundary = {paths.prepend(v.labelLeft, cut(v.leftBoundaryIndex)),
+                          paths.prepend(v.labelRight, cut(v.rightBoundaryIndex))};
         }
     }
 
@@ -552,7 +569,7 @@ BakerForest prepare(
         triangulate(m, f);
         double_bridges(m, f);
         TreeBuilder(m, f).run(G);
-        BakerDetail::OriginalEdges edges(G);
+        BakerOriginalEdges edges(G);
         for (auto &tree : f.trees)
             for (auto &v : tree.vertices)
                 v.originalLabelEdge = edges.hasEdge(v.labelLeft, v.labelRight);
@@ -562,7 +579,7 @@ BakerForest prepare(
 }
 }  // namespace
 
-BakerDetail::OriginalEdges::OriginalEdges(const NetworKit::Graph &G)
+BakerOriginalEdges::BakerOriginalEdges(const NetworKit::Graph &G)
     : graph(G), later(G.upperNodeIdBound()), loops(later.size()) {
     Walk degree(later.size()), queue;
     std::vector<bool> removed(later.size());
@@ -588,6 +605,32 @@ BakerDetail::OriginalEdges::OriginalEdges(const NetworKit::Graph &G)
     }
 }
 
+BakerSharedCut::BakerSharedCut(const BakerOriginalEdges &graph, const BakerSliceBoundary &b)
+    : vertices{b.left.front()}, separate_tops(b.left.front() != b.right.front()) {
+    if (separate_tops) vertices.push_back(b.right.front());
+    auto first_lower = vertices.size();
+    vertices.insert(vertices.end(), b.left.begin() + 1, b.left.end());
+    auto add = [&](std::size_t a, std::size_t c) {
+        if (graph.hasEdge(vertices[a], vertices[c])) edges.emplace_back(a, c);
+    };
+    for (std::size_t i = 0; i < vertices.size(); ++i) add(i, i);
+    if (separate_tops) add(0, 1);
+    if (first_lower < vertices.size()) {
+        for (std::size_t i = 0; i < first_lower; ++i) add(i, first_lower);
+        for (std::size_t i = first_lower + 1; i < vertices.size(); ++i) add(i - 1, i);
+    }
+}
+
+std::vector<std::size_t> decodeBakerStates(
+    std::size_t key, std::size_t radix, std::size_t length) {
+    std::vector<std::size_t> states(length);
+    for (auto i = length; i > 0; --i) {
+        states[i - 1] = key % radix;
+        key /= radix;
+    }
+    return states;
+}
+
 std::size_t BakerForest::width() const {
     std::size_t result = 0;
     for (const auto &tree : trees)
@@ -601,17 +644,22 @@ bool BakerForest::hasTwoKBoundaryBound() const {
         for (const auto &v : tree.vertices) {
             if (v.boundary.left.size() != tree.level || v.boundary.right.size() != tree.level)
                 return false;
-            for (Id i = 0; i < tree.level; ++i) {
-                auto l = v.boundary.left[i], r = v.boundary.right[i];
-                if (l >= levels.size() || r >= levels.size()
-                    || levels[l] != tree.level - i || levels[r] != tree.level - i) return false;
-            }
+            auto l = v.boundary.left.front(), r = v.boundary.right.front();
+            if (l >= levels.size() || r >= levels.size()
+                || levels[l] != tree.level || levels[r] != tree.level) return false;
+            // Each suffix is another checked side, exactly one level shorter.
+            if (tree.level == 1) continue;
+            if (!tree.enclosingTree || !tree.enclosingVertex) return false;
+            const auto &p = trees[*tree.enclosingTree];
+            auto face = *tree.enclosingVertex;
+            if (!v.boundary.left.hasTail(p.cut(face, v.leftBoundaryIndex))
+                || !v.boundary.right.hasTail(p.cut(face, v.rightBoundaryIndex))) return false;
         }
     }
     return true;
 }
 
-BakerForest BakerDetail::layer(const NetworKit::Graph &G) {
+BakerForest buildBakerLayers(const NetworKit::Graph &G) {
     return prepare(G, embed(G), nullptr, false);
 }
 BakerForest buildBakerForest(const NetworKit::Graph &G) {

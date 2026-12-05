@@ -22,7 +22,12 @@ namespace Koala {
 class BakerIndependentSet {
  public:
     using Value = std::int64_t;
+    using Table = BakerSliceTable<Value>;
     using Solution = std::vector<NetworKit::node>;
+
+    void create(const BakerOriginalEdges &edges, Table &out) const;
+    void adjust(const BakerOriginalEdges &edges, const Table &in, Table &out) const;
+    void extend(const BakerOriginalEdges &edges, const Table &in, Table &out) const;
 
     bool isMaximization() const {
         return true;
@@ -66,6 +71,7 @@ class BakerIndependentSet {
         return value - vertexValue(vertex, state);
     }
 
+    // Full-boundary interface for custom adapters using the generic slice program.
     std::optional<Value> directValue(
             const auto &graph,
             const BakerSliceBoundary &boundary,
@@ -285,5 +291,9 @@ class BakerIndependentSet {
         solution.erase(std::unique(solution.begin(), solution.end()), solution.end());
     }
 };
+
+inline const BakerIndependentSet &bakerSliceOperations(const BakerIndependentSet &problem) {
+    return problem;
+}
 
 }  // namespace Koala

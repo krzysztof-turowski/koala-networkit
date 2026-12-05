@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -12,13 +14,62 @@
 
 namespace Koala {
 
-enum class BakerFakeEdgeType { BRIDGE_COPY, CONNECTIVITY, TRIANGULATION };
-struct BakerFakeEdge {
-    NetworKit::node u, v;
-    BakerFakeEdgeType type;
+/** Immutable B1–B3 path. Prepending one occurrence shares the entire lower path. */
+class BakerBoundaryPath {
+    static constexpr auto end_index = std::numeric_limits<std::size_t>::max();
+    struct Link {
+        NetworKit::node vertex;
+        std::size_t next;
+    };
+    using Storage = std::vector<Link>;
+    std::shared_ptr<const Storage> storage;
+    std::size_t head = end_index, length = 0;
+
+ public:
+    class Builder;
+
+    class Iterator {
+        friend class BakerBoundaryPath;
+        const Storage *storage = nullptr;
+        std::size_t index = end_index;
+        Iterator(const Storage *s, std::size_t i) noexcept : storage(s), index(i) {}
+
+     public:
+        using iterator_category = std::forward_iterator_tag;
+        using value_type = NetworKit::node;
+        using difference_type = std::ptrdiff_t;
+
+        Iterator() = default;
+        value_type operator*() const noexcept { return (*storage)[index].vertex; }
+        Iterator &operator++() noexcept {
+            index = (*storage)[index].next;
+            return *this;
+        }
+        Iterator operator++(int) noexcept {
+            auto previous = *this;
+            ++*this;
+            return previous;
+        }
+        bool operator==(const Iterator &) const = default;
+    };
+
+    Iterator begin() const noexcept { return {storage.get(), head}; }
+    Iterator end() const noexcept { return {storage.get(), end_index}; }
+    std::size_t size() const noexcept { return length; }
+    bool empty() const noexcept { return length == 0; }
+    NetworKit::node front() const { return *begin(); }
+    // Inspection by position walks the path. DP tables materialize it once for random access.
+    NetworKit::node operator[](std::size_t i) const { return *std::next(begin(), i); }
+    bool operator==(const BakerBoundaryPath &other) const {
+        return size() == other.size() && std::equal(begin(), end(), other.begin());
+    }
+    bool hasTail(const BakerBoundaryPath &tail) const {
+        return length == tail.length + 1
+            && (tail.empty() || (storage == tail.storage && (*storage)[head].next == tail.head));
+    }
+    std::vector<NetworKit::node> nodes() const { return {begin(), end()}; }
 };
 
-enum class BakerFaceTreeVertexType { FACE, EXTERIOR_EDGE, SINGLETON };
 /** One occurrence per layer on either side, innermost first (B1–B3). */
 struct BakerSliceBoundary {
     std::vector<NetworKit::node> left, right;
@@ -26,6 +77,22 @@ struct BakerSliceBoundary {
     NetworKit::node operator[](std::size_t i) const {
         return i < left.size() ? left[i] : right[i - left.size()];
     }
+};
+
+enum class BakerFakeEdgeType { BRIDGE_COPY, CONNECTIVITY, TRIANGULATION };
+struct BakerFakeEdge {
+    NetworKit::node u, v;
+    BakerFakeEdgeType type;
+};
+
+enum class BakerFaceTreeVertexType { FACE, EXTERIOR_EDGE, SINGLETON };
+struct BakerFaceBoundary {
+    BakerBoundaryPath left, right;
+    std::size_t size() const { return left.size() + right.size(); }
+    NetworKit::node operator[](std::size_t i) const {
+        return i < left.size() ? left[i] : right[i - left.size()];
+    }
+    BakerSliceBoundary nodes() const { return {left.nodes(), right.nodes()}; }
 };
 
 /** Ordered face-tree vertex. LB and RB index cuts between the enclosing face's children. */
@@ -36,7 +103,7 @@ struct BakerFaceTreeVertex {
     std::vector<std::size_t> children;
     std::optional<std::size_t> enclosedTree;
     std::size_t leftBoundaryIndex = 0, rightBoundaryIndex = 0, middleBoundaryIndex = 0;
-    BakerSliceBoundary boundary;
+    BakerFaceBoundary boundary;
     bool originalLabelEdge = false;
 };
 
@@ -47,6 +114,13 @@ struct BakerFaceTree {
     std::vector<std::size_t> leaves;
     std::size_t root = 0;
     std::optional<std::size_t> enclosingTree, enclosingVertex;
+
+    /** B2 cut between consecutive children, including the final right boundary. */
+    const BakerBoundaryPath &cut(std::size_t face, std::size_t index) const {
+        const auto &children = vertices[face].children;
+        return index == children.size() ? vertices[children.back()].boundary.right
+                                        : vertices[children[index]].boundary.left;
+    }
 };
 
 struct BakerOperationStatistics {
@@ -92,16 +166,11 @@ BakerForest buildBakerForest(
     const NetworKit::Graph &graph, const BakerPlaneEmbedding &embedding,
     const std::vector<NetworKit::node> &outer_face_vertices);
 
-namespace BakerDetail {
-
-// The shifting scheme only needs the level numbers and the unaugmented rotation.
-BakerForest layer(const NetworKit::Graph &graph);
-
 // Every simple planar subgraph has a vertex of degree at most five. Store
 // an edge at its first peeled endpoint for bounded-cost membership queries.
-class OriginalEdges {
+class BakerOriginalEdges {
  public:
-    explicit OriginalEdges(const NetworKit::Graph &graph);
+    explicit BakerOriginalEdges(const NetworKit::Graph &graph);
     bool hasEdge(NetworKit::node u, NetworKit::node v) const {
         if (u == v) return loops[u];
         auto contains = [](const auto &row, auto x) {
@@ -117,27 +186,129 @@ class OriginalEdges {
     std::vector<bool> loops;
 };
 
+template <class Value>
+struct BakerSliceTable {
+    struct Entry {
+        Value value;
+        std::size_t first = 0, second = 0;
+    };
+
+    BakerSliceBoundary boundary;
+    std::size_t side;  // Number of assignments to one side. Address (L,R) as L * side + R.
+    Value infeasible;
+    std::size_t first, second;
+    std::vector<Entry> entries;
+
+    BakerSliceTable(
+        BakerSliceBoundary b, std::size_t side_count, Value undefined,
+        std::size_t first_child, std::size_t second_child)
+        : boundary(std::move(b)), side(side_count), infeasible(undefined),
+          first(first_child), second(second_child) {
+        if (side == 0 || side > std::numeric_limits<std::size_t>::max() / side)
+            throw std::length_error("Baker state index overflow");
+        entries.assign(side * side, Entry{infeasible});
+    }
+};
+
+// Figure 13 create uses one copy of the lower cut. Its vertices have distinct
+// levels. Only consecutive levels, the two top vertices, and loops can be adjacent.
+struct BakerSharedCut {
+    std::vector<NetworKit::node> vertices;
+    std::vector<std::pair<std::size_t, std::size_t>> edges;
+    bool separate_tops;
+
+    BakerSharedCut(const BakerOriginalEdges &graph, const BakerSliceBoundary &b);
+
+    // Digits in key are x, optionally y, then the common lower suffix.
+    std::size_t entry(std::size_t key, std::size_t side, std::size_t tails) const {
+        auto left = separate_tops ? (key / side) * tails + key % tails : key;
+        return left * side + key % side;
+    }
+};
+
+std::vector<std::size_t> decodeBakerStates(
+    std::size_t key, std::size_t radix, std::size_t length);
+
+// Full-boundary operations for user-defined problem adapters.
 template <class Problem>
-class SliceProgram {
+class BakerSliceOperations {
+    using Table = BakerSliceTable<typename Problem::Value>;
+    const Problem &problem;
+    const std::size_t radix;
+
+    std::size_t encode(const std::vector<std::size_t> &states) const {
+        std::size_t key = 0;
+        for (auto s : states) key = radix * key + s;
+        return key;
+    }
+
+ public:
+    explicit BakerSliceOperations(const Problem &p) : problem(p), radix(p.stateCount()) {}
+
+    void create(const BakerOriginalEdges &edges, Table &out) const {
+        for (std::size_t i = 0; i < out.entries.size(); ++i) {
+            auto states = decodeBakerStates(i, radix, out.boundary.size());
+            auto value = problem.directValue(edges, out.boundary, states);
+            if (value) out.entries[i].value = *value;
+        }
+    }
+
+    void adjust(const BakerOriginalEdges &edges, const Table &in, Table &out) const {
+        auto x = out.boundary.left.front(), y = out.boundary.right.front();
+        for (std::size_t i = 0; i < out.entries.size(); ++i) {
+            auto states = decodeBakerStates(i, radix, out.boundary.size());
+            std::vector<std::size_t> source;
+            for (std::size_t t = 0; t < problem.adjustmentCount(); ++t) {
+                if (!problem.adjustInputStates(edges, in.boundary, x, y, states, t, source))
+                    continue;
+                auto key = encode(source);
+                auto value = in.entries[key].value;
+                if (problem.isInfeasible(value)) continue;
+                value = problem.adjustValue(value, x, y, states);
+                if (problem.better(value, out.entries[i].value)) out.entries[i] = {value, key};
+            }
+        }
+    }
+
+    void extend(const BakerOriginalEdges &edges, const Table &in, Table &out) const {
+        auto x = out.boundary.left.front();
+        for (std::size_t i = 0; i < out.entries.size(); ++i) {
+            auto states = decodeBakerStates(i, radix, out.boundary.size());
+            std::vector<std::size_t> source;
+            if (!problem.extendInputStates(edges, x, in.boundary, states, source)) continue;
+            auto key = encode(source);
+            auto value = in.entries[key].value;
+            if (problem.isInfeasible(value)) continue;
+            value = problem.extendValue(value, x, states.front());
+            if (problem.better(value, out.entries[i].value)) out.entries[i] = {value, key};
+        }
+    }
+};
+
+// The built-in adapters overload this function to supply their own slice operations.
+template <class Problem>
+BakerSliceOperations<Problem> bakerSliceOperations(const Problem &problem) {
+    return BakerSliceOperations<Problem>(problem);
+}
+
+// The shifting scheme only needs the level numbers and the unaugmented rotation.
+BakerForest buildBakerLayers(const NetworKit::Graph &graph);
+
+template <class Problem>
+class BakerSliceProgram {
     using Value = typename Problem::Value;
     using Solution = typename Problem::Solution;
     using States = std::vector<std::size_t>;
     using Side = std::vector<NetworKit::node>;
     static constexpr auto none = std::numeric_limits<std::size_t>::max();
 
-    struct Entry {
-        Value value;
-        std::size_t first = 0, second = 0;
-    };
-    struct Table {
-        BakerSliceBoundary boundary;
-        std::size_t first, second;
-        std::vector<Entry> entries;
-    };
+    using Table = BakerSliceTable<Value>;
+    using Entry = typename Table::Entry;
 
     const NetworKit::Graph &G;
-    OriginalEdges edges;
+    BakerOriginalEdges edges;
     const Problem &problem;
+    decltype(bakerSliceOperations(problem)) operations;
     BakerForest &forest;
     BakerOperationStatistics &stats;
     std::vector<Table> tables;
@@ -154,28 +325,12 @@ class SliceProgram {
     }
 
     std::size_t table(BakerSliceBoundary boundary, std::size_t a = none, std::size_t b = none) {
-        const auto count = power(boundary.size());
-        tables.push_back(
-            {std::move(boundary), a, b,
-             std::vector<Entry>(count, Entry{problem.infeasibleValue()})});
+        auto side = power(boundary.left.size());
+        tables.emplace_back(std::move(boundary), side, problem.infeasibleValue(), a, b);
+        auto count = tables.back().entries.size();
         stats.tableEntries += count;
         stats.maximumTableEntries = std::max(stats.maximumTableEntries, count);
         return tables.size() - 1;
-    }
-
-    std::size_t encode(const States &states) const {
-        std::size_t key = 0;
-        for (auto s : states) key = radix * key + s;
-        return key;
-    }
-
-    States decode(std::size_t key, std::size_t length) const {
-        States states(length);
-        for (auto i = length; i > 0; --i) {
-            states[i - 1] = key % radix;
-            key /= radix;
-        }
-        return states;
     }
 
     void offer(Entry &entry, Value value, std::size_t a, std::size_t b = 0) {
@@ -185,75 +340,50 @@ class SliceProgram {
     std::size_t create(NetworKit::node x, NetworKit::node y, const Side &cut) {
         ++stats.createCalls;
         BakerSliceBoundary boundary{{x}, {y}};
-        for (auto v : cut) {
-            boundary.left.push_back(v);
-            boundary.right.push_back(v);
-        }
-        auto id = table(boundary);
-        auto &entries = tables[id].entries;
-        for (std::size_t i = 0; i < entries.size(); ++i) {
-            auto value = problem.directValue(edges, boundary, decode(i, boundary.size()));
-            if (value) entries[i].value = *value;
-        }
+        boundary.left.insert(boundary.left.end(), cut.begin(), cut.end());
+        boundary.right.insert(boundary.right.end(), cut.begin(), cut.end());
+        auto id = table(std::move(boundary));
+        operations.create(edges, tables[id]);
         return id;
     }
 
     std::size_t adjust(std::size_t a) {
         ++stats.adjustCalls;
         auto id = table(tables[a].boundary, a);
-        auto &out = tables[id];
-        const auto &b = out.boundary;
-        for (std::size_t i = 0; i < out.entries.size(); ++i) {
-            auto s = decode(i, b.size());
-            States in;
-            auto x = b.left.front(), y = b.right.front();
-            for (std::size_t t = 0; t < problem.adjustmentCount(); ++t) {
-                if (!problem.adjustInputStates(edges, b, x, y, s, t, in)) continue;
-                auto key = encode(in);
-                auto value = tables[a].entries[key].value;
-                if (!problem.isInfeasible(value))
-                    offer(out.entries[i], problem.adjustValue(value, x, y, s), key);
-            }
-        }
+        operations.adjust(edges, tables[a], tables[id]);
         return id;
     }
 
     std::size_t extend(NetworKit::node x, std::size_t a) {
         ++stats.extendCalls;
-        auto b = tables[a].boundary;
-        b.left.insert(b.left.begin(), x);
-        b.right.insert(b.right.begin(), x);
-        auto id = table(b, a);
-        for (std::size_t i = 0; i < tables[id].entries.size(); ++i) {
-            auto s = decode(i, b.size());
-            States in;
-            if (!problem.extendInputStates(edges, x, tables[a].boundary, s, in)) continue;
-            auto key = encode(in);
-            auto value = tables[a].entries[key].value;
-            if (!problem.isInfeasible(value))
-                offer(tables[id].entries[i], problem.extendValue(value, x, s.front()), key);
-        }
+        auto boundary = tables[a].boundary;
+        boundary.left.insert(boundary.left.begin(), x);
+        boundary.right.insert(boundary.right.begin(), x);
+        auto id = table(std::move(boundary), a);
+        operations.extend(edges, tables[a], tables[id]);
         return id;
     }
 
-    std::size_t contract(std::size_t a, const BakerSliceBoundary &b) {
+    std::size_t contract(std::size_t a, BakerSliceBoundary b) {
         ++stats.contractCalls;
-        auto id = table(b, a);
+        const auto tails = power(b.left.size()), side = radix * tails;
+        auto id = table(std::move(b), a);
         const auto &in = tables[a];
-        auto h = in.boundary.left.size();
         for (std::size_t i = 0; i < in.entries.size(); ++i) {
             if (problem.isInfeasible(in.entries[i].value)) continue;
-            auto s = decode(i, 2 * h);
-            if (s[0] != s[h] || !problem.canContract(in.boundary.left[0], s[0])) continue;
-            s.erase(s.begin() + h);
-            s.erase(s.begin());
-            offer(tables[id].entries[encode(s)], in.entries[i].value, i);
+            auto left = i / side, right = i % side;
+            auto state = left / tails;
+            if (state != right / tails || !problem.canContract(in.boundary.left.front(), state))
+                continue;
+            offer(
+                tables[id].entries[(left % tails) * tails + right % tails],
+                in.entries[i].value, i);
         }
         return id;
     }
 
     // Figure 13: enumerate one routing state per shared occurrence. The adapter
-    // determines the two child states, including who supplies domination there.
+    // maps each routing state to the two child states.
     std::size_t merge(std::size_t a, std::size_t b) {
         ++stats.mergeCalls;
         auto id = table({tables[a].boundary.left, tables[b].boundary.right}, a, b);
@@ -271,7 +401,7 @@ class SliceProgram {
                 corrections.push_back(
                     problem.mergeValue(
                         problem.identityValue(), problem.identityValue(), middle,
-                        decode(key, h)));
+                        decodeBakerStates(key, radix, h)));
         }
         // Build all three table addresses incrementally. Prefix enumeration
         // visits a geometric series of nodes, O(r^(3h)) even for variable h.
@@ -298,8 +428,7 @@ class SliceProgram {
                         if (!problem.mergeInputStates(x, middle[j], y, l, m, r, ll, lm, rm, rr)
                             || !problem.canonicalMergeOutputStates(x, y, l, r, ol, oright))
                             continue;
-                        // A certificate-routing code can differ from either child's
-                        // membership state. Subtract the actual shared contribution.
+                        // The overlap correction uses the first child's shared state.
                         shared[j] = lm;
                         recurse(
                             recurse, j + 1, radix * i1 + side * ll + lm,
@@ -343,15 +472,14 @@ class SliceProgram {
                 }
                 case Op::adjust: values.back() = adjust(values.back()); break;
                 case Op::extend: values.back() = extend(introduced, values.back()); break;
-                case Op::contract: values.back() = contract(values.back(), v.boundary); break;
+                case Op::contract:
+                    values.back() = contract(values.back(), v.boundary.nodes());
+                    break;
                 case Op::create: {
                     Side cut;
                     if (t.enclosingTree) {
-                        const auto &p = forest.trees[*t.enclosingTree].vertices;
-                        const auto &children = p[*t.enclosingVertex].children;
-                        auto j = v.middleBoundaryIndex;
-                        cut = j == children.size() ? p[children.back()].boundary.right
-                                                   : p[children[j]].boundary.left;
+                        const auto &parent = forest.trees[*t.enclosingTree];
+                        cut = parent.cut(*t.enclosingVertex, v.middleBoundaryIndex).nodes();
                     }
                     values.push_back(create(v.labelLeft, v.labelRight, cut));
                     break;
@@ -396,9 +524,9 @@ class SliceProgram {
     }
 
  public:
-    SliceProgram(const NetworKit::Graph &graph, const Problem &p, BakerForest &f)
-        : G(graph), edges(graph), problem(p), forest(f), stats(f.statistics),
-          radix(p.stateCount()) {}
+    BakerSliceProgram(const NetworKit::Graph &graph, const Problem &p, BakerForest &f)
+        : G(graph), edges(graph), problem(p), operations(bakerSliceOperations(p)), forest(f),
+          stats(f.statistics), radix(p.stateCount()) {}
 
     Solution run() {
         Solution solution;
@@ -416,7 +544,8 @@ class SliceProgram {
             auto best = none;
             for (std::size_t i = 0; i < t.entries.size(); ++i) {
                 if (!problem.isInfeasible(t.entries[i].value)
-                    && problem.isFinalAssignment(t.boundary, decode(i, t.boundary.size()))
+                    && problem.isFinalAssignment(
+                        t.boundary, decodeBakerStates(i, radix, t.boundary.size()))
                     && (best == none || problem.better(t.entries[i].value, t.entries[best].value)))
                     best = i;
             }
@@ -426,7 +555,7 @@ class SliceProgram {
                 auto [id, key] = work.back();
                 work.pop_back();
                 const auto &current = tables[id];
-                auto s = decode(key, current.boundary.size());
+                auto s = decodeBakerStates(key, radix, current.boundary.size());
                 for (std::size_t i = 0; i < current.boundary.left.size(); ++i) {
                     record(current.boundary.left[i], s[i]);
                     record(current.boundary.right[i], s[i + current.boundary.left.size()]);
@@ -446,14 +575,14 @@ class SliceProgram {
         return solution;
     }
 };
-}  // namespace BakerDetail
-
 /**
  * Exact finite-state optimization on Baker's ordered slices (Sections 3 and 4).
  * Accepts undirected planar graphs. Loops constrain the optimization only.
  * Parallel input edges are unsupported. The embedding depth k is measured from
  * one prescribed face per component, or from a longest face by default.
  *
+ * Face-tree boundary paths use O(n) links. At level h the built-in operations take
+ * O(r^(2h) + h r^(h+1)) for create and O(r^(2h)) for adjust, extend and contract.
  * For the supplied r-state adapters, a component with k levels uses O(n r^(3k)) time
  * and O(n r^(2k)) space. Input-ID-indexed arrays additionally cost O(upperNodeIdBound()).
  */
@@ -492,7 +621,7 @@ class BakerKOuterplanarGraphScheme {
 
     Solution evaluate(const NetworKit::Graph &graph, BakerForest f) {
         forest = std::move(f);
-        return BakerDetail::SliceProgram<Problem>(graph, problem, forest).run();
+        return BakerSliceProgram<Problem>(graph, problem, forest).run();
     }
 };
 

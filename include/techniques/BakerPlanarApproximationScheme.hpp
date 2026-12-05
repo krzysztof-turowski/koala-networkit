@@ -19,9 +19,9 @@ struct BakerPlanarApproximationStatistics {
 
 /**
  * Baker's shifted level partitions for unit-cost vertex-set problems (Section 2 and A.1).
- * Maximization deletes a residue. Minimum vertex cover duplicates the cut level.
+ * Maximization deletes a residue. Minimization overlaps adjacent strips at the cut level.
  * A minimization adapter providing setRequiredVertices(mask) solves a core with
- * one neighboring level on either side, as required for distance-one domination.
+ * one neighboring level on either side.
  * All strip solves inherit the input rotation and their outer-face vertex sets.
  */
 template <template <class> class ExactScheme, class Problem>
@@ -42,7 +42,7 @@ class BakerPlanarApproximationScheme {
 
     Solution solve() {
         statistics = {};
-        auto layers = BakerDetail::layer(G);
+        auto layers = buildBakerLayers(G);
         auto depth = layers.outerplanarity();
         if (!depth) return {};
         constexpr long double excess = has_core_obligations ? 2 : 1;
@@ -75,7 +75,7 @@ class BakerPlanarApproximationScheme {
                     last = std::min(last + k, depth);
                 }
             } else {
-                // Delete cut levels for maximization. For vertex cover each cut
+                // Delete cut levels for maximization. For minimization each cut
                 // belongs to both adjacent strips, accounting for the 1/k excess.
                 for (auto cut = offset + 1; cut <= depth; cut += shifts) {
                     auto end = maximize ? cut - 1 : cut;

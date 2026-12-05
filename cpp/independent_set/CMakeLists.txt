@@ -3,6 +3,7 @@ koala_add_module(independentSet
     ExactRecursiveIndependentSet.cpp
     CographIndependentSet.cpp
     ChordalIndependentSet.cpp
+    BakerIndependentSet.cpp
     BakerKOuterplanarGraphIndependentSet.cpp
     BakerPlanarGraphIndependentSet.cpp
 )
