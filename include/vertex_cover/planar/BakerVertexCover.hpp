@@ -11,7 +11,6 @@
 #include <networkit/graph/AdjListGraph.hpp>
 
 #include "techniques/baker/BakerKOuterplanarGraphScheme.hpp"
-#include "techniques/baker/BakerPlanarApproximationScheme.hpp"
 
 namespace Koala {
 
@@ -30,11 +29,11 @@ class BakerVertexCover {
     static constexpr std::size_t EXCLUDED = 0;
     static constexpr std::size_t INCLUDED = 1;
 
-    static BakerLayerLayout getLayerLayout(double epsilon, NetworKit::count n);
-
-    void create(const BakerOriginalEdges &edges, Table &out) const;
-    void adjust(const BakerOriginalEdges &edges, const Table &in, Table &out) const;
-    void extend(const BakerOriginalEdges &edges, const Table &in, Table &out) const;
+    void create(const PlanarGraphTools::PlanarEdgeIndex &original_edges, Table &out) const;
+    void adjust(
+        const PlanarGraphTools::PlanarEdgeIndex &original_edges, const Table &in, Table &out) const;
+    void extend(
+        const PlanarGraphTools::PlanarEdgeIndex &original_edges, const Table &in, Table &out) const;
 
     bool isMaximization() const {
         return false;

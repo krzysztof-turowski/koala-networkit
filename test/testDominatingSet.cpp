@@ -262,9 +262,29 @@ TEST(BakerPlanarGraphDominatingSetTest, TriangleAndSquareChains) {
 }
 
 TEST(BakerPlanarGraphDominatingSetTest, UsesTheParityOfTheActualCoreWidth) {
-    // At epsilon just below 1 the width is 3, not 4. A tiny epsilon hits
-    // the vertex-count cap and the first shift solves the whole graph.
-    auto graph = makeTriangleChain(4);
+    struct ExplicitLayout
+        : Koala::BakerPlanarApproximationScheme<
+              Koala::BakerKOuterplanarGraphScheme, Koala::BakerDominatingSet> {
+        ExplicitLayout(const NetworKit::Graph &graph, double epsilon)
+            : BakerPlanarApproximationScheme(graph, epsilon) {}
+        auto run(NetworKit::count width, NetworKit::count stride) {
+            return solve({width, width, 1, 1, stride});
+        }
+    };
+
+    // Insert each new vertex into the indicated triangular face. On this graph,
+    // strides one and two give different solutions at both core widths two and three.
+    constexpr std::array<std::array<NetworKit::node, 3>, 10> faces{{
+        {0, 1, 2}, {0, 1, 3}, {1, 3, 4}, {0, 1, 4}, {3, 4, 5},
+        {5, 3, 7}, {4, 0, 6}, {3, 7, 8}, {4, 0, 9}, {7, 8, 10}
+    }};
+    NetworKit::Graph graph(3 + faces.size());
+    graph.addEdge(0, 1);
+    graph.addEdge(1, 2);
+    graph.addEdge(2, 0);
+    for (std::size_t i = 0; i < faces.size(); ++i)
+        for (auto v : faces[i]) graph.addEdge(3 + i, v);
+
     std::size_t optimum = graph.numberOfNodes();
     for (unsigned mask = 0; mask < (1u << graph.numberOfNodes()); ++mask) {
         auto covered = mask;
@@ -282,14 +302,13 @@ TEST(BakerPlanarGraphDominatingSetTest, UsesTheParityOfTheActualCoreWidth) {
     };
     for (const auto &[epsilon, width, stride] : std::array<Case, 5>{{
              {2.0, 1, 1}, {1.0, 2, 2}, {std::nextafter(1.0, 0.0), 3, 1},
-             {0.5, 4, 2}, {0.01, graph.numberOfNodes(), 2}}}) {
+             {0.5, 4, 2}, {0.01, graph.numberOfNodes(), 1}}}) {
         SCOPED_TRACE(epsilon);
         Koala::BakerPlanarGraphDominatingSet algorithm(graph, epsilon);
         algorithm.run();
         algorithm.check();
-        auto layout = Koala::BakerLayerLayout::dominatingSet(epsilon, graph.numberOfNodes());
-        EXPECT_EQ(layout.coreWidth, width);
-        EXPECT_EQ(layout.shiftStride, stride);
+        EXPECT_EQ(Koala::BakerLayerLayout::parameter(epsilon, graph.numberOfNodes(), 2), width);
+        EXPECT_EQ(algorithm.getDominatingSet(), ExplicitLayout(graph, epsilon).run(width, stride));
         EXPECT_LE(algorithm.getDominatingSet().size(), (1 + epsilon) * optimum);
         if (width == graph.numberOfNodes()) {
             EXPECT_EQ(algorithm.getDominatingSet().size(), optimum);

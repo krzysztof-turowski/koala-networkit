@@ -5,12 +5,9 @@
 
 namespace Koala {
 
-BakerLayerLayout BakerDominatingSet::getLayerLayout(double epsilon, NetworKit::count n) {
-    return BakerLayerLayout::dominatingSet(epsilon, n);
-}
-
-void BakerDominatingSet::create(const BakerOriginalEdges &edges, Table &out) const {
-    BakerSharedCut cut(edges, out.boundary);
+void BakerDominatingSet::create(
+    const PlanarGraphTools::PlanarEdgeIndex &original_edges, Table &out) const {
+    BakerSharedCut cut(original_edges, out.boundary);
     const auto count = cut.separate_tops ? 3 * out.side : out.side;
     std::vector<bool> witnessed(cut.vertices.size());
     std::vector<std::size_t> states(cut.vertices.size());
@@ -39,9 +36,9 @@ void BakerDominatingSet::create(const BakerOriginalEdges &edges, Table &out) con
 }
 
 void BakerDominatingSet::adjust(
-    const BakerOriginalEdges &edges, const Table &in, Table &out) const {
+    const PlanarGraphTools::PlanarEdgeIndex &original_edges, const Table &in, Table &out) const {
     auto x = in.boundary.left.front(), y = in.boundary.right.front();
-    const bool edge = edges.hasEdge(x, y);
+    const bool edge = original_edges.hasEdge(x, y);
     const auto tails = in.side / 3;
     for (std::size_t key = 0; key < out.entries.size(); ++key) {
         auto left = key / in.side, right = key % in.side;
@@ -67,11 +64,11 @@ void BakerDominatingSet::adjust(
 }
 
 void BakerDominatingSet::extend(
-    const BakerOriginalEdges &edges, const Table &in, Table &out) const {
+    const PlanarGraphTools::PlanarEdgeIndex &original_edges, const Table &in, Table &out) const {
     auto z = out.boundary.left.front();
     const bool required_z = requires_domination(z);
-    const bool left_edge = edges.hasEdge(z, in.boundary.left.front());
-    const bool right_edge = edges.hasEdge(z, in.boundary.right.front());
+    const bool left_edge = original_edges.hasEdge(z, in.boundary.left.front());
+    const bool right_edge = original_edges.hasEdge(z, in.boundary.right.front());
     const auto tails = in.side / 3;
     for (std::size_t left = 0; left < in.side; ++left) {
         for (std::size_t right = 0; right < in.side; ++right) {

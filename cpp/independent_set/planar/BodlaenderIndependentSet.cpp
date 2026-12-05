@@ -1,7 +1,7 @@
 #include "independent_set/planar/BodlaenderIndependentSet.hpp"
 
 #include "independent_set/planar/BodlaenderFixedTreewidthIndependentSet.hpp"
-#include "independent_set/planar/BodlaenderPlanarGraphIndependentSet.hpp"
+#include "techniques/bodlaender/BodlaenderFixedTreewidthScheme.hpp"
 
 namespace Koala {
 
@@ -12,9 +12,4 @@ void BodlaenderFixedTreewidthIndependentSet::run() {
     hasRun = true;
 }
 
-void BodlaenderPlanarGraphIndependentSet::run() {
-    hasRun = false;
-    independentSet = solve();
-    hasRun = true;
-}
 }  // namespace Koala

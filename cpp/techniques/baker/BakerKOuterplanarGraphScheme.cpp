@@ -373,21 +373,22 @@ static BakerForest prepare(const NetworKit::Graph &graph, PlanarGraphTools::Plan
     triangulateRegions(m, f);
     doubleBridges(m, f);
     BakerTreeBuilder(m, f).buildLevelTrees(graph);
-    BakerOriginalEdges edges(graph);
+    PlanarGraphTools::PlanarEdgeIndex original_edges(graph);
     for (auto &tree : f.trees)
         for (auto &v : tree.vertices)
-            v.originalLabelEdge = edges.hasEdge(v.labelLeft, v.labelRight);
+            v.originalLabelEdge = original_edges.hasEdge(v.labelLeft, v.labelRight);
     if (!f.hasTwoKBoundaryBound()) throw std::logic_error("Invalid Baker slice boundary");
     return f;
 }
 
-BakerSharedCut::BakerSharedCut(const BakerOriginalEdges &graph, const BakerSliceBoundary &b)
+BakerSharedCut::BakerSharedCut(
+    const PlanarGraphTools::PlanarEdgeIndex &original_edges, const BakerSliceBoundary &b)
     : vertices{b.left.front()}, separate_tops(b.left.front() != b.right.front()) {
     if (separate_tops) vertices.push_back(b.right.front());
     auto first_lower = vertices.size();
     vertices.insert(vertices.end(), b.left.begin() + 1, b.left.end());
     auto add = [&](std::size_t a, std::size_t c) {
-        if (graph.hasEdge(vertices[a], vertices[c])) edges.emplace_back(a, c);
+        if (original_edges.hasEdge(vertices[a], vertices[c])) edges.emplace_back(a, c);
     };
     for (std::size_t i = 0; i < vertices.size(); ++i) add(i, i);
     if (separate_tops) add(0, 1);
@@ -450,11 +451,12 @@ BakerForest buildBakerForest(
     return prepare(graph, PlanarGraphTools::computeLayers(graph, std::move(embedding), outer));
 }
 BakerForest buildBakerForest(
-    const NetworKit::Graph &graph, const BakerPlaneEmbedding &embedding,
+    const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding,
     const std::vector<NetworKit::node> &outer) {
     return prepare(graph, PlanarGraphTools::computeLayers(graph, embedding, outer));
 }
-BakerForest buildBakerForest(const NetworKit::Graph &graph, const BakerPlaneEmbedding &e) {
-    return prepare(graph, PlanarGraphTools::computeLayers(graph, e));
+BakerForest buildBakerForest(
+    const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding) {
+    return prepare(graph, PlanarGraphTools::computeLayers(graph, embedding));
 }
 }  // namespace Koala

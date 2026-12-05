@@ -6,7 +6,6 @@
 #include <utility>
 #include <vector>
 
-#include "techniques/baker/BakerPlanarApproximationScheme.hpp"
 #include "techniques/bodlaender/BodlaenderECC.hpp"
 
 namespace Koala {
@@ -37,9 +36,6 @@ class BodlaenderDominatingSet {
     bool accepts(const ConstraintValues &c) const { return std::get<0>(c); }
     bool canExtend(const ConstraintValues &c) const { return accepts(c); }
     bool isMaximization() const { return false; }
-    static BakerLayerLayout getLayerLayout(double epsilon, NetworKit::count n) {
-        return BakerLayerLayout::dominatingSet(epsilon, n);
-    }
 
  private:
     ECCVertexCardinality cardinality;

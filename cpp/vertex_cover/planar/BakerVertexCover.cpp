@@ -7,12 +7,9 @@
 
 namespace Koala {
 
-BakerLayerLayout BakerVertexCover::getLayerLayout(double epsilon, NetworKit::count n) {
-    return BakerLayerLayout::vertexCover(epsilon, n);
-}
-
-void BakerVertexCover::create(const BakerOriginalEdges &edges, Table &out) const {
-    BakerSharedCut cut(edges, out.boundary);
+void BakerVertexCover::create(
+    const PlanarGraphTools::PlanarEdgeIndex &original_edges, Table &out) const {
+    BakerSharedCut cut(original_edges, out.boundary);
     std::vector<std::size_t> masks;
     for (auto [i, j] : cut.edges) {
         auto last = cut.vertices.size() - 1;
@@ -32,9 +29,9 @@ void BakerVertexCover::create(const BakerOriginalEdges &edges, Table &out) const
 }
 
 void BakerVertexCover::adjust(
-    const BakerOriginalEdges &edges, const Table &in, Table &out) const {
+    const PlanarGraphTools::PlanarEdgeIndex &original_edges, const Table &in, Table &out) const {
     auto x = in.boundary.left.front(), y = in.boundary.right.front();
-    const bool edge = edges.hasEdge(x, y);
+    const bool edge = original_edges.hasEdge(x, y);
     const auto head = in.side / 2;
     for (std::size_t key = 0; key < in.entries.size(); ++key) {
         auto value = in.entries[key].value;
@@ -47,11 +44,11 @@ void BakerVertexCover::adjust(
 }
 
 void BakerVertexCover::extend(
-    const BakerOriginalEdges &edges, const Table &in, Table &out) const {
+    const PlanarGraphTools::PlanarEdgeIndex &original_edges, const Table &in, Table &out) const {
     auto z = out.boundary.left.front();
-    const bool loop = edges.hasEdge(z, z);
-    const bool left_edge = edges.hasEdge(z, in.boundary.left.front());
-    const bool right_edge = edges.hasEdge(z, in.boundary.right.front());
+    const bool loop = original_edges.hasEdge(z, z);
+    const bool left_edge = original_edges.hasEdge(z, in.boundary.left.front());
+    const bool right_edge = original_edges.hasEdge(z, in.boundary.right.front());
     const auto head = in.side / 2;
     for (std::size_t key = 0; key < in.entries.size(); ++key) {
         auto value = in.entries[key].value;

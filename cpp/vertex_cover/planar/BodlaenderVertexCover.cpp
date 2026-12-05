@@ -1,7 +1,7 @@
 #include "vertex_cover/planar/BodlaenderVertexCover.hpp"
 
 #include "vertex_cover/planar/BodlaenderFixedTreewidthVertexCover.hpp"
-#include "vertex_cover/planar/BodlaenderPlanarGraphVertexCover.hpp"
+#include "techniques/bodlaender/BodlaenderFixedTreewidthScheme.hpp"
 
 namespace Koala {
 
@@ -12,9 +12,4 @@ void BodlaenderFixedTreewidthVertexCover::run() {
     hasRun = true;
 }
 
-void BodlaenderPlanarGraphVertexCover::run() {
-    hasRun = false;
-    vertex_cover = solve();
-    hasRun = true;
-}
 }  // namespace Koala

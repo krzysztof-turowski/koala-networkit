@@ -6,7 +6,7 @@
 #include "techniques/bodlaender/BodlaenderFixedTreewidthScheme.hpp"
 
 namespace Koala {
-/** Baker shifting with Katsikarelis decomposition and Bodlaender ECC exact band solves. */
+/** Baker shifting with Bodlaender ECC solving each band on its tree decomposition. */
 class BodlaenderPlanarGraphIndependentSet final
     : public PlanarIndependentSet,
       public BakerPlanarApproximationScheme<

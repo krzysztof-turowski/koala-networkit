@@ -24,21 +24,6 @@ struct BakerLayerLayout {
         if (k < n && std::fma(static_cast<long double>(k), epsilon, -numerator) < 0) ++k;
         return k;
     }
-
-    static BakerLayerLayout dominatingSet(double epsilon, NetworKit::count n) {
-        const auto k = parameter(epsilon, n, 2);
-        return {k, k, 1, 1, k % 2 == 0 ? 2u : 1u};
-    }
-
-    static BakerLayerLayout independentSet(double epsilon, NetworKit::count n) {
-        const auto k = parameter(epsilon, n, 1);
-        return {k + 1, k, 0, 0, 1};
-    }
-
-    static BakerLayerLayout vertexCover(double epsilon, NetworKit::count n) {
-        const auto k = parameter(epsilon, n, 1);
-        return {k, k, 0, 1, 1};
-    }
 };
 
 /**
@@ -49,26 +34,26 @@ struct BakerLayerLayout {
 template <template <class> class ExactScheme, class Problem>
 class BakerPlanarApproximationScheme {
  public:
-    using Solution = typename Problem::Solution;
     double getEpsilon() const { return epsilon; }
 
  protected:
+    const NetworKit::Graph &G;
+
     BakerPlanarApproximationScheme(const NetworKit::Graph &graph, double epsilon)
         : G(graph), epsilon(epsilon) {
         if (!std::isfinite(epsilon) || epsilon <= 0)
             throw std::invalid_argument("Baker epsilon must be positive and finite");
     }
 
-    Solution solve() {
+    typename Problem::Solution solve(const BakerLayerLayout &layout) {
         auto layers = PlanarGraphTools::computeLayers(G);
         auto depth = layers.outerplanarity();
         if (!depth) return {};
-        const auto layout = Problem::getLayerLayout(epsilon, G.numberOfNodes());
         std::vector<std::vector<NetworKit::node>> rows(depth + 1);
         for (auto u : G.nodeRange()) rows[layers.levels[u]].push_back(u);
         std::vector<NetworKit::node> local(G.upperNodeIdBound(), NetworKit::none);
         const bool maximize = Problem{}.isMaximization();
-        Solution best;
+        typename Problem::Solution best;
         for (NetworKit::count offset = 0; offset < layout.period; offset += layout.shiftStride) {
             auto candidate = solveShift(offset, layout, layers, rows, local);
             if (offset == 0 || (maximize ? candidate.size() > best.size()
@@ -85,7 +70,6 @@ class BakerPlanarApproximationScheme {
         NetworKit::count coreFirst, coreLast, low, high;
     };
 
-    const NetworKit::Graph &G;
     double epsilon;
 
     static std::vector<Band> computeLayerBands(
@@ -107,7 +91,7 @@ class BakerPlanarApproximationScheme {
         return bands;
     }
 
-    Solution solveShift(
+    typename Problem::Solution solveShift(
         NetworKit::count offset, const BakerLayerLayout &layout,
         const PlanarGraphTools::PlanarLayers &layers,
         const std::vector<std::vector<NetworKit::node>> &rows,
@@ -118,7 +102,7 @@ class BakerPlanarApproximationScheme {
             auto solution = solveComponent(component, band, layers);
             mergeSolutions(solution, component.global, selected);
         }
-        Solution candidate;
+        typename Problem::Solution candidate;
         for (auto u : G.nodeRange())
             if (selected[u]) candidate.insert(candidate.end(), u);
         return candidate;

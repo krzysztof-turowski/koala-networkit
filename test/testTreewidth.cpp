@@ -11,9 +11,6 @@ namespace Koala {
 struct SelectAll {
     using Solution = std::vector<NetworKit::node>;
     bool isMaximization() const { return true; }
-    static BakerLayerLayout getLayerLayout(double epsilon, NetworKit::count n) {
-        return BakerLayerLayout::independentSet(epsilon, n);
-    }
 };
 template <class Problem>
 struct SelectAllExact {
@@ -32,7 +29,7 @@ class SelectAllApproximation : public BakerPlanarApproximationScheme<SelectAllEx
  public:
     explicit SelectAllApproximation(const NetworKit::Graph &graph)
         : BakerPlanarApproximationScheme(graph, 1) {}
-    auto run() { return solve(); }
+    auto run() { return solve({2, 1, 0, 0}); }
 };
 
 TEST(Treewidth, IndependentPlanarSolverContract) {

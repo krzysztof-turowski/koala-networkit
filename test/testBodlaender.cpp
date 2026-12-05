@@ -104,7 +104,6 @@ TEST(Bodlaender, ImmutableEdgeLabelsAndMultipleConstraintValues) {
     }
     EXPECT_EQ(sum, best);
     EXPECT_EQ(count % 2, 1u);
-    EXPECT_EQ(solver.getStatistics().stages, 2 * td.numberOfBags() - 1);
     EXPECT_THROW(solver.getOuterplanarity(), std::runtime_error);
     NetworKit::Graph empty;
     TreeDecomposition emptyTD;
@@ -189,7 +188,6 @@ TEST(Bodlaender, RequiredCoresIsolatesAndHighDegreeCertificates) {
     auto result = solver.solveECC(graph, solver.getTreeDecomposition());
     EXPECT_EQ(result.objective, 1u);
     for (NetworKit::node u = 0; u < 30; ++u) EXPECT_EQ(result.vertexLabels[u], 0u);
-    EXPECT_LT(solver.getStatistics().compatibleTransitions, 4000u);
     required.assign(32, false);
     policy.setRequiredVertices(required);
     EXPECT_TRUE(BodlaenderFixedTreewidthScheme(policy).solve(graph, td).empty());
@@ -245,7 +243,7 @@ TEST(Bodlaender, EmptyDomainsAndIndexOverflow) {
     TreeDecomposition wide({all}, {0});
     BodlaenderFixedTreewidthScheme<NoConstraints> solver;
     EXPECT_THROW(solver.solveECC(large, wide), std::length_error);
-    EXPECT_THROW(solver.getStatistics(), std::runtime_error);
+    EXPECT_THROW(solver.getTreeDecomposition(), std::runtime_error);
 }
 
 TEST(Bodlaender, NonplanarInputAndDeepTree) {
@@ -285,7 +283,7 @@ TEST(Bodlaender, PlanarApproximationGuarantees) {
         cover.check();
         dom.run();
         dom.check();
-        auto k = BakerLayerLayout::independentSet(epsilon, graph.numberOfNodes()).coreWidth;
+        auto k = BakerLayerLayout::parameter(epsilon, graph.numberOfNodes(), 1);
         EXPECT_GE((k + 1) * independent.getIndependentSet().size(), k * opt.independent);
         EXPECT_LE(cover.getVertexCover().size(), (1 + epsilon) * opt.cover);
         EXPECT_LE(dom.getDominatingSet().size(), (1 + epsilon) * opt.dominating);

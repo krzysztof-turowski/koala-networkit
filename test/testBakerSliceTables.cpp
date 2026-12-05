@@ -95,7 +95,7 @@ static void check_operations(
             cut.addEdge(4, 4);
             BakerSliceBoundary boundary{{0, 2, 4}, {y, 2, 4}};
             BakerSliceTable<std::int64_t> created(boundary, power(radix, 3), undef, 0, 0);
-            ops.create(BakerOriginalEdges(cut), created);
+            ops.create(PlanarGraphTools::PlanarEdgeIndex(cut), created);
             expect_values(created, enumerate(cut, boundary, objective, required, undef));
 
             NetworKit::Graph child(5);
@@ -115,7 +115,7 @@ static void check_operations(
             // vertices of the original graph, including x == y.
             input.boundary = adjusted_boundary;
             BakerSliceTable<std::int64_t> adjusted(adjusted_boundary, input.side, undef, 0, 0);
-            ops.adjust(BakerOriginalEdges(adjusted_graph), input, adjusted);
+            ops.adjust(PlanarGraphTools::PlanarEdgeIndex(adjusted_graph), input, adjusted);
             expect_values(
                 adjusted, enumerate(
                     adjusted_graph, adjusted_boundary, objective, required, undef));
@@ -143,7 +143,7 @@ static void check_operations(
             if (pattern & 8) extended_graph.addEdge(z, z);
             BakerSliceTable<std::int64_t> extended(
                 {{z, 0, 2}, {z, y, 3}}, radix * input.side, undef, 0, 0);
-            ops.extend(BakerOriginalEdges(adjusted_graph), input, extended);
+            ops.extend(PlanarGraphTools::PlanarEdgeIndex(adjusted_graph), input, extended);
             expect_values(
                 extended, enumerate(
                     extended_graph, {{z, 0, 2}, {z, 1, 3}}, objective, required, undef));
@@ -176,13 +176,13 @@ TEST(BakerSliceTablesTest, DominationCertificates) {
 TEST(BakerSliceTablesTest, ExtensionCanCertifyEitherOccurrenceOfAnOldHead) {
     NetworKit::Graph graph(2);
     graph.addEdge(0, 1);
-    BakerOriginalEdges edges(graph);
+    PlanarGraphTools::PlanarEdgeIndex original_edges(graph);
     BakerDominatingSet problem;
     const auto &ops = bakerSliceOperations(problem);
     BakerSliceTable<std::int64_t> child({{0}, {0}}, 3, problem.infeasibleValue(), 0, 0);
-    ops.create(edges, child);
+    ops.create(original_edges, child);
     BakerSliceTable<std::int64_t> extended({{1, 0}, {1, 0}}, 9, child.infeasible, 0, 0);
-    ops.extend(edges, child, extended);
+    ops.extend(original_edges, child, extended);
 
     // Selecting 1 supplies a witness for either occurrence of 0. Both
     // occurrences were pending in the child, where 0 had no neighbor.
@@ -200,11 +200,11 @@ TEST(BakerSliceTablesTest, CustomFullBoundaryAdapter) {
     struct CustomProblem : BakerIndependentSet {
         mutable std::size_t evaluations = 0;
         std::optional<Value> directValue(
-            const BakerOriginalEdges &edges,
+            const PlanarGraphTools::PlanarEdgeIndex &original_edges,
             const BakerSliceBoundary &boundary,
             const std::vector<std::size_t> &states) const {
             ++evaluations;
-            return BakerIndependentSet::directValue(edges, boundary, states);
+            return BakerIndependentSet::directValue(original_edges, boundary, states);
         }
     };
     CustomProblem problem;

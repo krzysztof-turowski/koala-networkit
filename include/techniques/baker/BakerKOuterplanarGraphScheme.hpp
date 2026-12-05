@@ -125,15 +125,6 @@ struct BakerFaceTree {
     }
 };
 
-struct BakerOperationStatistics {
-    std::size_t recursiveCalls = 0, adjustCalls = 0, mergeCalls = 0, contractCalls = 0;
-    std::size_t createCalls = 0, extendCalls = 0, tableEntries = 0, mergeTransitions = 0;
-    std::size_t maximumTableEntries = 0, maximumMergeTransitions = 0;
-};
-
-using BakerPlaneEmbedding = PlanarGraphTools::PlaneEmbedding;
-using BakerOriginalEdges = PlanarGraphTools::PlanarEdgeIndex;
-
 struct BakerForest {
     BakerForest() = default;
     explicit BakerForest(std::vector<NetworKit::count> layer_numbers)
@@ -143,9 +134,8 @@ struct BakerForest {
     std::vector<BakerFaceTree> trees;
     std::vector<std::size_t> roots;
     std::vector<NetworKit::count> levels;
-    BakerPlaneEmbedding embedding;
+    PlanarGraphTools::PlaneEmbedding embedding;
     std::vector<BakerFakeEdge> fakeEdges;
-    BakerOperationStatistics statistics;
 
     NetworKit::count outerplanarity() const { return depth; }
     std::size_t width() const;
@@ -161,10 +151,11 @@ BakerForest buildBakerForest(const NetworKit::Graph &graph);
 BakerForest buildBakerForest(
     const NetworKit::Graph &graph,
     const std::vector<NetworKit::node> &outer_face_vertices);
-BakerForest buildBakerForest(const NetworKit::Graph &graph, const BakerPlaneEmbedding &embedding);
+BakerForest buildBakerForest(
+    const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding);
 /** Restrict both the rotation system and the exterior face in each component. */
 BakerForest buildBakerForest(
-    const NetworKit::Graph &graph, const BakerPlaneEmbedding &embedding,
+    const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding,
     const std::vector<NetworKit::node> &outer_face_vertices);
 
 template <class Value>
@@ -198,7 +189,8 @@ struct BakerSharedCut {
     std::vector<std::pair<std::size_t, std::size_t>> edges;
     bool separate_tops;
 
-    BakerSharedCut(const BakerOriginalEdges &graph, const BakerSliceBoundary &b);
+    BakerSharedCut(
+        const PlanarGraphTools::PlanarEdgeIndex &original_edges, const BakerSliceBoundary &b);
 
     // Digits in key are x, optionally y, then the common lower suffix.
     std::size_t entry(std::size_t key, std::size_t side, std::size_t tails) const {
@@ -226,23 +218,26 @@ class BakerSliceOperations {
     explicit BakerSliceOperations(const Problem &p) : problem(p), radix(p.stateCount()) {}
 
     void create(
-        const BakerOriginalEdges &edges, BakerSliceTable<typename Problem::Value> &out) const {
+        const PlanarGraphTools::PlanarEdgeIndex &original_edges,
+        BakerSliceTable<typename Problem::Value> &out) const {
         for (std::size_t i = 0; i < out.entries.size(); ++i) {
             auto states = decodeBakerStates(i, radix, out.boundary.size());
-            auto value = problem.directValue(edges, out.boundary, states);
+            auto value = problem.directValue(original_edges, out.boundary, states);
             if (value) out.entries[i].value = *value;
         }
     }
 
     void adjust(
-        const BakerOriginalEdges &edges, const BakerSliceTable<typename Problem::Value> &in,
+        const PlanarGraphTools::PlanarEdgeIndex &original_edges,
+        const BakerSliceTable<typename Problem::Value> &in,
         BakerSliceTable<typename Problem::Value> &out) const {
         auto x = out.boundary.left.front(), y = out.boundary.right.front();
         for (std::size_t i = 0; i < out.entries.size(); ++i) {
             auto states = decodeBakerStates(i, radix, out.boundary.size());
             std::vector<std::size_t> source;
             for (std::size_t t = 0; t < problem.adjustmentCount(); ++t) {
-                if (!problem.adjustInputStates(edges, in.boundary, x, y, states, t, source))
+                if (!problem.adjustInputStates(
+                        original_edges, in.boundary, x, y, states, t, source))
                     continue;
                 auto key = encode(source);
                 auto value = in.entries[key].value;
@@ -254,13 +249,15 @@ class BakerSliceOperations {
     }
 
     void extend(
-        const BakerOriginalEdges &edges, const BakerSliceTable<typename Problem::Value> &in,
+        const PlanarGraphTools::PlanarEdgeIndex &original_edges,
+        const BakerSliceTable<typename Problem::Value> &in,
         BakerSliceTable<typename Problem::Value> &out) const {
         auto x = out.boundary.left.front();
         for (std::size_t i = 0; i < out.entries.size(); ++i) {
             auto states = decodeBakerStates(i, radix, out.boundary.size());
             std::vector<std::size_t> source;
-            if (!problem.extendInputStates(edges, x, in.boundary, states, source)) continue;
+            if (!problem.extendInputStates(original_edges, x, in.boundary, states, source))
+                continue;
             auto key = encode(source);
             auto value = in.entries[key].value;
             if (problem.isInfeasible(value)) continue;
@@ -282,9 +279,9 @@ BakerForest buildBakerLayers(const NetworKit::Graph &graph);
 template <class Problem>
 class BakerSliceProgram {
  public:
-    BakerSliceProgram(const NetworKit::Graph &graph, const Problem &p, BakerForest &f)
-        : G(graph), edges(graph), problem(p), operations(bakerSliceOperations(p)), forest(f),
-          stats(f.statistics), radix(p.stateCount()) {}
+    BakerSliceProgram(const NetworKit::Graph &graph, const Problem &p, const BakerForest &f)
+        : G(graph), original_edges(graph), problem(p), operations(bakerSliceOperations(p)),
+          forest(f), radix(p.stateCount()) {}
 
     typename Problem::Solution run() {
         typename Problem::Solution solution;
@@ -307,11 +304,10 @@ class BakerSliceProgram {
     static constexpr auto none = std::numeric_limits<std::size_t>::max();
 
     const NetworKit::Graph &G;
-    BakerOriginalEdges edges;
+    PlanarGraphTools::PlanarEdgeIndex original_edges;
     const Problem &problem;
     decltype(bakerSliceOperations(problem)) operations;
-    BakerForest &forest;
-    BakerOperationStatistics &stats;
+    const BakerForest &forest;
     std::vector<BakerSliceTable<typename Problem::Value>> tables;
     const std::size_t radix;
 
@@ -329,9 +325,6 @@ class BakerSliceProgram {
         BakerSliceBoundary boundary, std::size_t a = none, std::size_t b = none) {
         auto side = power(boundary.left.size());
         tables.emplace_back(std::move(boundary), side, problem.infeasibleValue(), a, b);
-        auto count = tables.back().entries.size();
-        stats.tableEntries += count;
-        stats.maximumTableEntries = std::max(stats.maximumTableEntries, count);
         return tables.size() - 1;
     }
 
@@ -343,34 +336,30 @@ class BakerSliceProgram {
 
     std::size_t create(
         NetworKit::node x, NetworKit::node y, const std::vector<NetworKit::node> &cut) {
-        ++stats.createCalls;
         BakerSliceBoundary boundary{{x}, {y}};
         boundary.left.insert(boundary.left.end(), cut.begin(), cut.end());
         boundary.right.insert(boundary.right.end(), cut.begin(), cut.end());
         auto id = allocateTable(std::move(boundary));
-        operations.create(edges, tables[id]);
+        operations.create(original_edges, tables[id]);
         return id;
     }
 
     std::size_t adjust(std::size_t a) {
-        ++stats.adjustCalls;
         auto id = allocateTable(tables[a].boundary, a);
-        operations.adjust(edges, tables[a], tables[id]);
+        operations.adjust(original_edges, tables[a], tables[id]);
         return id;
     }
 
     std::size_t extend(NetworKit::node x, std::size_t a) {
-        ++stats.extendCalls;
         auto boundary = tables[a].boundary;
         boundary.left.insert(boundary.left.begin(), x);
         boundary.right.insert(boundary.right.begin(), x);
         auto id = allocateTable(std::move(boundary), a);
-        operations.extend(edges, tables[a], tables[id]);
+        operations.extend(original_edges, tables[a], tables[id]);
         return id;
     }
 
     std::size_t contract(std::size_t a, BakerSliceBoundary b) {
-        ++stats.contractCalls;
         const auto tails = power(b.left.size()), side = radix * tails;
         auto id = allocateTable(std::move(b), a);
         const auto &in = tables[a];
@@ -390,7 +379,6 @@ class BakerSliceProgram {
     // Figure 13: enumerate one routing state per shared occurrence. The adapter
     // maps each routing state to the two child states.
     std::size_t merge(std::size_t a, std::size_t b) {
-        ++stats.mergeCalls;
         auto id = allocateTable({tables[a].boundary.left, tables[b].boundary.right}, a, b);
         auto &out = tables[id];
         const auto &middle = tables[a].boundary.right;
@@ -447,8 +435,6 @@ class BakerSliceProgram {
         };
         enumerate(enumerate, 0, 0, 0, 0, 0);
         if (examined > limit) throw std::logic_error("Baker merge exceeded its state bound");
-        stats.mergeTransitions += examined;
-        stats.maximumMergeTransitions = std::max(stats.maximumMergeTransitions, examined);
         return id;
     }
 
@@ -533,7 +519,6 @@ class BakerSliceProgram {
                     break;
                 }
                 case Op::visit: {
-                    ++stats.recursiveCalls;
                     if (v.enclosedTree || !v.children.empty()) {
                         tableFace(tree, vertex, tasks);
                     } else {
@@ -600,30 +585,30 @@ class BakerSliceProgram {
 template <class Problem>
 class BakerKOuterplanarGraphScheme {
  public:
-    using Value = typename Problem::Value;
-    using Solution = typename Problem::Solution;
     BakerKOuterplanarGraphScheme() = default;
     explicit BakerKOuterplanarGraphScheme(const NetworKit::Graph &graph) : input(&graph) {}
     explicit BakerKOuterplanarGraphScheme(Problem p) : problem(std::move(p)) {}
     BakerKOuterplanarGraphScheme(const NetworKit::Graph &graph, Problem p)
         : input(&graph), problem(std::move(p)) {}
 
-    Solution solve() {
+    typename Problem::Solution solve() {
         if (!input) throw std::logic_error("Baker solve requires a graph");
         return solve(*input);
     }
-    Solution solve(const NetworKit::Graph &graph) {
+    typename Problem::Solution solve(const NetworKit::Graph &graph) {
         return evaluate(graph, buildBakerForest(graph));
     }
-    Solution solve(const NetworKit::Graph &graph, const std::vector<NetworKit::node> &outer) {
+    typename Problem::Solution solve(
+        const NetworKit::Graph &graph, const std::vector<NetworKit::node> &outer) {
         return evaluate(graph, buildBakerForest(graph, outer));
     }
-    Solution solve(
-        const NetworKit::Graph &graph, const BakerPlaneEmbedding &embedding,
+    typename Problem::Solution solve(
+        const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding,
         const std::vector<NetworKit::node> &outer) {
         return evaluate(graph, buildBakerForest(graph, embedding, outer));
     }
-    Solution solve(const NetworKit::Graph &graph, const BakerPlaneEmbedding &embedding) {
+    typename Problem::Solution solve(
+        const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding) {
         return evaluate(graph, buildBakerForest(graph, embedding));
     }
     NetworKit::count getOuterplanarity() const { return forest.outerplanarity(); }
@@ -634,7 +619,7 @@ class BakerKOuterplanarGraphScheme {
     Problem problem;
     BakerForest forest;
 
-    Solution evaluate(const NetworKit::Graph &graph, BakerForest f) {
+    typename Problem::Solution evaluate(const NetworKit::Graph &graph, BakerForest f) {
         forest = std::move(f);
         return BakerSliceProgram<Problem>(graph, problem, forest).run();
     }

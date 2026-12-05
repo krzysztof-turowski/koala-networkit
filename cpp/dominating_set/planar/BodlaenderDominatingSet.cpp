@@ -1,7 +1,7 @@
 #include "dominating_set/planar/BodlaenderDominatingSet.hpp"
 
 #include "dominating_set/planar/BodlaenderFixedTreewidthDominatingSet.hpp"
-#include "dominating_set/planar/BodlaenderPlanarGraphDominatingSet.hpp"
+#include "techniques/bodlaender/BodlaenderFixedTreewidthScheme.hpp"
 
 namespace Koala {
 
@@ -27,9 +27,4 @@ void BodlaenderFixedTreewidthDominatingSet::run() {
     hasRun = true;
 }
 
-void BodlaenderPlanarGraphDominatingSet::run() {
-    hasRun = false;
-    dominating_set = solve();
-    hasRun = true;
-}
 }  // namespace Koala

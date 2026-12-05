@@ -3,7 +3,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <list>
 #include <utility>
 #include <vector>
@@ -27,27 +26,9 @@ struct VertexCoverParameters {
     int expectedSetSize;
 };
 
-std::size_t checkedPower(std::size_t base, std::size_t exponent) {
-    std::size_t result = 1;
-    for (std::size_t i = 0; i < exponent; ++i) {
-        EXPECT_LE(result, std::numeric_limits<std::size_t>::max() / base);
-        result *= base;
-    }
-    return result;
-}
-
-template <typename Algorithm>
-void expectBakerBounds(const Algorithm &algorithm, std::size_t states) {
-    const BakerForest &forest = algorithm.getBakerForest();
-    const std::size_t k = forest.outerplanarity();
+void expectBakerBounds(const BakerForest &forest) {
     EXPECT_TRUE(forest.hasTwoKBoundaryBound());
-    EXPECT_LE(forest.width(), 2 * k);
-    EXPECT_LE(
-        forest.statistics.maximumTableEntries,
-        checkedPower(states, 2 * k));
-    EXPECT_LE(
-        forest.statistics.maximumMergeTransitions,
-        checkedPower(states, 3 * k));
+    EXPECT_LE(forest.width(), 2 * forest.outerplanarity());
 }
 
 void expectVertexCover(
@@ -75,7 +56,7 @@ void expectVertexCover(
     if (valid_vertex_cover) {
         vertex_cover.check();
     }
-    expectBakerBounds(vertex_cover, 2);
+    expectBakerBounds(vertex_cover.getBakerForest());
 }
 
 void expectOptima(
@@ -100,7 +81,7 @@ void expectOptima(
     if (valid_dominating_set) {
         dominating_set.check();
     }
-    expectBakerBounds(dominating_set, 3);
+    expectBakerBounds(dominating_set.getBakerForest());
 }
 
 void expectMatchesExistingExactAlgorithms(NetworKit::Graph graph) {
