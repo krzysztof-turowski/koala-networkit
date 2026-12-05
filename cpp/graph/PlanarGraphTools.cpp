@@ -1,4 +1,5 @@
-#include <set>
+#include <deque>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -26,20 +27,19 @@ using embedding_t = boost::iterator_property_map<
     embedding_storage_t::iterator,
     boost::property_map<boost_graph_t, boost::vertex_index_t>::type>;
 
-namespace Koala {
-
-namespace PlanarGraphTools {
+namespace Koala::PlanarGraphTools {
 
 std::pair<boost_graph_t, std::vector<NetworKit::node>> convert_networKit_to_boost(
-    const NetworKit::Graph& networkit_graph) {
+    const NetworKit::Graph& networkit_graph, bool geometric = false) {
     std::vector<NetworKit::node> node_map;
-    std::unordered_map<NetworKit::node, NetworKit::node> reverse_map;
+    std::vector<NetworKit::node> reverse_map(networkit_graph.upperNodeIdBound());
     networkit_graph.forNodes([&](NetworKit::node u) {
         node_map.push_back(u);
         reverse_map[u] = node_map.size() - 1;
     });
     boost_graph_t boost_graph(networkit_graph.numberOfNodes());
     networkit_graph.forEdges([&](NetworKit::node u, NetworKit::node v) {
+        if (geometric && u == v) return;
         add_edge(reverse_map[u], reverse_map[v], boost_graph);
     });
     return {boost_graph, node_map};
@@ -58,28 +58,39 @@ NetworKit::Graph convert_boost_to_networKit(
     return result;
 }
 
-planar_embedding_t findPlanarEmbedding(const NetworKit::Graph& G) {
-    auto [boost_graph, node_map] = convert_networKit_to_boost(G);
+static std::vector<std::vector<NetworKit::node>> rotationSystem(
+    const NetworKit::Graph &G, bool geometric) {
+    auto [boost_graph, node_map] = convert_networKit_to_boost(G, geometric);
     embedding_storage_t embedding_storage(num_vertices(boost_graph));
     embedding_t embedding(embedding_storage.begin(), get(boost::vertex_index, boost_graph));
 
     if (!boost::boyer_myrvold_planarity_test(
             boost::boyer_myrvold_params::graph = boost_graph,
             boost::boyer_myrvold_params::embedding = embedding)) {
+        if (geometric) throw std::invalid_argument("Expected a planar graph");
         throw std::runtime_error("Graph have to be planar!");
     }
 
-    planar_embedding_t result;
+    std::vector<std::vector<NetworKit::node>> result(G.upperNodeIdBound());
     for (NetworKit::index i = 0; i < embedding_storage.size(); i++) {
         for (auto& edge : embedding_storage[i]) {
             NetworKit::node node = (
                 source(edge, boost_graph) == i
                 ? target(edge, boost_graph) : source(edge, boost_graph));
-            if (result[node_map[i]].empty() || result[node_map[i]].back() != node_map[node]) {
-                result[node_map[i]].push_back(node_map[node]);
+            auto &row = result[node_map[i]];
+            if (geometric || row.empty() || row.back() != node_map[node]) {
+                row.push_back(node_map[node]);
             }
         }
     }
+    return result;
+}
+
+planar_embedding_t findPlanarEmbedding(const NetworKit::Graph &G) {
+    auto rows = rotationSystem(G, false);
+    planar_embedding_t result;
+    for (auto u : G.nodeRange())
+        if (!rows[u].empty()) result.emplace(u, std::move(rows[u]));
     return result;
 }
 
@@ -123,9 +134,9 @@ NetworKit::Graph makeMaximalPlanar(NetworKit::Graph& G) {
     return convert_boost_to_networKit(g, node_map, G);
 }
 
-NetworKit::Graph convertToMaxDegree3(NetworKit::Graph& G, bool directed) {
+NetworKit::Graph convertToMaxDegree3ByCycles(NetworKit::Graph& G, bool directed) {
     planar_embedding_t embedding = findPlanarEmbedding(G);
-    NetworKit::count result_size = G.numberOfNodes();
+    NetworKit::count result_size = G.upperNodeIdBound();
 
     for (auto [i, node_embeding] : embedding) {
         if (node_embeding.size() > 3) {
@@ -133,21 +144,22 @@ NetworKit::Graph convertToMaxDegree3(NetworKit::Graph& G, bool directed) {
         }
     }
 
-    if (result_size == G.numberOfNodes()) {
+    if (result_size == G.upperNodeIdBound()) {
         return G;
     }
 
     std::vector<std::unordered_map<size_t, size_t>> vertex_maps(
-        G.numberOfNodes(), std::unordered_map<size_t, size_t>());
+        G.upperNodeIdBound(), std::unordered_map<size_t, size_t>());
 
-    size_t empty_vertex = G.numberOfNodes();
+    size_t empty_vertex = G.upperNodeIdBound();
     NetworKit::Graph result(result_size, true, directed);
 
-    for (size_t i = 0; i < embedding.size(); ++i) {
+    for (NetworKit::node i = 0; i < G.upperNodeIdBound(); ++i)
+        if (!G.hasNode(i)) result.removeNode(i);
+    for (auto i : G.nodeRange()) {
         if (embedding[i].size() > 3) {
             size_t t = embedding[i][0];
             vertex_maps[i][t] = i;
-            vertex_maps[i][empty_vertex] = 0;
 
             result.addEdge(i, empty_vertex, 0);
             for (NetworKit::index j = 1; j < embedding[i].size(); ++j) {
@@ -210,6 +222,423 @@ void assertDivision(const node_subsets_t& division, NetworKit::Graph& graph) {
     }
 }
 
-}  // namespace PlanarGraphTools
 
-}  // namespace Koala
+using NetworKit::node;
+using Id = Dart;
+constexpr auto nil = noDart;
+
+Faces::Faces(const Walk &next) : face(next.size(), nil) {
+    for (Id d = 0; d < next.size(); ++d) {
+        if (next[d] == nil || face[d] != nil) continue;
+        Walk w;
+        Id e = d;
+        do {
+            face[e] = walks.size();
+            w.push_back(e);
+            e = next[e];
+        } while (e != d);
+        walks.push_back(std::move(w));
+    }
+}
+
+PlaneMap::PlaneMap(const NetworKit::Graph &G, const PlaneEmbedding &embedding)
+    : rotation(G.upperNodeIdBound()) {
+    if (G.isDirected()) throw std::invalid_argument("Expected an undirected plane graph");
+    std::vector<bool> loops(rotation.size());
+    if (embedding.rotation.size() != rotation.size())
+        throw std::invalid_argument("Incorrect plane rotation size");
+    for (auto [u, v] : G.edgeRange()) {
+        if (u == v) {
+            if (loops[u]) throw std::invalid_argument("Parallel input loops");
+            loops[u] = true;
+            continue;
+        }
+        rotation[u].push_back(tail.size());
+        tail.push_back(u);
+        rotation[v].push_back(tail.size());
+        tail.push_back(v);
+    }
+    next.resize(tail.size());
+    prev.resize(tail.size());
+    exterior.resize(tail.size());
+    // Scatter opposite endpoints for just one row at a time. This matches
+    // prescribed incidences in linear time even on a permuted star.
+    Walk by_neighbor(rotation.size(), nil);
+    for (Id u = 0; u < rotation.size(); ++u) {
+        if (rotation[u].size() != embedding.rotation[u].size())
+            throw std::invalid_argument("Incomplete plane rotation");
+        for (auto e : rotation[u]) {
+            auto v = tail[e ^ 1];
+            if (by_neighbor[v] != nil) throw std::invalid_argument("Parallel input edges");
+            by_neighbor[v] = e;
+        }
+        rotation[u].clear();
+        for (auto v : embedding.rotation[u]) {
+            if (v >= rotation.size() || by_neighbor[v] == nil)
+                throw std::invalid_argument("Invalid plane rotation");
+            rotation[u].push_back(by_neighbor[v]);
+            by_neighbor[v] = nil;
+        }
+        auto &a = rotation[u];
+        for (Id i = 0; i < a.size(); ++i) link(a[i] ^ 1, a[(i + 1) % a.size()]);
+    }
+    for (auto [u, v] : embedding.exterior) {
+        if (!G.hasNode(u) || !G.hasNode(v)) throw std::invalid_argument("Invalid exterior marker");
+        if (u == v && rotation[u].empty()) continue;
+        auto it = std::find_if(
+            rotation[u].begin(), rotation[u].end(), [&](auto d) { return tail[d ^ 1] == v; });
+        if (it == rotation[u].end()) throw std::invalid_argument("Missing exterior incidence");
+        auto d = *it;
+        do {
+            if (exterior[d]) throw std::invalid_argument("Repeated exterior face");
+            exterior[d] = true;
+            d = next[d];
+        } while (d != *it);
+    }
+}
+
+void PlaneMap::link(Id a, Id b) {
+    next[a] = b;
+    prev[b] = a;
+}
+
+Dart PlaneMap::diagonal(Id a, Id b) {
+    auto d = tail.size(), pa = prev[a], pb = prev[b];
+    tail.push_back(tail[a]);
+    tail.push_back(tail[b]);
+    next.resize(d + 2);
+    prev.resize(d + 2);
+    exterior.resize(d + 2);
+    link(pa, d);
+    link(d, b);
+    link(pb, d ^ 1);
+    link(d ^ 1, a);
+    return d;
+}
+
+void PlaneMap::rotations() {
+    for (auto &row : rotation) {
+        if (row.empty()) continue;
+        Id start = row[0], e = start;
+        row.clear();
+        do {
+            row.push_back(e);
+            e = next[e ^ 1];
+        } while (e != start);
+    }
+}
+
+static PlanarLayers identifyLayers(
+    const NetworKit::Graph &G, PlaneEmbedding embedding,
+    const std::vector<node> *prescribed) {
+    if (prescribed) embedding.exterior.clear();
+    PlaneMap map(G, embedding);
+    Faces faces(map.next);
+    const auto bound = G.upperNodeIdBound();
+    Walk component(bound, nil), vertex_count, edge_count, selected, requested, face_count;
+    std::vector<bool> marked(bound);
+    std::vector<NetworKit::count> level(bound);
+    for (auto start : G.nodeRange()) {
+        if (component[start] != nil) continue;
+        Id c = vertex_count.size();
+        Walk work{start};
+        component[start] = c;
+        Id n = 0, m = 0;
+        while (!work.empty()) {
+            auto u = work.back();
+            work.pop_back();
+            ++n;
+            m += map.rotation[u].size();
+            for (auto d : map.rotation[u]) {
+                auto v = map.tail[d ^ 1];
+                if (component[v] != nil) continue;
+                component[v] = c;
+                work.push_back(v);
+            }
+        }
+        vertex_count.push_back(n);
+        edge_count.push_back(m / 2);
+    }
+    selected.resize(vertex_count.size(), nil);
+    requested.resize(vertex_count.size());
+    face_count.resize(vertex_count.size());
+    if (prescribed) {
+        for (auto u : *prescribed) {
+            if (!G.hasNode(u)) throw std::invalid_argument("Unknown exterior vertex");
+            if (!marked[u]) ++requested[component[u]];
+            marked[u] = true;
+        }
+    }
+    const bool designated = !embedding.exterior.empty();
+    Walk seen(bound, nil);
+    if (designated) {
+        std::vector<bool> found(vertex_count.size());
+        for (auto [u, v] : embedding.exterior) {
+            if (found[component[u]]) throw std::invalid_argument("Multiple exterior markers");
+            found[component[u]] = true;
+        }
+        if (std::find(found.begin(), found.end(), false) != found.end())
+            throw std::invalid_argument("Missing exterior marker");
+    }
+    embedding.exterior.clear();
+    std::vector<node> exposing(bound, NetworKit::none);
+    for (Id i = 0; i < faces.walks.size(); ++i) {
+        const auto &w = faces.walks[i];
+        Id c = component[map.tail[w.front()]];
+        ++face_count[c];
+        Id distinct = 0, matches = 0;
+        for (auto d : w) {
+            auto u = map.tail[d];
+            if (seen[u] == i) continue;
+            seen[u] = i;
+            ++distinct;
+            matches += marked[u];
+        }
+        if (designated && !map.exterior[w.front()]) continue;
+        if (prescribed && (matches != requested[c] || matches != distinct)) continue;
+        auto &s = selected[c];
+        if (s == nil || w.size() > faces.walks[s].size()) s = i;
+    }
+    std::deque<node> queue;
+    for (auto u : G.nodeRange()) {
+        auto c = component[u];
+        if (map.rotation[u].empty()) {
+            if (prescribed && !marked[u]) throw std::invalid_argument("Missing isolated vertex");
+            level[u] = 1;
+            embedding.exterior.emplace_back(u, u);
+        } else if (selected[c] == nil || vertex_count[c] + face_count[c] != edge_count[c] + 2) {
+            throw std::invalid_argument("Invalid planar embedding or exterior face");
+        }
+    }
+    for (auto s : selected) {
+        if (s == nil) continue;
+        auto first = faces.walks[s].front();
+        embedding.exterior.emplace_back(map.tail[first], map.tail[first ^ 1]);
+        for (auto d : faces.walks[s]) {
+            map.exterior[d] = true;
+            auto u = map.tail[d];
+            if (!level[u]) {
+                level[u] = 1;
+                exposing[u] = map.tail[d ^ 1];
+                queue.push_back(u);
+            }
+        }
+    }
+    // Peeling a vertex exposes every incident face. Its other vertices become
+    // exposed at the next peel. A face is scanned only at its earliest exposure.
+    std::vector<bool> open(faces.walks.size());
+    while (!queue.empty()) {
+        auto u = queue.front();
+        queue.pop_front();
+        for (auto d : map.rotation[u]) {
+            auto s = faces.face[d];
+            if (open[s]) continue;
+            open[s] = true;
+            for (auto e : faces.walks[s]) {
+                auto v = map.tail[e];
+                if (level[v]) continue;
+                level[v] = level[u] + 1;
+                exposing[v] = map.tail[e ^ 1];
+                queue.push_back(v);
+            }
+        }
+    }
+    auto depth = level.empty() ? 0 : *std::max_element(level.begin(), level.end());
+    return {std::move(embedding), std::move(level), std::move(exposing), depth};
+}
+
+PlanarEdgeIndex::PlanarEdgeIndex(const NetworKit::Graph &G)
+    : graph(G), later(G.upperNodeIdBound()), loops(later.size()) {
+    Walk degree(later.size()), queue;
+    std::vector<bool> removed(later.size());
+    for (auto u : G.nodeRange()) {
+        for (auto v : G.neighborRange(u)) {
+            if (u == v) {
+                loops[u] = true;
+            } else {
+                ++degree[u];
+            }
+        }
+        if (degree[u] <= 5) queue.push_back(u);
+    }
+    while (!queue.empty()) {
+        auto u = queue.back();
+        queue.pop_back();
+        removed[u] = true;
+        for (auto v : G.neighborRange(u)) {
+            if (removed[v]) continue;
+            later[u].push_back(v);
+            if (--degree[v] == 5) queue.push_back(v);
+        }
+    }
+}
+
+
+PlanarLayers computeLayers(const NetworKit::Graph &G) {
+    if (G.isDirected()) throw std::invalid_argument("Expected an undirected plane graph");
+    PlaneEmbedding e;
+    e.rotation = rotationSystem(G, true);
+    return identifyLayers(G, std::move(e), nullptr);
+}
+
+PlaneEmbedding computeEmbedding(const NetworKit::Graph &G) { return computeLayers(G).embedding; }
+
+PlanarLayers computeLayers(const NetworKit::Graph &G, PlaneEmbedding e) {
+    return identifyLayers(G, std::move(e), nullptr);
+}
+PlanarLayers computeLayers(
+    const NetworKit::Graph &G, PlaneEmbedding e, const std::vector<node> &outer) {
+    return identifyLayers(G, std::move(e), &outer);
+}
+
+namespace {
+// Traverse the incidence graph implicitly. Each vertex fan is expanded once.
+std::vector<NetworKit::count> faceDistances(const PlaneMap &map, bool through_vertex) {
+    Faces faces(map.next);
+    std::vector<NetworKit::count> distance(faces.walks.size(), NetworKit::none);
+    Walk queue;
+    for (Dart d = 0; d < map.next.size(); ++d) {
+        auto f = faces.face[d];
+        if (map.exterior[d] && distance[f] != 0) {
+            distance[f] = 0;
+            queue.push_back(f);
+        }
+    }
+    std::vector<bool> visited(map.rotation.size());
+    for (std::size_t i = 0; i < queue.size(); ++i) {
+        auto f = queue[i];
+        auto discover = [&](Dart d) {
+            auto g = faces.face[d];
+            if (distance[g] != NetworKit::none) return;
+            distance[g] = distance[f] + 1;
+            queue.push_back(g);
+        };
+        for (auto d : faces.walks[f]) {
+            if (!through_vertex) {
+                discover(d ^ 1);
+            } else if (!visited[map.tail[d]]) {
+                visited[map.tail[d]] = true;
+                for (auto e : map.rotation[map.tail[d]]) discover(e);
+            }
+        }
+    }
+    if (std::find(distance.begin(), distance.end(), NetworKit::none) != distance.end())
+        throw std::invalid_argument("Missing exterior face");
+    return distance;
+}
+}  // namespace
+
+std::vector<NetworKit::count> computeFaceLayers(const PlaneMap &map) {
+    return faceDistances(map, true);
+}
+
+std::vector<NetworKit::count> computeFaceStrippingNumbers(const PlaneMap &map) {
+    return faceDistances(map, false);
+}
+
+PathExpansionResult convertToMaxDegree3ByPaths(const NetworKit::Graph &G) {
+    return convertToMaxDegree3ByPaths(G, computeEmbedding(G));
+}
+
+PathExpansionResult convertToMaxDegree3ByPaths(const NetworKit::Graph &G, const PlaneEmbedding &e) {
+    // Includes validity and Euler checks for caller-supplied rotations.
+    const auto embedding = computeLayers(G, e).embedding;
+    PlaneMap map(G, embedding);
+    Faces faces(map.next);
+    auto layers = computeFaceLayers(map);
+    std::vector<node> endpoint(map.tail.size()), original, first(G.upperNodeIdBound());
+    std::vector<Walk> ports;
+    for (auto u : G.nodeRange()) {
+        auto &row = map.rotation[u];
+        auto n = row.size();
+        auto length = n > 3 ? n - 2 : 1;
+        first[u] = original.size();
+        auto best = std::min_element(
+            row.begin(), row.end(), [&](auto a, auto b) {
+                return layers[faces.face[a]] < layers[faces.face[b]];
+            });
+        if (n > 3) std::rotate(row.begin(), best, row.end());
+        original.insert(original.end(), length, u);
+        ports.resize(original.size());
+        for (std::size_t i = 0; i < n; ++i) {
+            auto x = first[u] + std::min(i == 0 ? 0 : i - 1, length - 1);
+            endpoint[row[i]] = x;
+            ports[x].push_back(row[i]);
+        }
+    }
+    PathExpansionResult result{NetworKit::Graph(original.size()), {}, std::move(original)};
+    result.embedding.rotation.resize(ports.size());
+    for (node x = 0; x < ports.size(); ++x) {
+        auto &row = result.embedding.rotation[x];
+        if (x != first[result.originalOf[x]]) {
+            row.push_back(x - 1);
+            result.graph.addEdge(x - 1, x);
+        }
+        for (auto d : ports[x]) {
+            row.push_back(endpoint[d ^ 1]);
+            if (d % 2 == 0) result.graph.addEdge(x, endpoint[d ^ 1]);
+        }
+        if (x + 1 < ports.size() && result.originalOf[x] == result.originalOf[x + 1])
+            row.push_back(x + 1);
+    }
+    for (auto [u, v] : embedding.exterior) {
+        if (u == v) {
+            result.embedding.exterior.emplace_back(first[u], first[u]);
+        } else {
+            auto &row = map.rotation[u];
+            auto d = *std::find_if(
+                row.begin(), row.end(), [&](auto dart) { return map.tail[dart ^ 1] == v; });
+            result.embedding.exterior.emplace_back(endpoint[d], endpoint[d ^ 1]);
+        }
+    }
+    return result;
+}
+
+EmbeddedSubgraph restrictEmbedding(
+    const NetworKit::Graph &G, const PlanarLayers &layers, std::vector<node> global,
+    std::vector<node> &local) {
+    EmbeddedSubgraph result{NetworKit::Graph(global.size()), {}, std::move(global)};
+    result.embedding.rotation.resize(result.global.size());
+    for (node a = 0; a < result.global.size(); ++a) local[result.global[a]] = a;
+    for (auto u : result.global) {
+        auto a = local[u];
+        for (auto v : layers.embedding.rotation[u]) {
+            auto b = local[v];
+            if (b == NetworKit::none) continue;
+            result.embedding.rotation[a].push_back(b);
+            if (a < b) result.graph.addEdge(a, b);
+        }
+        for (auto v : G.neighborRange(u))
+            if (u == v) result.graph.addEdge(a, a);
+    }
+    // The first vertex of each component has minimum layer. Its exposing face
+    // leads to the exterior through lower levels. When incidences disappear,
+    // the same corner precedes the next retained outgoing dart in the rotation.
+    std::vector<bool> seen(result.global.size());
+    for (auto a : result.graph.nodeRange()) {
+        if (seen[a]) continue;
+        auto u = result.global[a];
+        node head = a;
+        if (!result.embedding.rotation[a].empty()) {
+            const auto &row = layers.embedding.rotation[u];
+            std::size_t i = std::find(row.begin(), row.end(), layers.exposingNeighbor[u])
+                            - row.begin();
+            while (local[row[i]] == NetworKit::none) i = (i + 1) % row.size();
+            head = local[row[i]];
+        }
+        result.embedding.exterior.emplace_back(a, head);
+        Walk queue{a};
+        seen[a] = true;
+        for (std::size_t i = 0; i < queue.size(); ++i) {
+            for (auto b : result.embedding.rotation[queue[i]]) {
+                if (seen[b]) continue;
+                seen[b] = true;
+                queue.push_back(b);
+            }
+        }
+    }
+    for (auto u : result.global) local[u] = NetworKit::none;
+    return result;
+}
+
+}  // namespace Koala::PlanarGraphTools

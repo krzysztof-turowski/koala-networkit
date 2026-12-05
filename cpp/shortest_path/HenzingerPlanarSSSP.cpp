@@ -85,7 +85,7 @@ void HenzingerPlanarSSSP::run() {
         hasRun = true;
         return;
     }
-    normal_graph = PlanarGraphTools::convertToMaxDegree3(graph, true);
+    normal_graph = PlanarGraphTools::convertToMaxDegree3ByCycles(graph, true);
     auto graph_for_division = GraphTools::convertDirectedGraphToUndirected(normal_graph, true);
     NetworKit::count c = 6;  // arbitrary parameter: number of boundary nodes in region of division
     NetworKit::count r4;

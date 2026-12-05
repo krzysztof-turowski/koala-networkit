@@ -6,8 +6,7 @@
 namespace Koala {
 
 BakerLayerLayout BakerDominatingSet::getLayerLayout(double epsilon, NetworKit::count n) {
-    const auto k = BakerLayerLayout::parameter(epsilon, n, 2);
-    return {k, k, 1, 1, k % 2 == 0 ? 2u : 1u};
+    return BakerLayerLayout::dominatingSet(epsilon, n);
 }
 
 void BakerDominatingSet::create(const BakerOriginalEdges &edges, Table &out) const {

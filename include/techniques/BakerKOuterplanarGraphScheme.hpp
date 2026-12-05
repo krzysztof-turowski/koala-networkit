@@ -12,6 +12,8 @@
 
 #include <networkit/graph/AdjListGraph.hpp>
 
+#include "graph/PlanarGraphTools.hpp"
+
 namespace Koala {
 
 /** Immutable B1–B2 path. Prepending one occurrence shares the entire lower path. */
@@ -129,10 +131,8 @@ struct BakerOperationStatistics {
     std::size_t maximumTableEntries = 0, maximumMergeTransitions = 0;
 };
 
-/** Cyclic neighbor order at each input ID, excluding self-loops. */
-struct BakerPlaneEmbedding {
-    std::vector<std::vector<NetworKit::node>> rotation;
-};
+using BakerPlaneEmbedding = PlanarGraphTools::PlaneEmbedding;
+using BakerOriginalEdges = PlanarGraphTools::PlanarEdgeIndex;
 
 struct BakerForest {
     BakerForest() = default;
@@ -161,30 +161,11 @@ BakerForest buildBakerForest(const NetworKit::Graph &graph);
 BakerForest buildBakerForest(
     const NetworKit::Graph &graph,
     const std::vector<NetworKit::node> &outer_face_vertices);
+BakerForest buildBakerForest(const NetworKit::Graph &graph, const BakerPlaneEmbedding &embedding);
 /** Restrict both the rotation system and the exterior face in each component. */
 BakerForest buildBakerForest(
     const NetworKit::Graph &graph, const BakerPlaneEmbedding &embedding,
     const std::vector<NetworKit::node> &outer_face_vertices);
-
-// Every simple planar subgraph has a vertex of degree at most five. Store
-// an edge at its first peeled endpoint for bounded-cost membership queries.
-class BakerOriginalEdges {
- public:
-    explicit BakerOriginalEdges(const NetworKit::Graph &graph);
-    bool hasEdge(NetworKit::node u, NetworKit::node v) const {
-        if (u == v) return loops[u];
-        auto contains = [](const auto &row, auto x) {
-            return std::find(row.begin(), row.end(), x) != row.end();
-        };
-        return contains(later[u], v) || contains(later[v], u);
-    }
-    operator const NetworKit::Graph &() const { return graph; }
-
- private:
-    const NetworKit::Graph &graph;
-    std::vector<std::vector<NetworKit::node>> later;
-    std::vector<bool> loops;
-};
 
 template <class Value>
 struct BakerSliceTable {
@@ -638,6 +619,10 @@ class BakerKOuterplanarGraphScheme {
         const std::vector<NetworKit::node> &outer) {
         return evaluate(graph, buildBakerForest(graph, embedding, outer));
     }
+    Solution solve(const NetworKit::Graph &graph, const BakerPlaneEmbedding &embedding) {
+        return evaluate(graph, buildBakerForest(graph, embedding));
+    }
+    NetworKit::count getOuterplanarity() const { return forest.outerplanarity(); }
     const BakerForest &getBakerForest() const { return forest; }
 
  private:

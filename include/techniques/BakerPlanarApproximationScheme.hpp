@@ -7,23 +7,10 @@
 #include <utility>
 #include <vector>
 
-#include "techniques/BakerKOuterplanarGraphScheme.hpp"
+#include "graph/PlanarGraphTools.hpp"
+#include "techniques/BakerLayerLayout.hpp"
 
 namespace Koala {
-
-/** Periodic cores of retained levels and the extra levels included in each band. */
-struct BakerLayerLayout {
-    NetworKit::count period, coreWidth, leftHalo, rightHalo, shiftStride = 1;
-
-    static NetworKit::count parameter(double epsilon, NetworKit::count n, unsigned excess) {
-        const auto numerator = static_cast<long double>(excess);
-        const auto rounded = std::ceil(numerator / epsilon);
-        auto k = rounded >= n ? n : static_cast<NetworKit::count>(rounded);
-        // A reciprocal just above an integer may round down to it.
-        if (k < n && std::fma(static_cast<long double>(k), epsilon, -numerator) < 0) ++k;
-        return k;
-    }
-};
 
 struct BakerPlanarApproximationStatistics {
     NetworKit::count parameter = 0, promisedOuterplanarity = 0;
@@ -34,7 +21,7 @@ struct BakerPlanarApproximationStatistics {
 /**
  * Baker's shifted level partitions for unit-cost vertex-set problems (Section 2 and A.1).
  * Each problem supplies its periodic core and halo widths. Strip solves inherit
- * the input rotation and the outer-face vertex set of each connected component.
+ * the input rotation and an oriented exterior incidence in each connected component.
  */
 template <template <class> class ExactScheme, class Problem>
 class BakerPlanarApproximationScheme {
@@ -54,7 +41,7 @@ class BakerPlanarApproximationScheme {
 
     Solution solve() {
         statistics = {};
-        auto layers = buildBakerLayers(G);
+        auto layers = PlanarGraphTools::computeLayers(G);
         auto depth = layers.outerplanarity();
         if (!depth) return {};
         const auto layout = Problem::getLayerLayout(epsilon, G.numberOfNodes());
@@ -84,11 +71,7 @@ class BakerPlanarApproximationScheme {
     struct Band {
         count coreFirst, coreLast, low, high;
     };
-    struct EmbeddedBand {
-        NetworKit::Graph graph;
-        BakerPlaneEmbedding embedding;
-        std::vector<node> global, outer;
-    };
+    using EmbeddedBand = PlanarGraphTools::EmbeddedSubgraph;
 
     const NetworKit::Graph &G;
     double epsilon;
@@ -114,7 +97,7 @@ class BakerPlanarApproximationScheme {
     }
 
     Solution solveShift(
-        count offset, const BakerLayerLayout &layout, const BakerForest &layers,
+        count offset, const BakerLayerLayout &layout, const PlanarGraphTools::PlanarLayers &layers,
         const Rows &rows, std::vector<node> &local) {
         std::vector<bool> selected(G.upperNodeIdBound());
         for (const auto &band : computeLayerBands(offset, layout, layers.outerplanarity())) {
@@ -129,69 +112,20 @@ class BakerPlanarApproximationScheme {
     }
 
     EmbeddedBand decompose(
-        const Band &band, const BakerForest &layers, const Rows &rows,
+        const Band &band, const PlanarGraphTools::PlanarLayers &layers, const Rows &rows,
         std::vector<node> &local) const {
         std::vector<node> global;
         for (auto i = band.low; i <= band.high; ++i) {
             for (auto u : rows[i]) {
-                local[u] = global.size();
                 global.push_back(u);
             }
         }
-        EmbeddedBand result{NetworKit::Graph(global.size()), {}, std::move(global), {}};
-        restrictEmbedding(layers.embedding, local, result);
-        result.outer = findOuterFaceVertices(result, layers);
-        for (auto u : result.global) local[u] = NetworKit::none;
-        return result;
-    }
-
-    void restrictEmbedding(
-        const BakerPlaneEmbedding &input, const std::vector<node> &local,
-        EmbeddedBand &band) const {
-        band.embedding.rotation.resize(band.global.size());
-        for (auto u : band.global) {
-            auto a = local[u];
-            for (auto v : input.rotation[u]) {
-                auto b = local[v];
-                if (b == NetworKit::none) continue;
-                band.embedding.rotation[a].push_back(b);
-                if (a < b) band.graph.addEdge(a, b);
-            }
-            G.forNeighborsOf(
-                u, [&](node v) {
-                    if (u == v) band.graph.addEdge(a, a);
-                });
-        }
-    }
-
-    static std::vector<node> findOuterFaceVertices(
-        const EmbeddedBand &band, const BakerForest &layers) {
-        // The global list is ordered by layer. The first unvisited vertex in
-        // each induced component lies on its inherited outermost level.
-        std::vector<bool> visited(band.global.size());
-        std::vector<node> outer;
-        for (auto a : band.graph.nodeRange()) {
-            if (visited[a]) continue;
-            auto level = layers.levels[band.global[a]];
-            std::vector<node> work{a};
-            visited[a] = true;
-            while (!work.empty()) {
-                auto x = work.back();
-                work.pop_back();
-                if (layers.levels[band.global[x]] == level) outer.push_back(x);
-                for (auto y : band.embedding.rotation[x]) {
-                    if (visited[y]) continue;
-                    visited[y] = true;
-                    work.push_back(y);
-                }
-            }
-        }
-        return outer;
+        return PlanarGraphTools::restrictEmbedding(G, layers, std::move(global), local);
     }
 
     // The exact scheme handles all connected components in this embedded band.
     auto solveComponent(
-        EmbeddedBand &component, const Band &band, const BakerForest &layers) {
+        EmbeddedBand &component, const Band &band, const PlanarGraphTools::PlanarLayers &layers) {
         auto exact = [&] {
             if constexpr (requires(Problem p) { p.setRequiredVertices(std::vector<bool>{}); }) {
                 std::vector<bool> required;
@@ -206,8 +140,8 @@ class BakerPlanarApproximationScheme {
                 return ExactScheme<Problem>();
             }
         }();
-        auto solution = exact.solve(component.graph, component.embedding, component.outer);
-        auto w = exact.getBakerForest().outerplanarity();
+        auto solution = exact.solve(component.graph, component.embedding);
+        auto w = exact.getOuterplanarity();
         if (w > statistics.promisedOuterplanarity)
             throw std::logic_error("Baker strip exceeds its promised depth");
         statistics.maximumSubproblemOuterplanarity =

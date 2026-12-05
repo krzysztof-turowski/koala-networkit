@@ -8,8 +8,7 @@
 namespace Koala {
 
 BakerLayerLayout BakerIndependentSet::getLayerLayout(double epsilon, NetworKit::count n) {
-    const auto k = BakerLayerLayout::parameter(epsilon, n, 1);
-    return {k + 1, k, 0, 0, 1};
+    return BakerLayerLayout::independentSet(epsilon, n);
 }
 
 void BakerIndependentSet::create(const BakerOriginalEdges &edges, Table &out) const {

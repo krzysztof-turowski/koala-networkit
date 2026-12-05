@@ -6,9 +6,6 @@
 #include <utility>
 #include <vector>
 
-#include <boost/graph/adjacency_list.hpp>
-#include <boost/graph/boyer_myrvold_planar_test.hpp>
-
 namespace Koala {
 
 // One append-only arena per construction. Published paths own the arena and
@@ -33,231 +30,8 @@ using Id = std::size_t;
 constexpr Id nil = std::numeric_limits<Id>::max();
 using Walk = std::vector<Id>;
 
-struct Faces {
-    Walk face;
-    std::vector<Walk> walks;
-    explicit Faces(const Walk &next) : face(next.size(), nil) {
-        for (Id d = 0; d < next.size(); ++d) {
-            if (next[d] == nil || face[d] != nil) continue;
-            Walk w;
-            Id e = d;
-            do {
-                face[e] = walks.size();
-                w.push_back(e);
-                e = next[e];
-            } while (e != d);
-            walks.push_back(std::move(w));
-        }
-    }
-};
-
-// Consecutive indices are opposite darts. next follows the face on a dart's left.
-struct PlaneMap {
-    std::vector<node> tail;
-    Walk next, prev;
-    std::vector<Walk> rotation;
-    std::vector<bool> exterior;
-
-    PlaneMap(const NetworKit::Graph &G, const BakerPlaneEmbedding &embedding)
-        : rotation(G.upperNodeIdBound()) {
-        if (embedding.rotation.size() != rotation.size())
-            throw std::invalid_argument("Incorrect Baker rotation size");
-        for (auto [u, v] : G.edgeRange()) {
-            if (u == v) continue;
-            rotation[u].push_back(tail.size());
-            tail.push_back(u);
-            rotation[v].push_back(tail.size());
-            tail.push_back(v);
-        }
-        next.resize(tail.size());
-        prev.resize(tail.size());
-        exterior.resize(tail.size());
-        // Scatter opposite endpoints for just one row at a time. This matches
-        // prescribed incidences in linear time even on a permuted star.
-        Walk by_neighbor(rotation.size(), nil);
-        for (Id u = 0; u < rotation.size(); ++u) {
-            if (rotation[u].size() != embedding.rotation[u].size())
-                throw std::invalid_argument("Incomplete Baker rotation");
-            for (auto e : rotation[u]) {
-                auto v = tail[e ^ 1];
-                if (by_neighbor[v] != nil) throw std::invalid_argument("Parallel input edges");
-                by_neighbor[v] = e;
-            }
-            rotation[u].clear();
-            for (auto v : embedding.rotation[u]) {
-                if (v >= rotation.size() || by_neighbor[v] == nil)
-                    throw std::invalid_argument("Invalid Baker rotation");
-                rotation[u].push_back(by_neighbor[v]);
-                by_neighbor[v] = nil;
-            }
-            auto &a = rotation[u];
-            for (Id i = 0; i < a.size(); ++i) link(a[i] ^ 1, a[(i + 1) % a.size()]);
-        }
-    }
-
-    void link(Id a, Id b) {
-        next[a] = b;
-        prev[b] = a;
-    }
-
-    // Split a face by joining the corners at the tails of a and b.
-    Id diagonal(Id a, Id b, BakerFakeEdgeType type, BakerForest &forest) {
-        auto d = tail.size(), pa = prev[a], pb = prev[b];
-        forest.fakeEdges.push_back({tail[a], tail[b], type});
-        tail.push_back(tail[a]);
-        tail.push_back(tail[b]);
-        next.resize(d + 2);
-        prev.resize(d + 2);
-        exterior.resize(d + 2);
-        link(pa, d);
-        link(d, b);
-        link(pb, d ^ 1);
-        link(d ^ 1, a);
-        return d;
-    }
-
-    void rotations() {
-        for (auto &row : rotation) {
-            if (row.empty()) continue;
-            Id start = row[0], e = start;
-            row.clear();
-            do {
-                row.push_back(e);
-                e = next[e ^ 1];
-            } while (e != start);
-        }
-    }
-};
-
-BakerPlaneEmbedding embed(const NetworKit::Graph &G) {
-    if (G.isDirected()) throw std::invalid_argument("Baker requires an undirected graph");
-    BakerPlaneEmbedding result;
-    result.rotation.resize(G.upperNodeIdBound());
-    if (!G.numberOfEdges()) return result;
-    // Use the same planarity primitive as PlanarGraphTools, with dense vertex
-    // descriptors and edge occurrences preserved for rotation validation.
-    using Graph = boost::adjacency_list<boost::vecS, boost::vecS, boost::undirectedS>;
-    using Edge = boost::graph_traits<Graph>::edge_descriptor;
-    Graph plane(G.numberOfNodes());
-    Walk local(G.upperNodeIdBound());
-    std::vector<node> global;
-    for (auto u : G.nodeRange()) {
-        local[u] = global.size();
-        global.push_back(u);
-    }
-    for (auto [u, v] : G.edgeRange())
-        if (u != v) boost::add_edge(local[u], local[v], plane);
-    std::vector<std::vector<Edge>> rotation(global.size());
-    if (!boost::boyer_myrvold_planarity_test(
-            boost::boyer_myrvold_params::graph = plane,
-            boost::boyer_myrvold_params::embedding = rotation.data()))
-        throw std::invalid_argument("Baker requires a planar graph");
-    for (Id i = 0; i < global.size(); ++i) {
-        for (auto e : rotation[i]) {
-            auto a = boost::source(e, plane), b = boost::target(e, plane);
-            result.rotation[global[i]].push_back(global[a == i ? b : a]);
-        }
-    }
-    return result;
-}
-
-std::vector<NetworKit::count> levels(
-    const NetworKit::Graph &G, PlaneMap &map,
-    const std::vector<node> *prescribed) {
-    Faces faces(map.next);
-    const auto bound = G.upperNodeIdBound();
-    Walk component(bound, nil), vertex_count, edge_count, selected, requested, face_count;
-    std::vector<bool> marked(bound);
-    std::vector<NetworKit::count> level(bound);
-    for (auto start : G.nodeRange()) {
-        if (component[start] != nil) continue;
-        Id c = vertex_count.size();
-        Walk work{start};
-        component[start] = c;
-        Id n = 0, m = 0;
-        while (!work.empty()) {
-            auto u = work.back();
-            work.pop_back();
-            ++n;
-            m += map.rotation[u].size();
-            for (auto d : map.rotation[u]) {
-                auto v = map.tail[d ^ 1];
-                if (component[v] != nil) continue;
-                component[v] = c;
-                work.push_back(v);
-            }
-        }
-        vertex_count.push_back(n);
-        edge_count.push_back(m / 2);
-    }
-    selected.resize(vertex_count.size(), nil);
-    requested.resize(vertex_count.size());
-    face_count.resize(vertex_count.size());
-    if (prescribed) {
-        for (auto u : *prescribed) {
-            if (!G.hasNode(u)) throw std::invalid_argument("Unknown exterior vertex");
-            if (!marked[u]) ++requested[component[u]];
-            marked[u] = true;
-        }
-    }
-    Walk seen(bound, nil);
-    for (Id i = 0; i < faces.walks.size(); ++i) {
-        const auto &w = faces.walks[i];
-        Id c = component[map.tail[w.front()]];
-        ++face_count[c];
-        Id distinct = 0, matches = 0;
-        for (auto d : w) {
-            auto u = map.tail[d];
-            if (seen[u] == i) continue;
-            seen[u] = i;
-            ++distinct;
-            matches += marked[u];
-        }
-        if (prescribed && (matches != requested[c] || matches != distinct)) continue;
-        auto &s = selected[c];
-        if (s == nil || w.size() > faces.walks[s].size()) s = i;
-    }
-    std::deque<node> queue;
-    for (auto u : G.nodeRange()) {
-        auto c = component[u];
-        if (map.rotation[u].empty()) {
-            if (prescribed && !marked[u]) throw std::invalid_argument("Missing isolated vertex");
-            level[u] = 1;
-        } else if (selected[c] == nil || vertex_count[c] + face_count[c] != edge_count[c] + 2) {
-            throw std::invalid_argument("Invalid planar embedding or exterior face");
-        }
-    }
-    for (auto s : selected) {
-        if (s == nil) continue;
-        for (auto d : faces.walks[s]) {
-            map.exterior[d] = true;
-            auto u = map.tail[d];
-            if (!level[u]) {
-                level[u] = 1;
-                queue.push_back(u);
-            }
-        }
-    }
-    // Peeling a vertex exposes every incident face. Its other vertices become
-    // exposed at the next peel. A face is scanned only at its earliest exposure.
-    std::vector<bool> open(faces.walks.size());
-    while (!queue.empty()) {
-        auto u = queue.front();
-        queue.pop_front();
-        for (auto d : map.rotation[u]) {
-            auto s = faces.face[d];
-            if (open[s]) continue;
-            open[s] = true;
-            for (auto e : faces.walks[s]) {
-                auto v = map.tail[e];
-                if (level[v]) continue;
-                level[v] = level[u] + 1;
-                queue.push_back(v);
-            }
-        }
-    }
-    return level;
-}
+using PlanarGraphTools::Faces;
+using PlanarGraphTools::PlaneMap;
 
 // Section 4.1. Ear clipping both connects upper components across alternating
 // faces and triangulates the intervening region. The edge type records its role.
@@ -291,7 +65,8 @@ void triangulateRegion(PlaneMap &m, BakerForest &f, const Walk &w, std::vector<b
             continue;
         auto type = level(a) == level(b) ? BakerFakeEdgeType::CONNECTIVITY
                                           : BakerFakeEdgeType::TRIANGULATION;
-        auto d = m.diagonal(a, b, type, f);
+        f.fakeEdges.push_back({m.tail[a], m.tail[b], type});
+        auto d = m.diagonal(a, b);
         live[a] = live[ear] = false;
         live.resize(m.tail.size(), true);
         --length;
@@ -342,7 +117,8 @@ void doubleBridges(PlaneMap &m, BakerForest &f) {
     for (Id e = 0; e < rings.next.size(); e += 2) {
         if (rings.next[e] == nil || rings.faces.face[e] != rings.faces.face[e ^ 1]) continue;
         auto successor = m.next[e];
-        auto copy = m.diagonal(e, successor, BakerFakeEdgeType::BRIDGE_COPY, f);
+        f.fakeEdges.push_back({m.tail[e], m.tail[successor], BakerFakeEdgeType::BRIDGE_COPY});
+        auto copy = m.diagonal(e, successor);
         m.exterior[copy] = m.exterior[e];
         m.exterior[e] = false;
     }
@@ -594,52 +370,21 @@ struct TreeBuilder {
     }
 };
 
-BakerForest prepare(
-    const NetworKit::Graph &G, BakerPlaneEmbedding embedding,
-    const std::vector<node> *outer, bool slices) {
-    if (G.isDirected()) throw std::invalid_argument("Baker requires an undirected graph");
-    PlaneMap m(G, embedding);
-    BakerForest f(levels(G, m, outer));
-    f.embedding = std::move(embedding);
-    if (slices) {
-        triangulateRegions(m, f);
-        doubleBridges(m, f);
-        TreeBuilder(m, f).buildLevelTrees(G);
-        BakerOriginalEdges edges(G);
-        for (auto &tree : f.trees)
-            for (auto &v : tree.vertices)
-                v.originalLabelEdge = edges.hasEdge(v.labelLeft, v.labelRight);
-        if (!f.hasTwoKBoundaryBound()) throw std::logic_error("Invalid Baker slice boundary");
-    }
+BakerForest prepare(const NetworKit::Graph &G, PlanarGraphTools::PlanarLayers layers) {
+    PlaneMap m(G, layers.embedding);
+    BakerForest f(std::move(layers.levels));
+    f.embedding = std::move(layers.embedding);
+    triangulateRegions(m, f);
+    doubleBridges(m, f);
+    TreeBuilder(m, f).buildLevelTrees(G);
+    BakerOriginalEdges edges(G);
+    for (auto &tree : f.trees)
+        for (auto &v : tree.vertices)
+            v.originalLabelEdge = edges.hasEdge(v.labelLeft, v.labelRight);
+    if (!f.hasTwoKBoundaryBound()) throw std::logic_error("Invalid Baker slice boundary");
     return f;
 }
 }  // namespace
-
-BakerOriginalEdges::BakerOriginalEdges(const NetworKit::Graph &G)
-    : graph(G), later(G.upperNodeIdBound()), loops(later.size()) {
-    Walk degree(later.size()), queue;
-    std::vector<bool> removed(later.size());
-    for (auto u : G.nodeRange()) {
-        for (auto v : G.neighborRange(u)) {
-            if (u == v) {
-                loops[u] = true;
-            } else {
-                ++degree[u];
-            }
-        }
-        if (degree[u] <= 5) queue.push_back(u);
-    }
-    while (!queue.empty()) {
-        auto u = queue.back();
-        queue.pop_back();
-        removed[u] = true;
-        for (auto v : G.neighborRange(u)) {
-            if (removed[v]) continue;
-            later[u].push_back(v);
-            if (--degree[v] == 5) queue.push_back(v);
-        }
-    }
-}
 
 BakerSharedCut::BakerSharedCut(const BakerOriginalEdges &graph, const BakerSliceBoundary &b)
     : vertices{b.left.front()}, separate_tops(b.left.front() != b.right.front()) {
@@ -696,17 +441,24 @@ bool BakerForest::hasTwoKBoundaryBound() const {
 }
 
 BakerForest buildBakerLayers(const NetworKit::Graph &G) {
-    return prepare(G, embed(G), nullptr, false);
+    auto layers = PlanarGraphTools::computeLayers(G);
+    BakerForest f(std::move(layers.levels));
+    f.embedding = std::move(layers.embedding);
+    return f;
 }
 BakerForest buildBakerForest(const NetworKit::Graph &G) {
-    return prepare(G, embed(G), nullptr, true);
+    return prepare(G, PlanarGraphTools::computeLayers(G));
 }
 BakerForest buildBakerForest(const NetworKit::Graph &G, const std::vector<node> &outer) {
-    return prepare(G, embed(G), &outer, true);
+    auto embedding = PlanarGraphTools::computeEmbedding(G);
+    return prepare(G, PlanarGraphTools::computeLayers(G, std::move(embedding), outer));
 }
 BakerForest buildBakerForest(
     const NetworKit::Graph &G, const BakerPlaneEmbedding &embedding,
     const std::vector<node> &outer) {
-    return prepare(G, embedding, &outer, true);
+    return prepare(G, PlanarGraphTools::computeLayers(G, embedding, outer));
+}
+BakerForest buildBakerForest(const NetworKit::Graph &G, const BakerPlaneEmbedding &e) {
+    return prepare(G, PlanarGraphTools::computeLayers(G, e));
 }
 }  // namespace Koala

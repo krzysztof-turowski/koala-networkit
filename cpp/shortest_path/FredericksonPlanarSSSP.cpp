@@ -249,7 +249,7 @@ void FredericksonPlanarSSSP::run() {
         hasRun = true;
         return;
     }
-    normal_graph = PlanarGraphTools::convertToMaxDegree3(graph);
+    normal_graph = PlanarGraphTools::convertToMaxDegree3ByCycles(graph);
     if (r1 == NetworKit::none && r2 == NetworKit::none) {
         // User did not choose the parameters
         r1 = log(normal_graph.numberOfNodes());
