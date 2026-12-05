@@ -14,7 +14,7 @@
 
 namespace Koala {
 
-/** Immutable B1–B3 path. Prepending one occurrence shares the entire lower path. */
+/** Immutable B1–B2 path. Prepending one occurrence shares the entire lower path. */
 class BakerBoundaryPath {
     static constexpr auto end_index = std::numeric_limits<std::size_t>::max();
     struct Link {
@@ -70,7 +70,7 @@ class BakerBoundaryPath {
     std::vector<NetworKit::node> nodes() const { return {begin(), end()}; }
 };
 
-/** One occurrence per layer on either side, innermost first (B1–B3). */
+/** One occurrence per layer on either side, innermost first (B1–B2). */
 struct BakerSliceBoundary {
     std::vector<NetworKit::node> left, right;
     std::size_t size() const { return left.size() + right.size(); }
@@ -324,7 +324,8 @@ class BakerSliceProgram {
         return result;
     }
 
-    std::size_t table(BakerSliceBoundary boundary, std::size_t a = none, std::size_t b = none) {
+    std::size_t allocateTable(
+        BakerSliceBoundary boundary, std::size_t a = none, std::size_t b = none) {
         auto side = power(boundary.left.size());
         tables.emplace_back(std::move(boundary), side, problem.infeasibleValue(), a, b);
         auto count = tables.back().entries.size();
@@ -342,14 +343,14 @@ class BakerSliceProgram {
         BakerSliceBoundary boundary{{x}, {y}};
         boundary.left.insert(boundary.left.end(), cut.begin(), cut.end());
         boundary.right.insert(boundary.right.end(), cut.begin(), cut.end());
-        auto id = table(std::move(boundary));
+        auto id = allocateTable(std::move(boundary));
         operations.create(edges, tables[id]);
         return id;
     }
 
     std::size_t adjust(std::size_t a) {
         ++stats.adjustCalls;
-        auto id = table(tables[a].boundary, a);
+        auto id = allocateTable(tables[a].boundary, a);
         operations.adjust(edges, tables[a], tables[id]);
         return id;
     }
@@ -359,7 +360,7 @@ class BakerSliceProgram {
         auto boundary = tables[a].boundary;
         boundary.left.insert(boundary.left.begin(), x);
         boundary.right.insert(boundary.right.begin(), x);
-        auto id = table(std::move(boundary), a);
+        auto id = allocateTable(std::move(boundary), a);
         operations.extend(edges, tables[a], tables[id]);
         return id;
     }
@@ -367,7 +368,7 @@ class BakerSliceProgram {
     std::size_t contract(std::size_t a, BakerSliceBoundary b) {
         ++stats.contractCalls;
         const auto tails = power(b.left.size()), side = radix * tails;
-        auto id = table(std::move(b), a);
+        auto id = allocateTable(std::move(b), a);
         const auto &in = tables[a];
         for (std::size_t i = 0; i < in.entries.size(); ++i) {
             if (problem.isInfeasible(in.entries[i].value)) continue;
@@ -386,7 +387,7 @@ class BakerSliceProgram {
     // maps each routing state to the two child states.
     std::size_t merge(std::size_t a, std::size_t b) {
         ++stats.mergeCalls;
-        auto id = table({tables[a].boundary.left, tables[b].boundary.right}, a, b);
+        auto id = allocateTable({tables[a].boundary.left, tables[b].boundary.right}, a, b);
         auto &out = tables[id];
         const auto &middle = tables[a].boundary.right;
         auto h = middle.size();
@@ -445,15 +446,56 @@ class BakerSliceProgram {
         return id;
     }
 
+    enum class Op { visit, create, merge, prepend, adjust, extend, contract };
+    struct Task {
+        Op op;
+        std::size_t tree = 0, vertex = 0;
+        NetworKit::node introduced = NetworKit::none;
+    };
+
+    // Figure 13, S1 and S2. Schedule in reverse order for the evaluation stack.
+    void tableFace(std::size_t tree, std::size_t vertex, std::vector<Task> &tasks) const {
+        const auto &v = forest.trees[tree].vertices[vertex];
+        if (v.enclosedTree) {
+            auto child = *v.enclosedTree;
+            tasks.push_back({Op::adjust});
+            tasks.push_back({Op::contract, tree, vertex});
+            tasks.push_back({Op::visit, child, forest.trees[child].root});
+        } else {
+            tasks.push_back({Op::adjust});
+            for (auto i = v.children.size(); i-- > 0;) {
+                if (i) tasks.push_back({Op::merge});
+                tasks.push_back({Op::visit, tree, v.children[i]});
+            }
+        }
+    }
+
+    // S3 and S4, including the (z,z) singleton. The triangulation supplies
+    // middleBoundaryIndex, so the pivot already names its exact cut occurrence.
+    void tableLeaf(std::size_t tree, std::size_t vertex, std::vector<Task> &tasks) const {
+        const auto &t = forest.trees[tree];
+        const auto &v = t.vertices[vertex];
+        if (t.enclosingTree) {
+            auto parent = *t.enclosingTree;
+            const auto &children =
+                forest.trees[parent].vertices[*t.enclosingVertex].children;
+            for (auto j = v.rightBoundaryIndex; j > v.middleBoundaryIndex; --j) {
+                tasks.push_back({Op::merge});
+                tasks.push_back({Op::extend, tree, vertex, v.labelRight});
+                tasks.push_back({Op::visit, parent, children[j - 1]});
+            }
+            for (auto j = v.leftBoundaryIndex; j < v.middleBoundaryIndex; ++j) {
+                tasks.push_back({Op::prepend});
+                tasks.push_back({Op::extend, tree, vertex, v.labelLeft});
+                tasks.push_back({Op::visit, parent, children[j]});
+            }
+        }
+        tasks.push_back({Op::create, tree, vertex});
+    }
+
     // Figure 13 as a postfix evaluation. Both stacks live on the heap because
     // even a level-one path can have a face tree of linear height.
-    std::size_t slice(std::size_t root) {
-        enum class Op { visit, create, merge, prepend, adjust, extend, contract };
-        struct Task {
-            Op op;
-            std::size_t tree = 0, vertex = 0;
-            NetworKit::node introduced = NetworKit::none;
-        };
+    std::size_t table(std::size_t root) {
         std::vector<Task> tasks{{Op::visit, root, forest.trees[root].root}};
         std::vector<std::size_t> values;
         while (!tasks.empty()) {
@@ -486,34 +528,10 @@ class BakerSliceProgram {
                 }
                 case Op::visit: {
                     ++stats.recursiveCalls;
-                    if (v.enclosedTree) {
-                        auto child = *v.enclosedTree;
-                        tasks.push_back({Op::adjust});
-                        tasks.push_back({Op::contract, tree, vertex});
-                        tasks.push_back({Op::visit, child, forest.trees[child].root});
-                    } else if (!v.children.empty()) {
-                        tasks.push_back({Op::adjust});
-                        for (auto i = v.children.size(); i-- > 0;) {
-                            if (i) tasks.push_back({Op::merge});
-                            tasks.push_back({Op::visit, tree, v.children[i]});
-                        }
+                    if (v.enclosedTree || !v.children.empty()) {
+                        tableFace(tree, vertex, tasks);
                     } else {
-                        if (t.enclosingTree) {
-                            auto parent = *t.enclosingTree;
-                            const auto &children =
-                                forest.trees[parent].vertices[*t.enclosingVertex].children;
-                            for (auto j = v.rightBoundaryIndex; j > v.middleBoundaryIndex; --j) {
-                                tasks.push_back({Op::merge});
-                                tasks.push_back({Op::extend, tree, vertex, v.labelRight});
-                                tasks.push_back({Op::visit, parent, children[j - 1]});
-                            }
-                            for (auto j = v.leftBoundaryIndex; j < v.middleBoundaryIndex; ++j) {
-                                tasks.push_back({Op::prepend});
-                                tasks.push_back({Op::extend, tree, vertex, v.labelLeft});
-                                tasks.push_back({Op::visit, parent, children[j]});
-                            }
-                        }
-                        tasks.push_back({Op::create, tree, vertex});
+                        tableLeaf(tree, vertex, tasks);
                     }
                     break;
                 }
@@ -521,6 +539,44 @@ class BakerSliceProgram {
             }
         }
         return values.back();
+    }
+
+    std::size_t findOptimalEntry(const Table &t) const {
+        auto best = none;
+        for (std::size_t i = 0; i < t.entries.size(); ++i) {
+            if (!problem.isInfeasible(t.entries[i].value)
+                && problem.isFinalAssignment(
+                    t.boundary, decodeBakerStates(i, radix, t.boundary.size()))
+                && (best == none || problem.better(t.entries[i].value, t.entries[best].value)))
+                best = i;
+        }
+        if (best == none) throw std::logic_error("No feasible Baker root assignment");
+        return best;
+    }
+
+    void reconstructSolution(
+        std::size_t root, std::size_t best, std::vector<bool> &selected, Solution &solution) const {
+        auto record = [&](NetworKit::node u, std::size_t state) {
+            if constexpr (requires { problem.isSelectedState(state); }) {
+                if (problem.isSelectedState(state)) selected[u] = true;
+            } else {
+                problem.appendToSolution(u, state, solution);
+            }
+        };
+        std::vector<std::pair<std::size_t, std::size_t>> work{{root, best}};
+        while (!work.empty()) {
+            auto [id, key] = work.back();
+            work.pop_back();
+            const auto &current = tables[id];
+            auto s = decodeBakerStates(key, radix, current.boundary.size());
+            for (std::size_t i = 0; i < current.boundary.left.size(); ++i) {
+                record(current.boundary.left[i], s[i]);
+                record(current.boundary.right[i], s[i + current.boundary.left.size()]);
+            }
+            const auto &decision = current.entries[key];
+            if (current.first != none) work.emplace_back(current.first, decision.first);
+            if (current.second != none) work.emplace_back(current.second, decision.second);
+        }
     }
 
  public:
@@ -531,39 +587,9 @@ class BakerSliceProgram {
     Solution run() {
         Solution solution;
         std::vector<bool> selected(G.upperNodeIdBound());
-        auto record = [&](NetworKit::node u, std::size_t state) {
-            if constexpr (requires { problem.isSelectedState(state); }) {
-                if (problem.isSelectedState(state)) selected[u] = true;
-            } else {
-                problem.appendToSolution(u, state, solution);
-            }
-        };
         for (auto root : forest.roots) {
-            auto a = slice(root);
-            const auto &t = tables[a];
-            auto best = none;
-            for (std::size_t i = 0; i < t.entries.size(); ++i) {
-                if (!problem.isInfeasible(t.entries[i].value)
-                    && problem.isFinalAssignment(
-                        t.boundary, decodeBakerStates(i, radix, t.boundary.size()))
-                    && (best == none || problem.better(t.entries[i].value, t.entries[best].value)))
-                    best = i;
-            }
-            if (best == none) throw std::logic_error("No feasible Baker root assignment");
-            std::vector<std::pair<std::size_t, std::size_t>> work{{a, best}};
-            while (!work.empty()) {
-                auto [id, key] = work.back();
-                work.pop_back();
-                const auto &current = tables[id];
-                auto s = decodeBakerStates(key, radix, current.boundary.size());
-                for (std::size_t i = 0; i < current.boundary.left.size(); ++i) {
-                    record(current.boundary.left[i], s[i]);
-                    record(current.boundary.right[i], s[i + current.boundary.left.size()]);
-                }
-                const auto &decision = current.entries[key];
-                if (current.first != none) work.emplace_back(current.first, decision.first);
-                if (current.second != none) work.emplace_back(current.second, decision.second);
-            }
+            auto a = table(root);
+            reconstructSolution(a, findOptimalEntry(tables[a]), selected, solution);
             tables.clear();
         }
         if constexpr (requires { problem.isSelectedState(std::size_t{}); }) {

@@ -10,6 +10,7 @@
 #include <networkit/graph/AdjListGraph.hpp>
 
 #include "techniques/BakerKOuterplanarGraphScheme.hpp"
+#include "techniques/BakerPlanarApproximationScheme.hpp"
 
 namespace Koala {
 
@@ -24,6 +25,8 @@ class BakerIndependentSet {
     using Value = std::int64_t;
     using Table = BakerSliceTable<Value>;
     using Solution = std::vector<NetworKit::node>;
+
+    static BakerLayerLayout getLayerLayout(double epsilon, NetworKit::count n);
 
     void create(const BakerOriginalEdges &edges, Table &out) const;
     void adjust(const BakerOriginalEdges &edges, const Table &in, Table &out) const;

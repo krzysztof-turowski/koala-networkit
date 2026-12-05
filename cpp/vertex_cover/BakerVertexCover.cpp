@@ -7,6 +7,11 @@
 
 namespace Koala {
 
+BakerLayerLayout BakerVertexCover::getLayerLayout(double epsilon, NetworKit::count n) {
+    const auto k = BakerLayerLayout::parameter(epsilon, n, 1);
+    return {k, k, 0, 1, 1};
+}
+
 void BakerVertexCover::create(const BakerOriginalEdges &edges, Table &out) const {
     BakerSharedCut cut(edges, out.boundary);
     std::vector<std::size_t> masks;

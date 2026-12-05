@@ -259,48 +259,52 @@ std::vector<NetworKit::count> levels(
     return level;
 }
 
-void triangulate(PlaneMap &m, BakerForest &f) {
+// Section 4.1. Ear clipping both connects upper components across alternating
+// faces and triangulates the intervening region. The edge type records its role.
+void triangulateRegion(PlaneMap &m, BakerForest &f, const Walk &w, std::vector<bool> &live) {
+    auto level = [&](Id d) { return f.levels[m.tail[d]]; };
+    if (std::all_of(w.begin(), w.end(), [&](Id d) { return level(d) == level(w[0]); }))
+        return;
+    // First clip mixed ears. If the remaining polygon alternates levels,
+    // clipping a low corner joins two high runs across that corner.
+    // Both sides of a diagonal across an alternating face contain lower
+    // corners. Those corners can reach the exterior through lower levels.
+    // A preexisting upper-level path between the endpoints would close a
+    // separating cycle, so the diagonal joins distinct upper components.
+    std::deque<Id> mixed, low;
+    auto classify = [&](Id ear) {
+        auto a = m.prev[ear], b = m.next[ear];
+        if (level(a) != level(b)) mixed.push_back(ear);
+        else if (level(ear) < level(a) && m.tail[a] != m.tail[b]) low.push_back(ear);
+    };
+    for (auto e : w) classify(e);
+    for (auto length = w.size(); length > 3;) {
+        if (mixed.empty() && low.empty())
+            throw std::logic_error("No diagonal in Baker interlevel face");
+        auto &queue = mixed.empty() ? low : mixed;
+        auto ear = queue.front();
+        queue.pop_front();
+        if (!live[ear]) continue;
+        auto a = m.prev[ear], b = m.next[ear];
+        if ((level(a) != level(b)) != (&queue == &mixed)) continue;
+        if (level(a) == level(b) && (level(a) <= level(ear) || m.tail[a] == m.tail[b]))
+            continue;
+        auto type = level(a) == level(b) ? BakerFakeEdgeType::CONNECTIVITY
+                                          : BakerFakeEdgeType::TRIANGULATION;
+        auto d = m.diagonal(a, b, type, f);
+        live[a] = live[ear] = false;
+        live.resize(m.tail.size(), true);
+        --length;
+        classify(m.prev[d]);
+        classify(d);
+        classify(b);
+    }
+}
+
+void triangulateRegions(PlaneMap &m, BakerForest &f) {
     Faces faces(m.next);
     std::vector<bool> live(m.tail.size(), true);
-    for (const auto &w : faces.walks) {
-        auto level = [&](Id d) { return f.levels[m.tail[d]]; };
-        if (std::all_of(w.begin(), w.end(), [&](Id d) { return level(d) == level(w[0]); }))
-            continue;
-        // First clip mixed ears. If the remaining polygon alternates levels,
-        // clipping a low corner joins two high runs across that corner.
-        // Both sides of a diagonal across an alternating face contain lower
-        // corners. Those corners can reach the exterior through lower levels.
-        // A preexisting upper-level path between the endpoints would close a
-        // separating cycle, so the diagonal joins distinct upper components.
-        std::deque<Id> mixed, low;
-        auto classify = [&](Id ear) {
-            auto a = m.prev[ear], b = m.next[ear];
-            if (level(a) != level(b)) mixed.push_back(ear);
-            else if (level(ear) < level(a) && m.tail[a] != m.tail[b]) low.push_back(ear);
-        };
-        for (auto e : w) classify(e);
-        for (auto length = w.size(); length > 3;) {
-            if (mixed.empty() && low.empty())
-                throw std::logic_error("No diagonal in Baker interlevel face");
-            auto &queue = mixed.empty() ? low : mixed;
-            auto ear = queue.front();
-            queue.pop_front();
-            if (!live[ear]) continue;
-            auto a = m.prev[ear], b = m.next[ear];
-            if ((level(a) != level(b)) != (&queue == &mixed)) continue;
-            if (level(a) == level(b) && (level(a) <= level(ear) || m.tail[a] == m.tail[b]))
-                continue;
-            auto type = level(a) == level(b) ? BakerFakeEdgeType::CONNECTIVITY
-                                              : BakerFakeEdgeType::TRIANGULATION;
-            auto d = m.diagonal(a, b, type, f);
-            live[a] = live[ear] = false;
-            live.resize(m.tail.size(), true);
-            --length;
-            classify(m.prev[d]);
-            classify(d);
-            classify(b);
-        }
-    }
+    for (const auto &w : faces.walks) triangulateRegion(m, f, w, live);
     m.rotations();
 }
 
@@ -333,7 +337,7 @@ struct LevelEmbedding {
     }
 };
 
-void double_bridges(PlaneMap &m, BakerForest &f) {
+void doubleBridges(PlaneMap &m, BakerForest &f) {
     LevelEmbedding rings(m, f);
     for (Id e = 0; e < rings.next.size(); e += 2) {
         if (rings.next[e] == nil || rings.faces.face[e] != rings.faces.face[e ^ 1]) continue;
@@ -360,7 +364,7 @@ struct TreeBuilder {
           face_vertex(rings.faces.walks.size(), nil), position(m.tail.size(), nil),
           base(face_vertex), attachment(m.tail.size(), nil), visited_face(face_vertex.size()) {}
 
-    void collect(const NetworKit::Graph &G) {
+    void collectLevelComponents(const NetworKit::Graph &G) {
         for (auto u : G.nodeRange()) {
             if (component[u] != nil) continue;
             auto id = f.trees.size();
@@ -383,7 +387,7 @@ struct TreeBuilder {
 
     // Traverse the weak dual in each block. A newly encountered block at a
     // cutpoint starts immediately after the preceding exterior-edge occurrence.
-    void face_tree(BakerFaceTree &t, Id first, Id exterior) {
+    void buildFaceTree(BakerFaceTree &t, Id first, Id exterior) {
         struct Frame {
             Id vertex, dart, stop;
             bool branches;
@@ -440,10 +444,10 @@ struct TreeBuilder {
         }
     }
 
-    void build(Id id) {
+    // Section 4.1 chooses the root corner relative to its enclosing face.
+    Id chooseRootEdge(Id id) {
         auto &t = f.trees[id];
         Id first = nil;
-        auto u = t.component.front();
         if (t.level == 1) {
             f.roots.push_back(id);
             for (auto x : t.component) {
@@ -467,79 +471,103 @@ struct TreeBuilder {
             auto anchor = m.next[base[parent_face]];
             first = rings.preceding[anchor ^ 1];
         }
+        return first;
+    }
+
+    // Section 3 joins the face trees of blocks in exterior-walk order.
+    void findBlockAttachments(Id first, Id exterior) {
+        Id e = first, previous = nil;
+        do {
+            auto s = rings.faces.face[e];
+            if (!visited_face[s]) {
+                if (previous != nil) attachment[previous] = e;
+                Walk work{s};
+                visited_face[s] = true;
+                while (!work.empty()) {
+                    auto face = work.back();
+                    work.pop_back();
+                    for (auto d : rings.faces.walks[face]) {
+                        auto neighbor = rings.faces.face[d ^ 1];
+                        if (neighbor == exterior || visited_face[neighbor]) continue;
+                        visited_face[neighbor] = true;
+                        work.push_back(neighbor);
+                    }
+                }
+            }
+            previous = e;
+            // Reverse the exterior face walk in constant time.
+            e = rings.preceding[e ^ 1];
+        } while (e != first);
+    }
+
+    void buildComponentTree(Id id) {
+        auto first = chooseRootEdge(id);
+        auto &t = f.trees[id];
         if (t.component.size() == 1) {
             t.vertices.emplace_back();
             auto &v = t.vertices.front();
             v.type = BakerFaceTreeVertexType::SINGLETON;
-            v.labelLeft = v.labelRight = u;
+            v.labelLeft = v.labelRight = t.component.front();
         } else {
             auto exterior = rings.faces.face.at(first ^ 1);
-            Id e = first, previous = nil;
-            do {
-                auto s = rings.faces.face[e];
-                if (!visited_face[s]) {
-                    if (previous != nil) attachment[previous] = e;
-                    Walk work{s};
-                    visited_face[s] = true;
-                    while (!work.empty()) {
-                        auto face = work.back();
-                        work.pop_back();
-                        for (auto d : rings.faces.walks[face]) {
-                            auto neighbor = rings.faces.face[d ^ 1];
-                            if (neighbor == exterior || visited_face[neighbor]) continue;
-                            visited_face[neighbor] = true;
-                            work.push_back(neighbor);
-                        }
-                    }
-                }
-                previous = e;
-                // Reverse the exterior face walk in constant time.
-                e = rings.preceding[e ^ 1];
-            } while (e != first);
-            face_tree(t, first, exterior);
+            findBlockAttachments(first, exterior);
+            buildFaceTree(t, first, exterior);
         }
-        boundaries(id);
     }
 
-    void boundaries(Id id) {
+    // Section 4.2. The triangle corner gives the least cut in the dividing
+    // sector; consecutive leaves may use the same cut.
+    void computeDividingPoints(Id id) {
         auto &t = f.trees[id];
-        if (t.enclosingTree) {
-            const auto &p = f.trees[*t.enclosingTree];
-            const auto &children = p.vertices[*t.enclosingVertex].children;
-            Id left = 0;
-            for (Id i = 0; i < t.leaves.size(); ++i) {
-                Id e = leaf_darts[id][i];
-                // Figure 13 in Baker's paper contains an error in the rule for p.
-                // Choosing the first vertex adjacent to y can select the opening
-                // occurrence of a closed face walk when the spoke to y meets the
-                // closing occurrence. This can omit an intervening spoke from x.
-                // The lower corner of the triangle on this side of (x,y) separates
-                // the spokes from x and y. Its dart identifies the correct occurrence
-                // even at cutpoints and doubled bridges.
-                Id spoke = m.next[e ^ 1] ^ 1;
-                Id middle = position[rings.following[spoke]];
-                if (middle < left && p.vertices[children[0]].labelLeft == m.tail[spoke])
-                    middle = children.size();
-                if (middle < left || middle > children.size())
-                    throw std::logic_error("Nonmonotone Baker dividing points");
-                auto &leaf = t.vertices[t.leaves[i]];
-                // In F1 the preceding exterior triangle is the first triangle
-                // of the dividing sector at this leaf's left endpoint. Its
-                // lower corner gives the least cut in that sector (equality
-                // is possible for arbitrarily many consecutive leaves).
-                leaf.leftBoundaryIndex = left;
-                leaf.middleBoundaryIndex = middle;
-                left = middle;
-                leaf.rightBoundaryIndex = i + 1 == t.leaves.size() ? children.size() : left;
-            }
-            if (t.leaves.empty()) t.vertices.front().rightBoundaryIndex = children.size();
+        const auto &p = f.trees[*t.enclosingTree];
+        const auto &children = p.vertices[*t.enclosingVertex].children;
+        Id previous = 0;
+        for (Id i = 0; i < t.leaves.size(); ++i) {
+            Id e = leaf_darts[id][i];
+            // Figure 13 in Baker's paper contains an error in the rule for p.
+            // Choosing the first vertex adjacent to y can select the opening
+            // occurrence of a closed face walk when the spoke to y meets the
+            // closing occurrence. This can omit an intervening spoke from x.
+            // The lower corner of the triangle on this side of (x,y) separates
+            // the spokes from x and y. Its dart identifies the correct occurrence
+            // even at cutpoints and doubled bridges.
+            Id spoke = m.next[e ^ 1] ^ 1;
+            Id middle = position[rings.following[spoke]];
+            if (middle < previous && p.vertices[children[0]].labelLeft == m.tail[spoke])
+                middle = children.size();
+            if (middle < previous || middle > children.size())
+                throw std::logic_error("Nonmonotone Baker dividing points");
+            t.vertices[t.leaves[i]].middleBoundaryIndex = middle;
+            previous = middle;
+        }
+    }
+
+    // F1 gives the leaf intervals; F2 takes the outermost cuts of the children.
+    void computeBoundaryIndices(Id id) {
+        auto &t = f.trees[id];
+        const auto &p = f.trees[*t.enclosingTree];
+        auto end = p.vertices[*t.enclosingVertex].children.size();
+        if (t.leaves.empty()) t.vertices.front().rightBoundaryIndex = end;
+        Id left = 0;
+        for (auto v : t.leaves) {
+            auto &leaf = t.vertices[v];
+            leaf.leftBoundaryIndex = left;
+            left = leaf.middleBoundaryIndex;
+            leaf.rightBoundaryIndex = v == t.leaves.back() ? end : left;
         }
         for (Id i = t.vertices.size(); i-- > 0;) {
             auto &v = t.vertices[i];
-            if (!v.children.empty()) {
-                v.leftBoundaryIndex = t.vertices[v.children.front()].leftBoundaryIndex;
-                v.rightBoundaryIndex = t.vertices[v.children.back()].rightBoundaryIndex;
-            }
+            if (v.children.empty()) continue;
+            v.leftBoundaryIndex = t.vertices[v.children.front()].leftBoundaryIndex;
+            v.rightBoundaryIndex = t.vertices[v.children.back()].rightBoundaryIndex;
+        }
+    }
+
+    // Section 4.2, B1-B2. Extend the enclosing cuts by one occurrence per side.
+    void computeSliceBoundaries(Id id) {
+        auto &t = f.trees[id];
+        for (Id i = t.vertices.size(); i-- > 0;) {
+            auto &v = t.vertices[i];
             auto cut = [&](Id j) {
                 return t.enclosingTree ? f.trees[*t.enclosingTree].cut(*t.enclosingVertex, j)
                                        : BakerBoundaryPath{};
@@ -549,12 +577,20 @@ struct TreeBuilder {
         }
     }
 
-    void run(const NetworKit::Graph &G) {
-        collect(G);
+    void buildLevelTrees(const NetworKit::Graph &G) {
+        collectLevelComponents(G);
         std::vector<Walk> by_level(f.outerplanarity() + 1);
         for (Id i = 0; i < f.trees.size(); ++i) by_level[f.trees[i].level].push_back(i);
-        for (const auto &row : by_level)
-            for (auto id : row) build(id);
+        for (const auto &row : by_level) {
+            for (auto id : row) {
+                buildComponentTree(id);
+                if (f.trees[id].enclosingTree) {
+                    computeDividingPoints(id);
+                    computeBoundaryIndices(id);
+                }
+                computeSliceBoundaries(id);
+            }
+        }
     }
 };
 
@@ -566,9 +602,9 @@ BakerForest prepare(
     BakerForest f(levels(G, m, outer));
     f.embedding = std::move(embedding);
     if (slices) {
-        triangulate(m, f);
-        double_bridges(m, f);
-        TreeBuilder(m, f).run(G);
+        triangulateRegions(m, f);
+        doubleBridges(m, f);
+        TreeBuilder(m, f).buildLevelTrees(G);
         BakerOriginalEdges edges(G);
         for (auto &tree : f.trees)
             for (auto &v : tree.vertices)

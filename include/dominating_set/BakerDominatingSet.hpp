@@ -12,6 +12,7 @@
 #include <networkit/graph/AdjListGraph.hpp>
 
 #include "techniques/BakerKOuterplanarGraphScheme.hpp"
+#include "techniques/BakerPlanarApproximationScheme.hpp"
 
 namespace Koala {
 
@@ -37,6 +38,8 @@ class BakerDominatingSet {
     static constexpr std::size_t SELECTED = 0;
     static constexpr std::size_t CERTIFIED = 1;
     static constexpr std::size_t PENDING = 2;
+
+    static BakerLayerLayout getLayerLayout(double epsilon, NetworKit::count n);
 
     void create(const BakerOriginalEdges &edges, Table &out) const;
     void adjust(const BakerOriginalEdges &edges, const Table &in, Table &out) const;

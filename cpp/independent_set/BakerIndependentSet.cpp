@@ -7,6 +7,11 @@
 
 namespace Koala {
 
+BakerLayerLayout BakerIndependentSet::getLayerLayout(double epsilon, NetworKit::count n) {
+    const auto k = BakerLayerLayout::parameter(epsilon, n, 1);
+    return {k + 1, k, 0, 0, 1};
+}
+
 void BakerIndependentSet::create(const BakerOriginalEdges &edges, Table &out) const {
     BakerSharedCut cut(edges, out.boundary);
     std::vector<std::size_t> masks;

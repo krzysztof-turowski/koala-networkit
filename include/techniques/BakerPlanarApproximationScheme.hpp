@@ -11,6 +11,20 @@
 
 namespace Koala {
 
+/** Periodic cores of retained levels and the extra levels included in each band. */
+struct BakerLayerLayout {
+    NetworKit::count period, coreWidth, leftHalo, rightHalo, shiftStride = 1;
+
+    static NetworKit::count parameter(double epsilon, NetworKit::count n, unsigned excess) {
+        const auto numerator = static_cast<long double>(excess);
+        const auto rounded = std::ceil(numerator / epsilon);
+        auto k = rounded >= n ? n : static_cast<NetworKit::count>(rounded);
+        // A reciprocal just above an integer may round down to it.
+        if (k < n && std::fma(static_cast<long double>(k), epsilon, -numerator) < 0) ++k;
+        return k;
+    }
+};
+
 struct BakerPlanarApproximationStatistics {
     NetworKit::count parameter = 0, promisedOuterplanarity = 0;
     NetworKit::count maximumSubproblemOuterplanarity = 0;
@@ -19,10 +33,8 @@ struct BakerPlanarApproximationStatistics {
 
 /**
  * Baker's shifted level partitions for unit-cost vertex-set problems (Section 2 and A.1).
- * Maximization deletes a residue. Minimization overlaps adjacent strips at the cut level.
- * A minimization adapter providing setRequiredVertices(mask) solves a core with
- * one neighboring level on either side.
- * All strip solves inherit the input rotation and their outer-face vertex sets.
+ * Each problem supplies its periodic core and halo widths. Strip solves inherit
+ * the input rotation and the outer-face vertex set of each connected component.
  */
 template <template <class> class ExactScheme, class Problem>
 class BakerPlanarApproximationScheme {
@@ -45,125 +57,148 @@ class BakerPlanarApproximationScheme {
         auto layers = buildBakerLayers(G);
         auto depth = layers.outerplanarity();
         if (!depth) return {};
-        constexpr long double excess = has_core_obligations ? 2 : 1;
-        const auto n = G.numberOfNodes();
-        const auto rounded = std::ceil(excess / epsilon);
-        NetworKit::count k = rounded >= n ? n : static_cast<NetworKit::count>(rounded);
-        // A reciprocal just above an integer may round down to it. Check the
-        // direction with a single rounding of k * epsilon - excess.
-        if (k < n && std::fma(static_cast<long double>(k), epsilon, -excess) < 0) ++k;
-        const bool maximize = Problem{}.isMaximization();
-        const auto shifts = maximize ? k + 1 : k;
-        statistics.parameter = k;
-        statistics.promisedOuterplanarity = has_core_obligations ? k + 2 : (maximize ? k : k + 1);
-        std::vector<std::vector<NetworKit::node>> rows(depth + 1);
+        const auto layout = Problem::getLayerLayout(epsilon, G.numberOfNodes());
+        statistics.parameter = layout.coreWidth;
+        statistics.promisedOuterplanarity = layout.coreWidth + layout.leftHalo + layout.rightHalo;
+        Rows rows(depth + 1);
         for (auto u : G.nodeRange()) rows[layers.levels[u]].push_back(u);
-        std::vector<NetworKit::node> local(G.upperNodeIdBound(), NetworKit::none);
+        std::vector<node> local(G.upperNodeIdBound(), NetworKit::none);
+        const bool maximize = Problem{}.isMaximization();
         Solution best;
-        for (NetworKit::count offset = 0; offset < shifts; ++offset) {
-            std::vector<bool> selected(G.upperNodeIdBound());
-            NetworKit::count start = 1;
-            if constexpr (has_core_obligations) {
-                // Partition the obligations into disjoint cores. An optimum
-                // restricted to a core and its two neighboring levels serves
-                // that core. Across k shifts each optimum vertex occurs in
-                // at most k cores and two extra strips, giving 1 + 2/k.
-                auto last = std::min(offset + 1, depth);
-                while (start <= depth) {
-                    strip(start, last, layers, rows, local, selected);
-                    start = last + 1;
-                    last = std::min(last + k, depth);
-                }
-            } else {
-                // Delete cut levels for maximization. For minimization each cut
-                // belongs to both adjacent strips, accounting for the 1/k excess.
-                for (auto cut = offset + 1; cut <= depth; cut += shifts) {
-                    auto end = maximize ? cut - 1 : cut;
-                    if (start <= end && (maximize || start < end))
-                        strip(start, end, layers, rows, local, selected);
-                    start = maximize ? cut + 1 : cut;
-                }
-                if (start < depth || (start == depth && (maximize || depth == 1)))
-                    strip(start, depth, layers, rows, local, selected);
-            }
-            Solution candidate;
-            for (auto u : G.nodeRange()) {
-                if (selected[u]) candidate.insert(candidate.end(), u);
-            }
+        for (count offset = 0; offset < layout.period; offset += layout.shiftStride) {
+            auto candidate = solveShift(offset, layout, layers, rows, local);
             if (offset == 0 || (maximize ? candidate.size() > best.size()
                                          : candidate.size() < best.size()))
                 best = std::move(candidate);
             ++statistics.residueCandidates;
+            // At the vertex-count cap the first core contains the entire graph.
+            if (layout.coreWidth == G.numberOfNodes()) break;
         }
         return best;
     }
 
  private:
-    static constexpr bool has_core_obligations =
-        (requires(Problem p) { p.setRequiredVertices(std::vector<bool>{}); });
+    using node = NetworKit::node;
+    using count = NetworKit::count;
+    using Rows = std::vector<std::vector<node>>;
+    struct Band {
+        count coreFirst, coreLast, low, high;
+    };
+    struct EmbeddedBand {
+        NetworKit::Graph graph;
+        BakerPlaneEmbedding embedding;
+        std::vector<node> global, outer;
+    };
+
     const NetworKit::Graph &G;
     double epsilon;
     BakerPlanarApproximationStatistics statistics;
 
-    void strip(
-        NetworKit::count first, NetworKit::count last, const BakerForest &layers,
-        const std::vector<std::vector<NetworKit::node>> &rows,
-        std::vector<NetworKit::node> &local, std::vector<bool> &selected) {
-        using NetworKit::node;
-        std::vector<node> global;
-        auto low = first, high = last;
-        if constexpr (has_core_obligations) {
-            if (low > 1) --low;
-            if (high + 1 < rows.size()) ++high;
+    static std::vector<Band> computeLayerBands(
+        count offset, const BakerLayerLayout &layout, count depth) {
+        std::vector<Band> bands;
+        auto append = [&](count first, count last) {
+            bands.push_back(
+                {first, last, first - std::min(first - 1, layout.leftHalo),
+                 last + std::min(depth - last, layout.rightHalo)});
+        };
+        // In zero-based levels cores start at offset + j * period. The last part
+        // of the j = -1 core can reach level 1 in the forest's one-based numbering.
+        const auto gap = layout.period - layout.coreWidth;
+        if (offset > gap) append(1, std::min(depth, offset - gap));
+        for (count first = 1 + offset; first <= depth; first += layout.period) {
+            append(first, first + std::min(depth - first, layout.coreWidth - 1));
+            if (depth - first < layout.period) break;
         }
-        for (auto i = low; i <= high; ++i) {
+        return bands;
+    }
+
+    Solution solveShift(
+        count offset, const BakerLayerLayout &layout, const BakerForest &layers,
+        const Rows &rows, std::vector<node> &local) {
+        std::vector<bool> selected(G.upperNodeIdBound());
+        for (const auto &band : computeLayerBands(offset, layout, layers.outerplanarity())) {
+            auto component = decompose(band, layers, rows, local);
+            auto solution = solveComponent(component, band, layers);
+            mergeSolutions(solution, component.global, selected);
+        }
+        Solution candidate;
+        for (auto u : G.nodeRange())
+            if (selected[u]) candidate.insert(candidate.end(), u);
+        return candidate;
+    }
+
+    EmbeddedBand decompose(
+        const Band &band, const BakerForest &layers, const Rows &rows,
+        std::vector<node> &local) const {
+        std::vector<node> global;
+        for (auto i = band.low; i <= band.high; ++i) {
             for (auto u : rows[i]) {
                 local[u] = global.size();
                 global.push_back(u);
             }
         }
-        NetworKit::Graph sub(global.size());
-        BakerPlaneEmbedding embedding;
-        embedding.rotation.resize(global.size());
-        for (auto u : global) {
+        EmbeddedBand result{NetworKit::Graph(global.size()), {}, std::move(global), {}};
+        restrictEmbedding(layers.embedding, local, result);
+        result.outer = findOuterFaceVertices(result, layers);
+        for (auto u : result.global) local[u] = NetworKit::none;
+        return result;
+    }
+
+    void restrictEmbedding(
+        const BakerPlaneEmbedding &input, const std::vector<node> &local,
+        EmbeddedBand &band) const {
+        band.embedding.rotation.resize(band.global.size());
+        for (auto u : band.global) {
             auto a = local[u];
-            for (auto v : layers.embedding.rotation[u]) {
+            for (auto v : input.rotation[u]) {
                 auto b = local[v];
                 if (b == NetworKit::none) continue;
-                embedding.rotation[a].push_back(b);
-                if (a < b) sub.addEdge(a, b);
+                band.embedding.rotation[a].push_back(b);
+                if (a < b) band.graph.addEdge(a, b);
             }
             G.forNeighborsOf(
                 u, [&](node v) {
-                    if (u == v) sub.addEdge(a, a);
+                    if (u == v) band.graph.addEdge(a, a);
                 });
         }
+    }
+
+    static std::vector<node> findOuterFaceVertices(
+        const EmbeddedBand &band, const BakerForest &layers) {
         // The global list is ordered by layer. The first unvisited vertex in
         // each induced component lies on its inherited outermost level.
-        std::vector<bool> visited(global.size());
+        std::vector<bool> visited(band.global.size());
         std::vector<node> outer;
-        for (auto a : sub.nodeRange()) {
+        for (auto a : band.graph.nodeRange()) {
             if (visited[a]) continue;
-            auto level = layers.levels[global[a]];
+            auto level = layers.levels[band.global[a]];
             std::vector<node> work{a};
             visited[a] = true;
             while (!work.empty()) {
                 auto x = work.back();
                 work.pop_back();
-                if (layers.levels[global[x]] == level) outer.push_back(x);
-                for (auto y : embedding.rotation[x]) {
+                if (layers.levels[band.global[x]] == level) outer.push_back(x);
+                for (auto y : band.embedding.rotation[x]) {
                     if (visited[y]) continue;
                     visited[y] = true;
                     work.push_back(y);
                 }
             }
         }
+        return outer;
+    }
+
+    // The exact scheme handles all connected components in this embedded band.
+    auto solveComponent(
+        EmbeddedBand &component, const Band &band, const BakerForest &layers) {
         auto exact = [&] {
-            if constexpr (has_core_obligations) {
+            if constexpr (requires(Problem p) { p.setRequiredVertices(std::vector<bool>{}); }) {
                 std::vector<bool> required;
-                required.reserve(global.size());
-                for (auto u : global)
-                    required.push_back(first <= layers.levels[u] && layers.levels[u] <= last);
+                required.reserve(component.global.size());
+                for (auto u : component.global)
+                    required.push_back(
+                        band.coreFirst <= layers.levels[u] && layers.levels[u] <= band.coreLast);
                 Problem problem;
                 problem.setRequiredVertices(std::move(required));
                 return ExactScheme<Problem>(std::move(problem));
@@ -171,14 +206,19 @@ class BakerPlanarApproximationScheme {
                 return ExactScheme<Problem>();
             }
         }();
-        for (auto a : exact.solve(sub, embedding, outer)) selected[global[a]] = true;
+        auto solution = exact.solve(component.graph, component.embedding, component.outer);
         auto w = exact.getBakerForest().outerplanarity();
         if (w > statistics.promisedOuterplanarity)
             throw std::logic_error("Baker strip exceeds its promised depth");
         statistics.maximumSubproblemOuterplanarity =
             std::max(statistics.maximumSubproblemOuterplanarity, w);
         ++statistics.exactSubproblems;
-        for (auto u : global) local[u] = NetworKit::none;
+        return solution;
+    }
+
+    static void mergeSolutions(
+        const auto &solution, const std::vector<node> &global, std::vector<bool> &selected) {
+        for (auto a : solution) selected[global[a]] = true;
     }
 };
 
