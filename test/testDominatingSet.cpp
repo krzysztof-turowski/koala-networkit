@@ -1,13 +1,17 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <list>
+#include <set>
 
 #include <networkit/graph/AdjListGraph.hpp>
 
 #include <dominating_set/BakerKOuterplanarGraphDominatingSet.hpp>
 #include <dominating_set/BakerPlanarGraphDominatingSet.hpp>
+#include <dominating_set/BodlaenderPlanarGraphDominatingSet.hpp>
 #include <dominating_set/ExactDominatingSet.hpp>
 #include <set_cover/BranchAndReduceSetCover.hpp>
 
@@ -233,7 +237,6 @@ TEST(BakerKOuterplanarGraphDominatingSetTest, SquareChains) {
 }
 
 TEST(BakerPlanarGraphDominatingSetTest, TriangleAndSquareChains) {
-    constexpr NetworKit::count parameter = 1;
     constexpr std::array<std::size_t, 3> triangle_optima = {1, 2, 3};
     constexpr std::array<std::size_t, 3> square_optima = {2, 2, 3};
     for (NetworKit::count number_of_faces = 1;
@@ -253,15 +256,43 @@ TEST(BakerPlanarGraphDominatingSetTest, TriangleAndSquareChains) {
             algorithm.check();
 
             const auto result_size = algorithm.getDominatingSet().size();
-            EXPECT_LE(result_size * parameter, optimum * (parameter + 1));
-            const auto &statistics =
-                algorithm.getBakerApproximationStatistics();
-            EXPECT_EQ(statistics.parameter, parameter);
-            EXPECT_EQ(statistics.promisedOuterplanarity, parameter + 1);
-            EXPECT_LE(
-                statistics.maximumSubproblemOuterplanarity,
-                statistics.promisedOuterplanarity);
-            EXPECT_EQ(statistics.residueCandidates, parameter);
+            EXPECT_LE(result_size, 2 * optimum);
+        }
+    }
+}
+
+TEST(BakerPlanarGraphDominatingSetTest, UsesTheParityOfTheActualCoreWidth) {
+    // At epsilon just below 1 the width is 3, not 4. A tiny epsilon hits
+    // the vertex-count cap and the first shift solves the whole graph.
+    auto graph = makeTriangleChain(4);
+    std::size_t optimum = graph.numberOfNodes();
+    for (unsigned mask = 0; mask < (1u << graph.numberOfNodes()); ++mask) {
+        auto covered = mask;
+        std::size_t size = 0;
+        for (auto u : graph.nodeRange()) {
+            if (!(mask & (1u << u))) continue;
+            ++size;
+            for (auto v : graph.neighborRange(u)) covered |= 1u << v;
+        }
+        if (covered + 1 == (1u << graph.numberOfNodes())) optimum = std::min(optimum, size);
+    }
+    struct Case {
+        double epsilon;
+        NetworKit::count width, stride;
+    };
+    for (const auto &[epsilon, width, stride] : std::array<Case, 5>{{
+             {2.0, 1, 1}, {1.0, 2, 2}, {std::nextafter(1.0, 0.0), 3, 1},
+             {0.5, 4, 2}, {0.01, graph.numberOfNodes(), 2}}}) {
+        SCOPED_TRACE(epsilon);
+        Koala::BakerPlanarGraphDominatingSet algorithm(graph, epsilon);
+        algorithm.run();
+        algorithm.check();
+        auto layout = Koala::BakerLayerLayout::dominatingSet(epsilon, graph.numberOfNodes());
+        EXPECT_EQ(layout.coreWidth, width);
+        EXPECT_EQ(layout.shiftStride, stride);
+        EXPECT_LE(algorithm.getDominatingSet().size(), (1 + epsilon) * optimum);
+        if (width == graph.numberOfNodes()) {
+            EXPECT_EQ(algorithm.getDominatingSet().size(), optimum);
         }
     }
 }
@@ -269,13 +300,43 @@ TEST(BakerPlanarGraphDominatingSetTest, TriangleAndSquareChains) {
 TEST(BakerPlanarGraphDominatingSetTest, UsesInheritedOuterFace) {
     auto graph = makeOuterFaceRegressionGraph();
     Koala::BakerPlanarGraphDominatingSet algorithm(graph, 1.0);
+    ASSERT_NO_THROW(algorithm.run());
+    algorithm.check();
+}
+
+TEST(BakerPlanarGraphDominatingSetTest, HaloCanDominateTheCore) {
+    // All five core leaves can use the same halo neighbor. The other halo
+    // vertex has no selected neighbor and imposes no obligation of its own.
+    NetworKit::Graph graph(7);
+    for (NetworKit::node u = 1; u <= 5; ++u) graph.addEdge(0, u);
+    Koala::BakerDominatingSet problem;
+    problem.setRequiredVertices({false, true, true, true, true, true, false});
+    Koala::BakerKOuterplanarGraphScheme<Koala::BakerDominatingSet> exact(problem);
+    auto expected = exact.solve(graph);
+    EXPECT_EQ(expected, (std::set<NetworKit::node>{0}));
+    Koala::BodlaenderDominatingSet ecc_problem;
+    ecc_problem.setRequiredVertices({false, true, true, true, true, true, false});
+    Koala::BodlaenderFixedTreewidthScheme ecc(ecc_problem);
+    EXPECT_EQ(ecc.solve(graph, exact.getBakerForest().embedding), expected);
+}
+
+TEST(BakerPlanarGraphDominatingSetTest, BoundaryPathCanUseAnOutsideDominator) {
+    constexpr NetworKit::node fan_size = 75;
+    constexpr NetworKit::node triangles = 6;
+    NetworKit::Graph graph(fan_size + 3 * triangles);
+    graph.addEdge(0, 1);
+    for (NetworKit::node v = 2; v < fan_size; ++v) {
+        graph.addEdge(0, v);
+        graph.addEdge(1, v);
+        if (v > 2) graph.addEdge(v - 1, v);
+    }
+    const auto nested = makeTriangleChain(triangles);
+    for (auto [u, v] : nested.edgeRange()) graph.addEdge(fan_size + u, fan_size + v);
+
+    // One hub and one vertex per triangle dominate the graph. Deleting the
+    // hubs leaves a long path whose vertices can still be served from a halo.
+    Koala::BakerPlanarGraphDominatingSet algorithm(graph, 1.0);
     algorithm.run();
     algorithm.check();
-
-    const auto &statistics = algorithm.getBakerApproximationStatistics();
-    EXPECT_EQ(statistics.parameter, 1);
-    EXPECT_EQ(statistics.promisedOuterplanarity, 2);
-    EXPECT_LE(
-        statistics.maximumSubproblemOuterplanarity,
-        statistics.promisedOuterplanarity);
+    EXPECT_LE(algorithm.getDominatingSet().size(), 2 * (1 + triangles));
 }

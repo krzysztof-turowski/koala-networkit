@@ -16,6 +16,7 @@
 #include "independent_set/IndependentSet.hpp"
 #include "vertex_cover/BakerKOuterplanarGraphVertexCover.hpp"
 #include "vertex_cover/BakerPlanarGraphVertexCover.hpp"
+#include "vertex_cover/BodlaenderPlanarGraphVertexCover.hpp"
 
 namespace Koala {
 namespace {
@@ -336,6 +337,10 @@ TEST(BakerKOuterplanarGraphCoverTest, WheelUsesNestedSlices) {
         graph.addEdge(0, rim);
         graph.addEdge(rim, rim == 7 ? 1 : rim + 1);
     }
+    BodlaenderFixedTreewidthScheme<BodlaenderVertexCover> ecc;
+    auto cover = ecc.solve(graph, PlanarGraphTools::computeEmbedding(graph));
+    for (auto [u, v] : graph.edgeRange()) EXPECT_TRUE(cover.contains(u) || cover.contains(v));
+    EXPECT_EQ(cover.size(), 5u);
     expectOptima(std::move(graph), 5, 1);
 }
 
@@ -437,14 +442,6 @@ TEST(BakerPlanarGraphVertexCoverTest, TriangleAndSquareChains) {
 
             const auto result_size = algorithm.getVertexCover().size();
             EXPECT_LE(result_size * parameter, optimum * (parameter + 1));
-            const auto &statistics =
-                algorithm.getBakerApproximationStatistics();
-            EXPECT_EQ(statistics.parameter, parameter);
-            EXPECT_EQ(statistics.promisedOuterplanarity, parameter + 1);
-            EXPECT_LE(
-                statistics.maximumSubproblemOuterplanarity,
-                statistics.promisedOuterplanarity);
-            EXPECT_EQ(statistics.residueCandidates, parameter);
         }
     }
 }
@@ -452,15 +449,8 @@ TEST(BakerPlanarGraphVertexCoverTest, TriangleAndSquareChains) {
 TEST(BakerPlanarGraphVertexCoverTest, UsesInheritedOuterFace) {
     const auto graph = makeOuterFaceRegressionGraph();
     BakerPlanarGraphVertexCover algorithm(graph, 1.0);
-    algorithm.run();
+    ASSERT_NO_THROW(algorithm.run());
     algorithm.check();
-
-    const auto &statistics = algorithm.getBakerApproximationStatistics();
-    EXPECT_EQ(statistics.parameter, 1);
-    EXPECT_EQ(statistics.promisedOuterplanarity, 2);
-    EXPECT_LE(
-        statistics.maximumSubproblemOuterplanarity,
-        statistics.promisedOuterplanarity);
 }
 
 }  // namespace
