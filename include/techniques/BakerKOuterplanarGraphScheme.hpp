@@ -31,9 +31,10 @@ class BakerBoundaryPath {
 
     class Iterator {
         friend class BakerBoundaryPath;
-        const std::vector<Link> *storage = nullptr;
+        std::shared_ptr<const std::vector<Link>> storage;
         std::size_t index = end_index;
-        Iterator(const std::vector<Link> *s, std::size_t i) noexcept : storage(s), index(i) {}
+        Iterator(std::shared_ptr<const std::vector<Link>> storage, std::size_t index) noexcept
+            : storage(std::move(storage)), index(index) {}
 
      public:
         using iterator_category = std::forward_iterator_tag;
@@ -54,8 +55,8 @@ class BakerBoundaryPath {
         bool operator==(const Iterator &) const = default;
     };
 
-    Iterator begin() const noexcept { return {storage.get(), head}; }
-    Iterator end() const noexcept { return {storage.get(), end_index}; }
+    Iterator begin() const noexcept { return {storage, head}; }
+    Iterator end() const noexcept { return {storage, end_index}; }
     std::size_t size() const noexcept { return length; }
     bool empty() const noexcept { return length == 0; }
     NetworKit::node front() const { return *begin(); }
