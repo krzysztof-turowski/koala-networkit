@@ -1,13 +1,13 @@
 #include "vertex_cover/BodlaenderVertexCover.hpp"
 
-#include "vertex_cover/BodlaenderFixedTreeWidthVertexCover.hpp"
+#include "vertex_cover/BodlaenderFixedTreewidthVertexCover.hpp"
 #include "vertex_cover/BodlaenderPlanarGraphVertexCover.hpp"
 
 namespace Koala {
 
-void BodlaenderFixedTreeWidthVertexCover::run() {
+void BodlaenderFixedTreewidthVertexCover::run() {
     hasRun = false;
-    BodlaenderFixedTreeWidthScheme<BodlaenderVertexCover> solver;
+    BodlaenderFixedTreewidthScheme<BodlaenderVertexCover> solver;
     vertex_cover = solver.solve(*graph, decomposition);
     hasRun = true;
 }

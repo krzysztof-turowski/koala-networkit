@@ -5,9 +5,9 @@
 
 namespace Koala {
 /** Exact DominatingSet via Bodlaender ECC on a caller-supplied tree decomposition. */
-class BodlaenderFixedTreeWidthDominatingSet final : public DominatingSet {
+class BodlaenderFixedTreewidthDominatingSet final : public DominatingSet {
  public:
-    BodlaenderFixedTreeWidthDominatingSet(
+    BodlaenderFixedTreewidthDominatingSet(
         NetworKit::Graph &graph, const TreewidthDecomposition &decomposition)
         : DominatingSet(graph), decomposition(decomposition) {}
     void run() override;

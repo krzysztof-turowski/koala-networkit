@@ -1,6 +1,6 @@
 #include "dominating_set/BodlaenderDominatingSet.hpp"
 
-#include "dominating_set/BodlaenderFixedTreeWidthDominatingSet.hpp"
+#include "dominating_set/BodlaenderFixedTreewidthDominatingSet.hpp"
 #include "dominating_set/BodlaenderPlanarGraphDominatingSet.hpp"
 
 namespace Koala {
@@ -20,9 +20,9 @@ void BodlaenderDominatingSet::prepare(const NetworKit::Graph &G) {
     }
 }
 
-void BodlaenderFixedTreeWidthDominatingSet::run() {
+void BodlaenderFixedTreewidthDominatingSet::run() {
     hasRun = false;
-    BodlaenderFixedTreeWidthScheme<BodlaenderDominatingSet> solver;
+    BodlaenderFixedTreewidthScheme<BodlaenderDominatingSet> solver;
     dominating_set = solver.solve(*graph, decomposition);
     hasRun = true;
 }

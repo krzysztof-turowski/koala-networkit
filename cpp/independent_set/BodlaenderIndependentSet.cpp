@@ -1,13 +1,13 @@
 #include "independent_set/BodlaenderIndependentSet.hpp"
 
-#include "independent_set/BodlaenderFixedTreeWidthIndependentSet.hpp"
+#include "independent_set/BodlaenderFixedTreewidthIndependentSet.hpp"
 #include "independent_set/BodlaenderPlanarGraphIndependentSet.hpp"
 
 namespace Koala {
 
-void BodlaenderFixedTreeWidthIndependentSet::run() {
+void BodlaenderFixedTreewidthIndependentSet::run() {
     hasRun = false;
-    BodlaenderFixedTreeWidthScheme<BodlaenderIndependentSet> solver;
+    BodlaenderFixedTreewidthScheme<BodlaenderIndependentSet> solver;
     independentSet = solver.solve(*graph, decomposition);
     hasRun = true;
 }

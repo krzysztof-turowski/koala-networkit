@@ -5,9 +5,9 @@
 
 namespace Koala {
 /** Exact VertexCover via Bodlaender ECC on a caller-supplied tree decomposition. */
-class BodlaenderFixedTreeWidthVertexCover final : public VertexCover {
+class BodlaenderFixedTreewidthVertexCover final : public VertexCover {
  public:
-    BodlaenderFixedTreeWidthVertexCover(
+    BodlaenderFixedTreewidthVertexCover(
         const NetworKit::Graph &graph, const TreewidthDecomposition &decomposition)
         : VertexCover(graph), decomposition(decomposition) {}
     void run() override;

@@ -115,11 +115,11 @@ Moreover, they set up an online graph editor <a href="https://stos.eti.pg.gda.pl
    1. [Algorithm for chordal graphs](include/independent_set/ChordalIndependentSet.hpp)
    1. PTAS for planar graphs: [Baker](include/independent_set/BakerPlanarGraphIndependentSet.hpp), [Bodlaender](include/independent_set/BodlaenderPlanarGraphIndependentSet.hpp)
    1. [Baker algorithm for k-outerplanar graphs](include/independent_set/BakerKOuterplanarGraphIndependentSet.hpp)
-   1. [Bodlaender ECC algorithm for graphs with bounded treewidth](include/independent_set/BodlaenderFixedTreeWidthIndependentSet.hpp)
+   1. [Bodlaender ECC algorithm for graphs with bounded treewidth](include/independent_set/BodlaenderFixedTreewidthIndependentSet.hpp)
 1. [Minimum vertex cover](include/vertex_cover/)
    1. PTAS for planar graphs: [Bar-Yehuda-Even](include/vertex_cover/PlanarVertexCover.hpp), [Baker](include/independent_set/BakerPlanarGraphVertexCover.hpp), [Bodlaender](include/vertex_cover/BodlaenderPlanarGraphVertexCover.hpp)
    1. [Baker algorithm for k-outerplanar graphs](include/vertex_cover/BakerKOuterplanarGraphVertexCover.hpp)
-   1. [Bodlaender ECC algorithm for graphs with bounded treewidth](include/vertex_cover/BodlaenderFixedTreeWidthVertexCover.hpp)
+   1. [Bodlaender ECC algorithm for graphs with bounded treewidth](include/vertex_cover/BodlaenderFixedTreewidthVertexCover.hpp)
 1. [Maximum clique](include/clique/)
    1. [Algorithm for cographs](include/clique/CographClique.hpp)
    1. [Algorithm for chordal graphs](include/clique/ChordalClique.hpp)
@@ -129,7 +129,7 @@ Moreover, they set up an online graph editor <a href="https://stos.eti.pg.gda.pl
    1. Exact exponential-time algorithms: Grandoni, Fomin-Grandoni-Kratsch, van Rooij-Bodlaender, Fomin-Kratsch-Woeginger, Schiermeyer
    1. PTAS for planar graphs: [Baker](include/dominating_set/BakerPlanarGraphDominatingSet.hpp), [Bodlaender](include/dominating_set/BodlaenderPlanarGraphDominatingSet.hpp)
    1. [Baker algorithm for k-outerplanar graphs](include/dominating_set/BakerKOuterplanarGraphDominatingSet.hpp)
-   1. [Bodlaender ECC algorithm for graphs with bounded treewidth](include/dominating_set/BodlaenderFixedTreeWidthDominatingSet.hpp)
+   1. [Bodlaender ECC algorithm for graphs with bounded treewidth](include/dominating_set/BodlaenderFixedTreewidthDominatingSet.hpp)
 1. [Planar separator](include/techniques/separator/)
    1. [Lipton-Tarjan planar separator](include/techniques/separator/LiptonTarjanPlanarSeparator.hpp)
 1. [Minimum set cover](include/set_cover/BranchAndReduceSetCover.hpp): Grandoni, Fomin-Grandoni-Kratsch, van Rooij-Bodlaender
