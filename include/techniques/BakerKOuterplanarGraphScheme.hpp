@@ -23,8 +23,7 @@ class BakerBoundaryPath {
         NetworKit::node vertex;
         std::size_t next;
     };
-    using Storage = std::vector<Link>;
-    std::shared_ptr<const Storage> storage;
+    std::shared_ptr<const std::vector<Link>> storage;
     std::size_t head = end_index, length = 0;
 
  public:
@@ -32,9 +31,9 @@ class BakerBoundaryPath {
 
     class Iterator {
         friend class BakerBoundaryPath;
-        const Storage *storage = nullptr;
+        const std::vector<Link> *storage = nullptr;
         std::size_t index = end_index;
-        Iterator(const Storage *s, std::size_t i) noexcept : storage(s), index(i) {}
+        Iterator(const std::vector<Link> *s, std::size_t i) noexcept : storage(s), index(i) {}
 
      public:
         using iterator_category = std::forward_iterator_tag;
@@ -213,7 +212,6 @@ std::vector<std::size_t> decodeBakerStates(
 // Full-boundary operations for user-defined problem adapters.
 template <class Problem>
 class BakerSliceOperations {
-    using Table = BakerSliceTable<typename Problem::Value>;
     const Problem &problem;
     const std::size_t radix;
 
@@ -226,7 +224,8 @@ class BakerSliceOperations {
  public:
     explicit BakerSliceOperations(const Problem &p) : problem(p), radix(p.stateCount()) {}
 
-    void create(const BakerOriginalEdges &edges, Table &out) const {
+    void create(
+        const BakerOriginalEdges &edges, BakerSliceTable<typename Problem::Value> &out) const {
         for (std::size_t i = 0; i < out.entries.size(); ++i) {
             auto states = decodeBakerStates(i, radix, out.boundary.size());
             auto value = problem.directValue(edges, out.boundary, states);
@@ -234,7 +233,9 @@ class BakerSliceOperations {
         }
     }
 
-    void adjust(const BakerOriginalEdges &edges, const Table &in, Table &out) const {
+    void adjust(
+        const BakerOriginalEdges &edges, const BakerSliceTable<typename Problem::Value> &in,
+        BakerSliceTable<typename Problem::Value> &out) const {
         auto x = out.boundary.left.front(), y = out.boundary.right.front();
         for (std::size_t i = 0; i < out.entries.size(); ++i) {
             auto states = decodeBakerStates(i, radix, out.boundary.size());
@@ -251,7 +252,9 @@ class BakerSliceOperations {
         }
     }
 
-    void extend(const BakerOriginalEdges &edges, const Table &in, Table &out) const {
+    void extend(
+        const BakerOriginalEdges &edges, const BakerSliceTable<typename Problem::Value> &in,
+        BakerSliceTable<typename Problem::Value> &out) const {
         auto x = out.boundary.left.front();
         for (std::size_t i = 0; i < out.entries.size(); ++i) {
             auto states = decodeBakerStates(i, radix, out.boundary.size());
@@ -277,14 +280,7 @@ BakerForest buildBakerLayers(const NetworKit::Graph &graph);
 
 template <class Problem>
 class BakerSliceProgram {
-    using Value = typename Problem::Value;
-    using Solution = typename Problem::Solution;
-    using States = std::vector<std::size_t>;
-    using Side = std::vector<NetworKit::node>;
     static constexpr auto none = std::numeric_limits<std::size_t>::max();
-
-    using Table = BakerSliceTable<Value>;
-    using Entry = typename Table::Entry;
 
     const NetworKit::Graph &G;
     BakerOriginalEdges edges;
@@ -292,7 +288,7 @@ class BakerSliceProgram {
     decltype(bakerSliceOperations(problem)) operations;
     BakerForest &forest;
     BakerOperationStatistics &stats;
-    std::vector<Table> tables;
+    std::vector<BakerSliceTable<typename Problem::Value>> tables;
     const std::size_t radix;
 
     std::size_t power(std::size_t exponent) const {
@@ -315,11 +311,14 @@ class BakerSliceProgram {
         return tables.size() - 1;
     }
 
-    void offer(Entry &entry, Value value, std::size_t a, std::size_t b = 0) {
+    void offer(
+        typename BakerSliceTable<typename Problem::Value>::Entry &entry,
+        typename Problem::Value value, std::size_t a, std::size_t b = 0) {
         if (problem.better(value, entry.value)) entry = {value, a, b};
     }
 
-    std::size_t create(NetworKit::node x, NetworKit::node y, const Side &cut) {
+    std::size_t create(
+        NetworKit::node x, NetworKit::node y, const std::vector<NetworKit::node> &cut) {
         ++stats.createCalls;
         BakerSliceBoundary boundary{{x}, {y}};
         boundary.left.insert(boundary.left.end(), cut.begin(), cut.end());
@@ -375,9 +374,11 @@ class BakerSliceProgram {
         const auto limit = power(3 * h);
         std::size_t examined = 0;
         const auto side = power(h);
-        States shared(h);
-        std::vector<Value> corrections;
-        if constexpr (requires(Value v) { problem.mergeCorrectedValues(v, v, v); }) {
+        std::vector<std::size_t> shared(h);
+        std::vector<typename Problem::Value> corrections;
+        if constexpr (requires(typename Problem::Value v) {
+            problem.mergeCorrectedValues(v, v, v);
+        }) {
             corrections.reserve(side);
             for (std::size_t key = 0; key < side; ++key)
                 corrections.push_back(
@@ -393,7 +394,7 @@ class BakerSliceProgram {
             if (j == h) {
                 auto l = tables[a].entries[i1].value, r = tables[b].entries[i2].value;
                 if (problem.isInfeasible(l) || problem.isInfeasible(r)) return;
-                Value value;
+                typename Problem::Value value;
                 if constexpr (requires { problem.mergeCorrectedValues(l, r, l); })
                     value = problem.mergeCorrectedValues(l, r, corrections[mid]);
                 else
@@ -499,7 +500,7 @@ class BakerSliceProgram {
                     values.back() = contract(values.back(), v.boundary.nodes());
                     break;
                 case Op::create: {
-                    Side cut;
+                    std::vector<NetworKit::node> cut;
                     if (t.enclosingTree) {
                         const auto &parent = forest.trees[*t.enclosingTree];
                         cut = parent.cut(*t.enclosingVertex, v.middleBoundaryIndex).nodes();
@@ -522,7 +523,7 @@ class BakerSliceProgram {
         return values.back();
     }
 
-    std::size_t findOptimalEntry(const Table &t) const {
+    std::size_t findOptimalEntry(const BakerSliceTable<typename Problem::Value> &t) const {
         auto best = none;
         for (std::size_t i = 0; i < t.entries.size(); ++i) {
             if (!problem.isInfeasible(t.entries[i].value)
@@ -536,7 +537,8 @@ class BakerSliceProgram {
     }
 
     void reconstructSolution(
-        std::size_t root, std::size_t best, std::vector<bool> &selected, Solution &solution) const {
+        std::size_t root, std::size_t best, std::vector<bool> &selected,
+        typename Problem::Solution &solution) const {
         auto record = [&](NetworKit::node u, std::size_t state) {
             if constexpr (requires { problem.isSelectedState(state); }) {
                 if (problem.isSelectedState(state)) selected[u] = true;
@@ -565,8 +567,8 @@ class BakerSliceProgram {
         : G(graph), edges(graph), problem(p), operations(bakerSliceOperations(p)), forest(f),
           stats(f.statistics), radix(p.stateCount()) {}
 
-    Solution run() {
-        Solution solution;
+    typename Problem::Solution run() {
+        typename Problem::Solution solution;
         std::vector<bool> selected(G.upperNodeIdBound());
         for (auto root : forest.roots) {
             auto a = table(root);

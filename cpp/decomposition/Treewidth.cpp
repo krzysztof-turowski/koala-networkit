@@ -3,14 +3,14 @@
 #include <stdexcept>
 
 namespace Koala {
-Treewidth::Treewidth(const NetworKit::Graph &G) : graph(G) {}
-const TreewidthDecomposition &Treewidth::getTreewidthDecomposition() const {
+Treewidth::Treewidth(const NetworKit::Graph &graph) : graph(graph) {}
+const TreeDecomposition &Treewidth::getTreeDecomposition() const {
     assureFinished();
     return decomposition;
 }
-std::ptrdiff_t Treewidth::getTreewidthSize() const { return getTreewidthDecomposition().width(); }
+std::ptrdiff_t Treewidth::getTreewidthSize() const { return getTreeDecomposition().width(); }
 void Treewidth::check() const {
-    if (!getTreewidthDecomposition().isValid(graph))
+    if (!getTreeDecomposition().isValid(graph))
         throw std::logic_error("Invalid decomposition");
 }
 }  // namespace Koala

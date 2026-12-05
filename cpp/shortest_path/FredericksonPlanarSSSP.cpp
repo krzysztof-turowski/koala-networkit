@@ -86,10 +86,10 @@ pair_distance_t get_distance_between_boundary_nodes_level_2(NetworKit::Graph& gr
 
 void mop_up(
         std::vector<NetworKit::edgeweight>& shortest_distance, node_subsets_t& regions,
-        NetworKit::Graph& G) {
+        NetworKit::Graph& graph) {
     for (auto& region : regions) {
         std::unordered_set<NetworKit::node> subgraph_nodes(region.begin(), region.end());
-        NetworKit::Graph subgraph = NetworKit::GraphTools::subgraphFromNodes(G, subgraph_nodes);
+        NetworKit::Graph subgraph = NetworKit::GraphTools::subgraphFromNodes(graph, subgraph_nodes);
         auto root = subgraph.addNode();
         for (auto node : region) {
             if (shortest_distance[node] != -1) {

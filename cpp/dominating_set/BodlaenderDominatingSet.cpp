@@ -5,16 +5,16 @@
 
 namespace Koala {
 
-void BodlaenderDominatingSet::prepare(const NetworKit::Graph &G) {
-    if (!required.empty() && required.size() < G.upperNodeIdBound())
+void BodlaenderDominatingSet::prepare(const NetworKit::Graph &graph) {
+    if (!required.empty() && required.size() < graph.upperNodeIdBound())
         throw std::invalid_argument("Incomplete ECC domination mask");
-    cardinality.prepare(G);
-    domains.assign(G.upperNodeIdBound(), {});
-    for (auto v : G.nodeRange()) {
+    cardinality.prepare(graph);
+    domains.assign(graph.upperNodeIdBound(), {});
+    for (auto v : graph.nodeRange()) {
         auto &labels = domains[v];
         bool optional = !required.empty() && !required[v];
         if (!optional || !cardinality.isolated(v)) labels.push_back(v);
-        for (auto u : G.neighborRange(v))
+        for (auto u : graph.neighborRange(v))
             if (v != u) labels.push_back(u);
         if (optional) labels.push_back(NetworKit::none);
     }

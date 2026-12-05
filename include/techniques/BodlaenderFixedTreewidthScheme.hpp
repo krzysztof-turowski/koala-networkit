@@ -16,18 +16,15 @@ namespace Koala {
 /** Bodlaender (ICALP 1988), Definition 2.7 and Section 3, applied to original edges. */
 template <class Problem>
 class BodlaenderFixedTreewidthScheme {
-    using VertexLabel = typename Problem::VertexLabel;
-    using EdgeLabel = typename Problem::EdgeLabel;
-    using Constraints = typename Problem::ConstraintValues;
     using Cost = typename Problem::ObjectiveMonoid::Value;
 
  public:
     using Solution = typename Problem::Solution;
     struct Result {
-        std::vector<std::optional<VertexLabel>> vertexLabels;
+        std::vector<std::optional<typename Problem::VertexLabel>> vertexLabels;
         std::vector<std::pair<NetworKit::node, NetworKit::node>> edges;
-        std::vector<std::optional<EdgeLabel>> edgeLabels;
-        Constraints constraints;
+        std::vector<std::optional<typename Problem::EdgeLabel>> edgeLabels;
+        typename Problem::ConstraintValues constraints;
         Cost objective;
     };
     struct Statistics {
@@ -38,37 +35,41 @@ class BodlaenderFixedTreewidthScheme {
     BodlaenderFixedTreewidthScheme() = default;
     explicit BodlaenderFixedTreewidthScheme(Problem problem) : problem(std::move(problem)) {}
 
-    Result solveECC(const NetworKit::Graph &G, const TreewidthDecomposition &td) {
+    Result solveECC(const NetworKit::Graph &graph, const TreeDecomposition &td) {
         finished = false;
         outer.reset();
         stats = {};
         if (&td != &decomposition) decomposition = td;
-        auto rooted = rootTree(G, decomposition);
-        problem.prepare(G);
-        Program program(problem, stats, G, decomposition, rooted);
+        auto owner = decomposition.vertexOwners(graph);
+        problem.prepare(graph);
+        Program program(problem, stats, graph, decomposition, owner);
         auto result = program.run();
         finished = true;
         return result;
     }
 
-    Solution solve(const NetworKit::Graph &G, const TreewidthDecomposition &td) {
-        return extract(G, solveECC(G, td));
+    Solution solve(const NetworKit::Graph &graph, const TreeDecomposition &td) {
+        return extract(graph, solveECC(graph, td));
     }
-    Solution solve(const NetworKit::Graph &G, const PlanarGraphTools::PlaneEmbedding &embedding) {
+    Solution solve(
+        const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding) {
         finished = false;
         outer.reset();
-        KatsikarelisKOuterplanarTreewidth constructor(G, embedding);
+        KatsikarelisKOuterplanarTreewidth constructor(graph, embedding);
         constructor.run();
-        auto solution = solve(G, constructor.getTreewidthDecomposition());
+        auto solution = solve(graph, constructor.getTreeDecomposition());
         outer = constructor.getOuterplanarity();
         return solution;
     }
-    Solution solve(const NetworKit::Graph &G, const PlanarGraphTools::PlaneEmbedding &embedding, const std::vector<NetworKit::node> &outerFace) {
+    Solution solve(
+        const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding,
+        const std::vector<NetworKit::node> &outer_face) {
         finished = false;
         outer.reset();
-        return solve(G, PlanarGraphTools::computeLayers(G, embedding, outerFace).embedding);
+        return solve(
+            graph, PlanarGraphTools::computeLayers(graph, embedding, outer_face).embedding);
     }
-    const TreewidthDecomposition &getTreewidthDecomposition() const {
+    const TreeDecomposition &getTreeDecomposition() const {
         if (!finished) throw std::runtime_error("No completed ECC decomposition");
         return decomposition;
     }
@@ -83,20 +84,20 @@ class BodlaenderFixedTreewidthScheme {
 
  private:
     Problem problem;
-    TreewidthDecomposition decomposition;
+    TreeDecomposition decomposition;
     std::optional<NetworKit::count> outer;
     Statistics stats;
     bool finished = false;
 
-    Solution extract(const NetworKit::Graph &G, const Result &result) {
+    Solution extract(const NetworKit::Graph &graph, const Result &result) {
         finished = false;
-        if constexpr (requires { problem.extractSolution(G, result); }) {
-            auto solution = problem.extractSolution(G, result);
+        if constexpr (requires { problem.extractSolution(graph, result); }) {
+            auto solution = problem.extractSolution(graph, result);
             finished = true;
             return solution;
         } else {
             Solution solution;
-            for (auto v : G.nodeRange()) {
+            for (auto v : graph.nodeRange()) {
                 if (problem.isSelected(v, *result.vertexLabels[v]))
                     solution.insert(solution.end(), v);
             }
@@ -106,7 +107,7 @@ class BodlaenderFixedTreewidthScheme {
     }
 
     struct Entry {
-        Constraints constraints;
+        typename Problem::ConstraintValues constraints;
         Cost cost;
         std::size_t predecessor = 0, childAssignment = 0, childEntry = 0;
     };
@@ -142,19 +143,19 @@ class BodlaenderFixedTreewidthScheme {
         Problem &problem;
         Statistics &stats;
         const NetworKit::Graph &G;
-        const TreewidthDecomposition &td;
-        const RootedTreewidthDecomposition &tree;
+        const TreeDecomposition &td;
+        const std::vector<TreeDecomposition::BagId> &owner;
         typename Problem::ConstraintMonoids monoids;
         typename Problem::ObjectiveMonoid objective;
-        std::vector<std::vector<VertexLabel>> vertexDomains;
-        std::vector<std::vector<EdgeLabel>> edgeDomains;
+        std::vector<std::vector<typename Problem::VertexLabel>> vertexDomains;
+        std::vector<std::vector<typename Problem::EdgeLabel>> edgeDomains;
         std::vector<std::pair<NetworKit::node, NetworKit::node>> edges;
         std::vector<Interface> bags;
 
         Program(
-            Problem &p, Statistics &s, const NetworKit::Graph &G, const TreewidthDecomposition &td,
-            const RootedTreewidthDecomposition &tree)
-            : problem(p), stats(s), G(G), td(td), tree(tree),
+            Problem &p, Statistics &s, const NetworKit::Graph &graph, const TreeDecomposition &td,
+            const std::vector<TreeDecomposition::BagId> &owner)
+            : problem(p), stats(s), G(graph), td(td), owner(owner),
               monoids([&] {
                   if constexpr (requires { p.constraintMonoids(); }) {
                       return p.constraintMonoids();
@@ -168,7 +169,7 @@ class BodlaenderFixedTreewidthScheme {
                   } else {
                       return typename Problem::ObjectiveMonoid{};
                   }
-              }()), vertexDomains(G.upperNodeIdBound()), bags(td.numberOfBags()) {}
+              }()), vertexDomains(graph.upperNodeIdBound()), bags(td.numberOfBags()) {}
 
         void computeInterfaces() {
             const std::size_t U = vertexDomains.size();
@@ -190,20 +191,19 @@ class BodlaenderFixedTreewidthScheme {
                     edgeDomains.emplace_back(domain.begin(), domain.end());
                     if (edgeDomains.back().empty())
                         throw std::runtime_error("Empty ECC edge domain");
-                    owned[tree.edgeOwner(u, v)].push_back(e);
+                    owned[td.edgeOwner(owner[u], owner[v])].push_back(e);
                 }
             }
             std::vector<std::size_t> member(U, bags.size());
-            for (auto it = tree.postorder.rbegin(); it != tree.postorder.rend(); ++it) {
-                std::size_t i = *it;
+            for (auto i : td.getTopDownOrder()) {
                 auto &bag = bags[i];
                 for (auto v : td.getBag(i)) {
                     member[v] = i;
                     bag.append(v, vertexDomains[v].size());
                 }
                 std::vector<std::size_t> inherited, local;
-                if (i != tree.root) {
-                    for (auto &var : bags[tree.parent[i]].variables) {
+                if (i != td.getRoot()) {
+                    for (auto &var : bags[td.getParent(i)].variables) {
                         if (var.id < U) continue;
                         std::size_t e = var.id - U;
                         auto [u, v] = edges[e];
@@ -226,7 +226,7 @@ class BodlaenderFixedTreewidthScheme {
             }
         }
 
-        bool viable(const Constraints &c) const {
+        bool viable(const typename Problem::ConstraintValues &c) const {
             if constexpr (requires { problem.canExtend(c); }) {
                 return problem.canExtend(c);
             }
@@ -242,10 +242,11 @@ class BodlaenderFixedTreewidthScheme {
                 auto cost = objective.identity();
                 for (auto &ev : bag.owned) {
                     auto [u, v] = edges[ev.edge];
-                    VertexLabel x = vertexDomains[u][ev.u.digit(a)];
-                    VertexLabel y = vertexDomains[v][ev.v.digit(a)];
-                    EdgeLabel z = edgeDomains[ev.edge][ev.label.digit(a)];
-                    constraints = composeECCConstraints(monoids, constraints, problem.val(u, v, x, y, z));
+                    typename Problem::VertexLabel x = vertexDomains[u][ev.u.digit(a)];
+                    typename Problem::VertexLabel y = vertexDomains[v][ev.v.digit(a)];
+                    typename Problem::EdgeLabel z = edgeDomains[ev.edge][ev.label.digit(a)];
+                    constraints = composeECCConstraints(
+                        monoids, constraints, problem.val(u, v, x, y, z));
                     cost = objective.combine(cost, problem.valObjective(u, v, x, y, z));
                 }
                 if (viable(constraints)) table[a].push_back({constraints, cost});
@@ -263,13 +264,15 @@ class BodlaenderFixedTreewidthScheme {
         }
 
         // Matching mixed-radix codes express equality on all shared vertex and edge labels.
-        static std::size_t projection(std::size_t assignment, const std::vector<Variable> &positions) {
+        static std::size_t projection(
+            std::size_t assignment, const std::vector<Variable> &positions) {
             std::size_t result = 0;
             for (const auto &v : positions) result = result * v.radix + v.digit(assignment);
             return result;
         }
 
-        Table projectTable(const Table &child, const std::vector<Variable> &positions, std::size_t size) {
+        Table projectTable(
+            const Table &child, const std::vector<Variable> &positions, std::size_t size) {
             Table projected(size);
             for (std::size_t a = 0; a < child.size(); ++a) {
                 auto &bucket = projected[projection(a, positions)];
@@ -317,7 +320,7 @@ class BodlaenderFixedTreewidthScheme {
         void calculateTable(std::size_t i) {
             auto &stages = bags[i].stages;
             stages.push_back(initializeTemp(i));
-            for (auto child : tree.children[i]) stages.push_back(calculateTemp(i, child));
+            for (auto child : td.getChildren(i)) stages.push_back(calculateTemp(i, child));
             for (const auto &table : stages) {
                 std::size_t size = 0;
                 for (const auto &bucket : table) size += bucket.size();
@@ -328,7 +331,7 @@ class BodlaenderFixedTreewidthScheme {
         }
 
         std::pair<std::size_t, std::size_t> findOptimalEntry() const {
-            const auto &root = bags[tree.root].stages.back();
+            const auto &root = bags[td.getRoot()].stages.back();
             std::optional<std::pair<std::size_t, std::size_t>> best;
             for (std::size_t a = 0; a < root.size(); ++a) {
                 for (std::size_t k = 0; k < root[a].size(); ++k) {
@@ -343,23 +346,25 @@ class BodlaenderFixedTreewidthScheme {
         }
 
         Result reconstructSolution(std::size_t assignment, std::size_t index) const {
-            const auto &opt = bags[tree.root].stages.back()[assignment][index];
+            const auto &opt = bags[td.getRoot()].stages.back()[assignment][index];
             Result result{{}, edges, {}, opt.constraints, opt.cost};
             result.vertexLabels.resize(vertexDomains.size());
             result.edgeLabels.resize(edges.size());
             struct Witness { std::size_t bag, assignment, entry; };
-            std::vector<Witness> todo{{tree.root, assignment, index}};
+            std::vector<Witness> todo{{td.getRoot(), assignment, index}};
             while (!todo.empty()) {
                 auto [i, a, k] = todo.back();
                 todo.pop_back();
                 const auto &bag = bags[i];
-                for (auto v : tree.ownedVertices[i])
+                for (auto v : td.getBag(i)) {
+                    if (owner[v] != i) continue;
                     result.vertexLabels[v] = vertexDomains[v][bag.locate(v).digit(a)];
+                }
                 for (auto &ev : bag.owned)
                     result.edgeLabels[ev.edge] = edgeDomains[ev.edge][ev.label.digit(a)];
-                for (std::size_t j = tree.children[i].size(); j; --j) {
+                for (std::size_t j = td.getChildren(i).size(); j; --j) {
                     const auto &e = bag.stages[j][a][k];
-                    todo.push_back({tree.children[i][j - 1], e.childAssignment, e.childEntry});
+                    todo.push_back({td.getChildren(i)[j - 1], e.childAssignment, e.childEntry});
                     k = e.predecessor;
                 }
             }
@@ -367,7 +372,8 @@ class BodlaenderFixedTreewidthScheme {
         }
         Result run() {
             computeInterfaces();
-            for (auto i : tree.postorder) calculateTable(i);
+            const auto &order = td.getTopDownOrder();
+            for (auto it = order.rbegin(); it != order.rend(); ++it) calculateTable(*it);
             auto [a, k] = findOptimalEntry();
             return reconstructSolution(a, k);
         }

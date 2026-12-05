@@ -36,7 +36,7 @@ struct PlaneMap {
     Walk next, prev;
     std::vector<Walk> rotation;
     std::vector<bool> exterior;
-    PlaneMap(const NetworKit::Graph &G, const PlaneEmbedding &embedding);
+    PlaneMap(const NetworKit::Graph &graph, const PlaneEmbedding &embedding);
     void link(Dart a, Dart b);
     Dart diagonal(Dart a, Dart b);
     void rotations();
@@ -51,11 +51,12 @@ struct PlanarLayers {
     NetworKit::count outerplanarity() const { return depth; }
 };
 
-PlaneEmbedding computeEmbedding(const NetworKit::Graph &G);
-PlanarLayers computeLayers(const NetworKit::Graph &G);
-PlanarLayers computeLayers(const NetworKit::Graph &G, PlaneEmbedding embedding);
+PlaneEmbedding computeEmbedding(const NetworKit::Graph &graph);
+PlanarLayers computeLayers(const NetworKit::Graph &graph);
+PlanarLayers computeLayers(const NetworKit::Graph &graph, PlaneEmbedding embedding);
 PlanarLayers computeLayers(
-    const NetworKit::Graph &G, PlaneEmbedding embedding, const std::vector<NetworKit::node> &outer);
+    const NetworKit::Graph &graph, PlaneEmbedding embedding,
+    const std::vector<NetworKit::node> &outer);
 /** Face distance from the marked exteriors across vertices. */
 std::vector<NetworKit::count> computeFaceLayers(const PlaneMap &map);
 /** Face distance from the marked exteriors across edges (exterior-edge stripping). */
@@ -66,8 +67,9 @@ struct PathExpansionResult {
     PlaneEmbedding embedding;
     std::vector<NetworKit::node> originalOf;
 };
-PathExpansionResult convertToMaxDegree3ByPaths(const NetworKit::Graph &G);
-PathExpansionResult convertToMaxDegree3ByPaths(const NetworKit::Graph &G, const PlaneEmbedding &e);
+PathExpansionResult convertToMaxDegree3ByPaths(const NetworKit::Graph &graph);
+PathExpansionResult convertToMaxDegree3ByPaths(
+    const NetworKit::Graph &graph, const PlaneEmbedding &e);
 
 struct EmbeddedSubgraph {
     NetworKit::Graph graph;
@@ -76,7 +78,7 @@ struct EmbeddedSubgraph {
 };
 /** global is ordered by nondecreasing level. local is reusable ID-indexed scratch. */
 EmbeddedSubgraph restrictEmbedding(
-    const NetworKit::Graph &G, const PlanarLayers &layers, std::vector<NetworKit::node> global,
+    const NetworKit::Graph &graph, const PlanarLayers &layers, std::vector<NetworKit::node> global,
     std::vector<NetworKit::node> &local);
 
 // Every simple planar subgraph has a vertex of degree at most five. Store

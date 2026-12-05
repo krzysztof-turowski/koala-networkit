@@ -11,7 +11,7 @@ namespace Koala {
 // One append-only arena per construction. Published paths own the arena and
 // store indices, so they survive vector growth, forest copies, and moves.
 class BakerBoundaryPath::Builder {
-    std::shared_ptr<Storage> storage = std::make_shared<Storage>();
+    std::shared_ptr<std::vector<Link>> storage = std::make_shared<std::vector<Link>>();
 
  public:
     BakerBoundaryPath prepend(NetworKit::node vertex, const BakerBoundaryPath &tail) {
@@ -24,20 +24,15 @@ class BakerBoundaryPath::Builder {
     }
 };
 
-namespace {
-using NetworKit::node;
-using Id = std::size_t;
-constexpr Id nil = std::numeric_limits<Id>::max();
-using Walk = std::vector<Id>;
-
-using PlanarGraphTools::Faces;
-using PlanarGraphTools::PlaneMap;
+constexpr std::size_t nil = std::numeric_limits<std::size_t>::max();
 
 // Section 4.1. Ear clipping both connects upper components across alternating
 // faces and triangulates the intervening region. The edge type records its role.
-void triangulateRegion(PlaneMap &m, BakerForest &f, const Walk &w, std::vector<bool> &live) {
-    auto level = [&](Id d) { return f.levels[m.tail[d]]; };
-    if (std::all_of(w.begin(), w.end(), [&](Id d) { return level(d) == level(w[0]); }))
+static void triangulateRegion(
+    PlanarGraphTools::PlaneMap &m, BakerForest &f, const PlanarGraphTools::Walk &w,
+    std::vector<bool> &live) {
+    auto level = [&](std::size_t d) { return f.levels[m.tail[d]]; };
+    if (std::all_of(w.begin(), w.end(), [&](std::size_t d) { return level(d) == level(w[0]); }))
         return;
     // First clip mixed ears. If the remaining polygon alternates levels,
     // clipping a low corner joins two high runs across that corner.
@@ -45,8 +40,8 @@ void triangulateRegion(PlaneMap &m, BakerForest &f, const Walk &w, std::vector<b
     // corners. Those corners can reach the exterior through lower levels.
     // A preexisting upper-level path between the endpoints would close a
     // separating cycle, so the diagonal joins distinct upper components.
-    std::deque<Id> mixed, low;
-    auto classify = [&](Id ear) {
+    std::deque<std::size_t> mixed, low;
+    auto classify = [&](std::size_t ear) {
         auto a = m.prev[ear], b = m.next[ear];
         if (level(a) != level(b)) mixed.push_back(ear);
         else if (level(ear) < level(a) && m.tail[a] != m.tail[b]) low.push_back(ear);
@@ -76,8 +71,8 @@ void triangulateRegion(PlaneMap &m, BakerForest &f, const Walk &w, std::vector<b
     }
 }
 
-void triangulateRegions(PlaneMap &m, BakerForest &f) {
-    Faces faces(m.next);
+static void triangulateRegions(PlanarGraphTools::PlaneMap &m, BakerForest &f) {
+    PlanarGraphTools::Faces faces(m.next);
     std::vector<bool> live(m.tail.size(), true);
     for (const auto &w : faces.walks) triangulateRegion(m, f, w, live);
     m.rotations();
@@ -85,13 +80,14 @@ void triangulateRegions(PlaneMap &m, BakerForest &f) {
 
 // Rotation restricted to single levels. following[d] locates the next
 // same-level incidence even when d is a spoke between consecutive levels.
-struct LevelEmbedding {
-    Walk next, following, preceding;
-    Faces faces;
-    LevelEmbedding(const PlaneMap &m, const BakerForest &f)
-        : next(m.tail.size(), nil), following(next), preceding(next), faces(Walk{}) {
+struct BakerLevelEmbedding {
+    PlanarGraphTools::Walk next, following, preceding;
+    PlanarGraphTools::Faces faces;
+    BakerLevelEmbedding(const PlanarGraphTools::PlaneMap &m, const BakerForest &f)
+        : next(m.tail.size(), nil), following(next), preceding(next),
+          faces(PlanarGraphTools::Walk{}) {
         for (const auto &row : m.rotation) {
-            Id last = nil;
+            std::size_t last = nil;
             for (auto e : row)
                 if (f.levels[m.tail[e]] == f.levels[m.tail[e ^ 1]]) last = e;
             if (last == nil) continue;
@@ -108,13 +104,13 @@ struct LevelEmbedding {
                 if (f.levels[m.tail[*it]] == f.levels[m.tail[*it ^ 1]]) last = *it;
             }
         }
-        faces = Faces(next);
+        faces = PlanarGraphTools::Faces(next);
     }
 };
 
-void doubleBridges(PlaneMap &m, BakerForest &f) {
-    LevelEmbedding rings(m, f);
-    for (Id e = 0; e < rings.next.size(); e += 2) {
+static void doubleBridges(PlanarGraphTools::PlaneMap &m, BakerForest &f) {
+    BakerLevelEmbedding rings(m, f);
+    for (std::size_t e = 0; e < rings.next.size(); e += 2) {
         if (rings.next[e] == nil || rings.faces.face[e] != rings.faces.face[e ^ 1]) continue;
         auto successor = m.next[e];
         f.fakeEdges.push_back({m.tail[e], m.tail[successor], BakerFakeEdgeType::BRIDGE_COPY});
@@ -125,23 +121,23 @@ void doubleBridges(PlaneMap &m, BakerForest &f) {
     m.rotations();
 }
 
-struct TreeBuilder {
-    PlaneMap &m;
+struct BakerTreeBuilder {
+    PlanarGraphTools::PlaneMap &m;
     BakerForest &f;
-    LevelEmbedding rings;
-    Walk component, face_vertex, position, base;
-    std::vector<Walk> leaf_darts;
+    BakerLevelEmbedding rings;
+    PlanarGraphTools::Walk component, face_vertex, position, base;
+    std::vector<PlanarGraphTools::Walk> leaf_darts;
     BakerBoundaryPath::Builder paths;
-    Walk attachment;
+    PlanarGraphTools::Walk attachment;
     std::vector<bool> visited_face;
 
-    TreeBuilder(PlaneMap &map, BakerForest &forest)
+    BakerTreeBuilder(PlanarGraphTools::PlaneMap &map, BakerForest &forest)
         : m(map), f(forest), rings(m, f), component(f.levels.size(), nil),
           face_vertex(rings.faces.walks.size(), nil), position(m.tail.size(), nil),
           base(face_vertex), attachment(m.tail.size(), nil), visited_face(face_vertex.size()) {}
 
-    void collectLevelComponents(const NetworKit::Graph &G) {
-        for (auto u : G.nodeRange()) {
+    void collectLevelComponents(const NetworKit::Graph &graph) {
+        for (auto u : graph.nodeRange()) {
             if (component[u] != nil) continue;
             auto id = f.trees.size();
             f.trees.emplace_back();
@@ -149,7 +145,7 @@ struct TreeBuilder {
             t.level = f.levels[u];
             t.component.push_back(u);
             component[u] = id;
-            for (Id i = 0; i < t.component.size(); ++i) {
+            for (std::size_t i = 0; i < t.component.size(); ++i) {
                 for (auto e : m.rotation[t.component[i]]) {
                     auto v = m.tail[e ^ 1];
                     if (rings.next[e] == nil || component[v] != nil) continue;
@@ -163,13 +159,13 @@ struct TreeBuilder {
 
     // Traverse the weak dual in each block. A newly encountered block at a
     // cutpoint starts immediately after the preceding exterior-edge occurrence.
-    void buildFaceTree(BakerFaceTree &t, Id first, Id exterior) {
+    void buildFaceTree(BakerFaceTree &t, std::size_t first, std::size_t exterior) {
         struct Frame {
-            Id vertex, dart, stop;
+            std::size_t vertex, dart, stop;
             bool branches;
         };
         std::vector<Frame> stack;
-        auto enter = [&](Id d, Id incoming, Id parent) {
+        auto enter = [&](std::size_t d, std::size_t incoming, std::size_t parent) {
             auto face = rings.faces.face[d];
             auto id = t.vertices.size();
             t.vertices.emplace_back();
@@ -221,9 +217,9 @@ struct TreeBuilder {
     }
 
     // Section 4.1 chooses the root corner relative to its enclosing face.
-    Id chooseRootEdge(Id id) {
+    std::size_t chooseRootEdge(std::size_t id) {
         auto &t = f.trees[id];
-        Id first = nil;
+        std::size_t first = nil;
         if (t.level == 1) {
             f.roots.push_back(id);
             for (auto x : t.component) {
@@ -232,7 +228,7 @@ struct TreeBuilder {
                 }
             }
         } else {
-            Id spoke = nil;
+            std::size_t spoke = nil;
             for (auto x : t.component) {
                 for (auto e : m.rotation[x])
                     if (f.levels[m.tail[e ^ 1]] < t.level) spoke = e ^ 1;
@@ -251,13 +247,13 @@ struct TreeBuilder {
     }
 
     // Section 3 joins the face trees of blocks in exterior-walk order.
-    void findBlockAttachments(Id first, Id exterior) {
-        Id e = first, previous = nil;
+    void findBlockAttachments(std::size_t first, std::size_t exterior) {
+        std::size_t e = first, previous = nil;
         do {
             auto s = rings.faces.face[e];
             if (!visited_face[s]) {
                 if (previous != nil) attachment[previous] = e;
-                Walk work{s};
+                PlanarGraphTools::Walk work{s};
                 visited_face[s] = true;
                 while (!work.empty()) {
                     auto face = work.back();
@@ -276,7 +272,7 @@ struct TreeBuilder {
         } while (e != first);
     }
 
-    void buildComponentTree(Id id) {
+    void buildComponentTree(std::size_t id) {
         auto first = chooseRootEdge(id);
         auto &t = f.trees[id];
         if (t.component.size() == 1) {
@@ -293,13 +289,13 @@ struct TreeBuilder {
 
     // Section 4.2. The triangle corner gives the least cut in the dividing
     // sector; consecutive leaves may use the same cut.
-    void computeDividingPoints(Id id) {
+    void computeDividingPoints(std::size_t id) {
         auto &t = f.trees[id];
         const auto &p = f.trees[*t.enclosingTree];
         const auto &children = p.vertices[*t.enclosingVertex].children;
-        Id previous = 0;
-        for (Id i = 0; i < t.leaves.size(); ++i) {
-            Id e = leaf_darts[id][i];
+        std::size_t previous = 0;
+        for (std::size_t i = 0; i < t.leaves.size(); ++i) {
+            std::size_t e = leaf_darts[id][i];
             // Figure 13 in Baker's paper contains an error in the rule for p.
             // Choosing the first vertex adjacent to y can select the opening
             // occurrence of a closed face walk when the spoke to y meets the
@@ -307,8 +303,8 @@ struct TreeBuilder {
             // The lower corner of the triangle on this side of (x,y) separates
             // the spokes from x and y. Its dart identifies the correct occurrence
             // even at cutpoints and doubled bridges.
-            Id spoke = m.next[e ^ 1] ^ 1;
-            Id middle = position[rings.following[spoke]];
+            std::size_t spoke = m.next[e ^ 1] ^ 1;
+            std::size_t middle = position[rings.following[spoke]];
             if (middle < previous && p.vertices[children[0]].labelLeft == m.tail[spoke])
                 middle = children.size();
             if (middle < previous || middle > children.size())
@@ -319,19 +315,19 @@ struct TreeBuilder {
     }
 
     // F1 gives the leaf intervals; F2 takes the outermost cuts of the children.
-    void computeBoundaryIndices(Id id) {
+    void computeBoundaryIndices(std::size_t id) {
         auto &t = f.trees[id];
         const auto &p = f.trees[*t.enclosingTree];
         auto end = p.vertices[*t.enclosingVertex].children.size();
         if (t.leaves.empty()) t.vertices.front().rightBoundaryIndex = end;
-        Id left = 0;
+        std::size_t left = 0;
         for (auto v : t.leaves) {
             auto &leaf = t.vertices[v];
             leaf.leftBoundaryIndex = left;
             left = leaf.middleBoundaryIndex;
             leaf.rightBoundaryIndex = v == t.leaves.back() ? end : left;
         }
-        for (Id i = t.vertices.size(); i-- > 0;) {
+        for (std::size_t i = t.vertices.size(); i-- > 0;) {
             auto &v = t.vertices[i];
             if (v.children.empty()) continue;
             v.leftBoundaryIndex = t.vertices[v.children.front()].leftBoundaryIndex;
@@ -340,11 +336,11 @@ struct TreeBuilder {
     }
 
     // Section 4.2, B1-B2. Extend the enclosing cuts by one occurrence per side.
-    void computeSliceBoundaries(Id id) {
+    void computeSliceBoundaries(std::size_t id) {
         auto &t = f.trees[id];
-        for (Id i = t.vertices.size(); i-- > 0;) {
+        for (std::size_t i = t.vertices.size(); i-- > 0;) {
             auto &v = t.vertices[i];
-            auto cut = [&](Id j) {
+            auto cut = [&](std::size_t j) {
                 return t.enclosingTree ? f.trees[*t.enclosingTree].cut(*t.enclosingVertex, j)
                                        : BakerBoundaryPath{};
             };
@@ -353,10 +349,10 @@ struct TreeBuilder {
         }
     }
 
-    void buildLevelTrees(const NetworKit::Graph &G) {
-        collectLevelComponents(G);
-        std::vector<Walk> by_level(f.outerplanarity() + 1);
-        for (Id i = 0; i < f.trees.size(); ++i) by_level[f.trees[i].level].push_back(i);
+    void buildLevelTrees(const NetworKit::Graph &graph) {
+        collectLevelComponents(graph);
+        std::vector<PlanarGraphTools::Walk> by_level(f.outerplanarity() + 1);
+        for (std::size_t i = 0; i < f.trees.size(); ++i) by_level[f.trees[i].level].push_back(i);
         for (const auto &row : by_level) {
             for (auto id : row) {
                 buildComponentTree(id);
@@ -370,21 +366,20 @@ struct TreeBuilder {
     }
 };
 
-BakerForest prepare(const NetworKit::Graph &G, PlanarGraphTools::PlanarLayers layers) {
-    PlaneMap m(G, layers.embedding);
+static BakerForest prepare(const NetworKit::Graph &graph, PlanarGraphTools::PlanarLayers layers) {
+    PlanarGraphTools::PlaneMap m(graph, layers.embedding);
     BakerForest f(std::move(layers.levels));
     f.embedding = std::move(layers.embedding);
     triangulateRegions(m, f);
     doubleBridges(m, f);
-    TreeBuilder(m, f).buildLevelTrees(G);
-    BakerOriginalEdges edges(G);
+    BakerTreeBuilder(m, f).buildLevelTrees(graph);
+    BakerOriginalEdges edges(graph);
     for (auto &tree : f.trees)
         for (auto &v : tree.vertices)
             v.originalLabelEdge = edges.hasEdge(v.labelLeft, v.labelRight);
     if (!f.hasTwoKBoundaryBound()) throw std::logic_error("Invalid Baker slice boundary");
     return f;
 }
-}  // namespace
 
 BakerSharedCut::BakerSharedCut(const BakerOriginalEdges &graph, const BakerSliceBoundary &b)
     : vertices{b.left.front()}, separate_tops(b.left.front() != b.right.front()) {
@@ -440,25 +435,26 @@ bool BakerForest::hasTwoKBoundaryBound() const {
     return true;
 }
 
-BakerForest buildBakerLayers(const NetworKit::Graph &G) {
-    auto layers = PlanarGraphTools::computeLayers(G);
+BakerForest buildBakerLayers(const NetworKit::Graph &graph) {
+    auto layers = PlanarGraphTools::computeLayers(graph);
     BakerForest f(std::move(layers.levels));
     f.embedding = std::move(layers.embedding);
     return f;
 }
-BakerForest buildBakerForest(const NetworKit::Graph &G) {
-    return prepare(G, PlanarGraphTools::computeLayers(G));
-}
-BakerForest buildBakerForest(const NetworKit::Graph &G, const std::vector<node> &outer) {
-    auto embedding = PlanarGraphTools::computeEmbedding(G);
-    return prepare(G, PlanarGraphTools::computeLayers(G, std::move(embedding), outer));
+BakerForest buildBakerForest(const NetworKit::Graph &graph) {
+    return prepare(graph, PlanarGraphTools::computeLayers(graph));
 }
 BakerForest buildBakerForest(
-    const NetworKit::Graph &G, const BakerPlaneEmbedding &embedding,
-    const std::vector<node> &outer) {
-    return prepare(G, PlanarGraphTools::computeLayers(G, embedding, outer));
+    const NetworKit::Graph &graph, const std::vector<NetworKit::node> &outer) {
+    auto embedding = PlanarGraphTools::computeEmbedding(graph);
+    return prepare(graph, PlanarGraphTools::computeLayers(graph, std::move(embedding), outer));
 }
-BakerForest buildBakerForest(const NetworKit::Graph &G, const BakerPlaneEmbedding &e) {
-    return prepare(G, PlanarGraphTools::computeLayers(G, e));
+BakerForest buildBakerForest(
+    const NetworKit::Graph &graph, const BakerPlaneEmbedding &embedding,
+    const std::vector<NetworKit::node> &outer) {
+    return prepare(graph, PlanarGraphTools::computeLayers(graph, embedding, outer));
+}
+BakerForest buildBakerForest(const NetworKit::Graph &graph, const BakerPlaneEmbedding &e) {
+    return prepare(graph, PlanarGraphTools::computeLayers(graph, e));
 }
 }  // namespace Koala

@@ -29,43 +29,41 @@ struct CardinalityMonoid {
     static bool better(Value a, Value b) { return Maximize ? a > b : a < b; }
 };
 
-namespace ECC {
-inline std::size_t checkedProduct(std::size_t a, std::size_t b) {
+inline std::size_t checkedECCProduct(std::size_t a, std::size_t b) {
     if (a && b > std::numeric_limits<std::size_t>::max() / a)
         throw std::length_error("ECC assignment space exceeds index range");
     return a * b;
 }
 
 template <class Monoids>
-auto identities(const Monoids &monoids) {
+auto eccConstraintIdentities(const Monoids &monoids) {
     return std::apply([](const auto &...m) { return std::make_tuple(m.identity()...); }, monoids);
 }
 
 template <class Monoids, class Values>
-Values compose(const Monoids &monoids, const Values &a, const Values &b) {
+Values composeECCConstraints(const Monoids &monoids, const Values &a, const Values &b) {
     return [&]<std::size_t... I>(std::index_sequence<I...>) {
         return Values{std::get<I>(monoids).combine(std::get<I>(a), std::get<I>(b))...};
     }(std::make_index_sequence<std::tuple_size_v<Values>>{});
 }
-}  // namespace ECC
 
 /** Charge each nonisolated selected vertex to one original incident edge (including loops). */
 class ECCVertexCardinality {
  public:
-    using node = NetworKit::node;
-    void prepare(const NetworKit::Graph &G) {
-        designated.assign(G.upperNodeIdBound(), NetworKit::none);
-        for (auto v : G.nodeRange())
-            for (auto u : G.neighborRange(v))
+    void prepare(const NetworKit::Graph &graph) {
+        designated.assign(graph.upperNodeIdBound(), NetworKit::none);
+        for (auto v : graph.nodeRange())
+            for (auto u : graph.neighborRange(v))
                 designated[v] = std::min(designated[v], u);
     }
-    bool isolated(node v) const { return designated[v] == NetworKit::none; }
-    NetworKit::count evaluate(node u, node v, bool selectU, bool selectV) const {
-        return (selectU && designated[u] == v) + (u != v && selectV && designated[v] == u);
+    bool isolated(NetworKit::node v) const { return designated[v] == NetworKit::none; }
+    NetworKit::count evaluate(
+        NetworKit::node u, NetworKit::node v, bool select_u, bool select_v) const {
+        return (select_u && designated[u] == v) + (u != v && select_v && designated[v] == u);
     }
 
  private:
-    std::vector<node> designated;
+    std::vector<NetworKit::node> designated;
 };
 
 }  // namespace Koala
