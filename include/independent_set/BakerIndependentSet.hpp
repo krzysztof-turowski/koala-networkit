@@ -67,45 +67,42 @@ class BakerIndependentSet {
     }
 
     std::optional<Value> directValue(
-            const NetworKit::Graph &graph,
+            const auto &graph,
             const BakerSliceBoundary &boundary,
             const std::vector<std::size_t> &states) const {
         if (states.size() != boundary.size()) {
             return std::nullopt;
         }
-        std::vector<NetworKit::node> vertices = boundary.left;
-        vertices.insert(
-            vertices.end(), boundary.right.begin(), boundary.right.end());
 
         Value value = identityValue();
-        for (std::size_t i = 0; i < vertices.size(); ++i) {
+        for (std::size_t i = 0; i < boundary.size(); ++i) {
             bool duplicate = false;
             for (std::size_t j = 0; j < i; ++j) {
-                if (vertices[i] == vertices[j]) {
+                if (boundary[i] == boundary[j]) {
                     duplicate = true;
                     if (states[i] != states[j]) {
                         return std::nullopt;
                     }
                 }
             }
-            if (graph.hasEdge(vertices[i], vertices[i])
+            if (graph.hasEdge(boundary[i], boundary[i])
                 && !isValidEdge(
-                    vertices[i], states[i], vertices[i], states[i])) {
+                    boundary[i], states[i], boundary[i], states[i])) {
                 return std::nullopt;
             }
             if (!duplicate) {
                 value = combineValues(
-                    value, vertexValue(vertices[i], states[i]));
+                    value, vertexValue(boundary[i], states[i]));
             }
         }
-        for (std::size_t first = 0; first < vertices.size(); ++first) {
+        for (std::size_t first = 0; first < boundary.size(); ++first) {
             for (std::size_t second = first + 1;
-                 second < vertices.size(); ++second) {
-                if (vertices[first] != vertices[second]
-                    && graph.hasEdge(vertices[first], vertices[second])
+                 second < boundary.size(); ++second) {
+                if (boundary[first] != boundary[second]
+                    && graph.hasEdge(boundary[first], boundary[second])
                     && !isValidEdge(
-                        vertices[first], states[first],
-                        vertices[second], states[second])) {
+                        boundary[first], states[first],
+                        boundary[second], states[second])) {
                     return std::nullopt;
                 }
             }
@@ -118,7 +115,7 @@ class BakerIndependentSet {
     }
 
     bool adjustInputStates(
-            const NetworKit::Graph &graph,
+            const auto &graph,
             const BakerSliceBoundary &boundary,
             NetworKit::node x, NetworKit::node y,
             const std::vector<std::size_t> &output_states,
@@ -210,7 +207,7 @@ class BakerIndependentSet {
     }
 
     bool extendInputStates(
-            const NetworKit::Graph &graph, NetworKit::node vertex,
+            const auto &graph, NetworKit::node vertex,
             const BakerSliceBoundary &input_boundary,
             const std::vector<std::size_t> &output_states,
             std::vector<std::size_t> &input_states) const {
@@ -265,6 +262,15 @@ class BakerIndependentSet {
 
     bool better(Value first, Value second) const {
         return first > second;
+    }
+
+    bool isSelectedState(std::size_t state) const {
+        return state == 1;
+    }
+
+    // The overlap correction depends only on the shared boundary assignment.
+    Value mergeCorrectedValues(Value left, Value right, Value correction) const {
+        return combineValues(combineValues(left, right), correction);
     }
 
     void appendToSolution(

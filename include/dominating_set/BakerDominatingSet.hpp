@@ -6,6 +6,7 @@
 #include <limits>
 #include <optional>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include <networkit/graph/AdjListGraph.hpp>
@@ -35,6 +36,15 @@ class BakerDominatingSet {
     static constexpr std::size_t SELECTED = 0;
     static constexpr std::size_t CERTIFIED = 1;
     static constexpr std::size_t PENDING = 2;
+
+    /**
+     * Mark the vertices requiring domination. A nonempty mask is indexed by
+     * graph node ID and must cover upperNodeIdBound(). An empty mask requires
+     * every vertex to be dominated.
+     */
+    void setRequiredVertices(std::vector<bool> required) {
+        required_vertices = std::move(required);
+    }
 
     bool isMaximization() const {
         return false;
@@ -79,24 +89,21 @@ class BakerDominatingSet {
     }
 
     std::optional<Value> directValue(
-            const NetworKit::Graph &graph,
+            const auto &graph,
             const BakerSliceBoundary &boundary,
             const std::vector<std::size_t> &states) const {
         if (states.size() != boundary.size()) {
             return std::nullopt;
         }
-        std::vector<NetworKit::node> vertices = boundary.left;
-        vertices.insert(
-            vertices.end(), boundary.right.begin(), boundary.right.end());
 
         Value value = identityValue();
-        for (std::size_t i = 0; i < vertices.size(); ++i) {
+        for (std::size_t i = 0; i < boundary.size(); ++i) {
             if (states[i] >= stateCount()) {
                 return std::nullopt;
             }
             bool duplicate = false;
             for (std::size_t j = 0; j < i; ++j) {
-                if (vertices[i] == vertices[j]) {
+                if (boundary[i] == boundary[j]) {
                     duplicate = true;
                     if (states[i] != states[j]) {
                         return std::nullopt;
@@ -105,13 +112,13 @@ class BakerDominatingSet {
             }
             if (!duplicate) {
                 value = combineValues(
-                    value, vertexValue(vertices[i], states[i]));
+                    value, vertexValue(boundary[i], states[i]));
             }
         }
-        for (std::size_t i = 0; i < vertices.size(); ++i) {
-            if (states[i] == CERTIFIED
+        for (std::size_t i = 0; i < boundary.size(); ++i) {
+            if (states[i] == CERTIFIED && requires_domination(boundary[i])
                 && !hasSelectedNeighbor(
-                    graph, vertices[i], vertices, states)) {
+                    graph, boundary[i], boundary, states)) {
                 return std::nullopt;
             }
         }
@@ -123,7 +130,7 @@ class BakerDominatingSet {
     }
 
     bool adjustInputStates(
-            const NetworKit::Graph &graph,
+            const auto &graph,
             const BakerSliceBoundary &boundary,
             NetworKit::node x, NetworKit::node y,
             const std::vector<std::size_t> &output_states,
@@ -297,7 +304,7 @@ class BakerDominatingSet {
     }
 
     bool extendInputStates(
-            const NetworKit::Graph &graph, NetworKit::node vertex,
+            const auto &graph, NetworKit::node vertex,
             const BakerSliceBoundary &input_boundary,
             const std::vector<std::size_t> &output_states,
             std::vector<std::size_t> &input_states) const {
@@ -311,7 +318,7 @@ class BakerDominatingSet {
         }
 
         const std::size_t introduced_state = output_states[0];
-        if (introduced_state == CERTIFIED
+        if (introduced_state == CERTIFIED && requires_domination(vertex)
             && !introducedHasSelectedNeighbor(
                 graph, vertex, input_boundary, output_states)) {
             return false;
@@ -349,6 +356,15 @@ class BakerDominatingSet {
         return first < second;
     }
 
+    bool isSelectedState(std::size_t state) const {
+        return state == SELECTED;
+    }
+
+    // The overlap correction depends only on the shared boundary assignment.
+    Value mergeCorrectedValues(Value left, Value right, Value correction) const {
+        return combineValues(combineValues(left, right), correction);
+    }
+
     void appendToSolution(
             NetworKit::node vertex, std::size_t state,
             Solution &solution) const {
@@ -360,6 +376,14 @@ class BakerDominatingSet {
     void finalizeSolution(Solution &) const { }
 
  private:
+    // An empty mask denotes the ordinary exact problem. A halo vertex can be
+    // selected to dominate the core, and its own obligation is vacuous.
+    std::vector<bool> required_vertices;
+
+    bool requires_domination(NetworKit::node vertex) const {
+        return required_vertices.empty() || required_vertices[vertex];
+    }
+
     bool mergeLeftPreservedState(
             std::size_t output_state, std::size_t merge_state,
             std::size_t &first_left_state,
@@ -538,12 +562,12 @@ class BakerDominatingSet {
     }
 
     bool hasSelectedNeighbor(
-            const NetworKit::Graph &graph, NetworKit::node vertex,
-            const std::vector<NetworKit::node> &vertices,
+            const auto &graph, NetworKit::node vertex,
+            const BakerSliceBoundary &boundary,
             const std::vector<std::size_t> &states) const {
-        for (std::size_t i = 0; i < vertices.size(); ++i) {
+        for (std::size_t i = 0; i < boundary.size(); ++i) {
             if (states[i] == SELECTED
-                && graph.hasEdge(vertex, vertices[i])) {
+                && graph.hasEdge(vertex, boundary[i])) {
                 return true;
             }
         }
@@ -551,7 +575,7 @@ class BakerDominatingSet {
     }
 
     bool introducedHasSelectedNeighbor(
-            const NetworKit::Graph &graph, NetworKit::node vertex,
+            const auto &graph, NetworKit::node vertex,
             const BakerSliceBoundary &input_boundary,
             const std::vector<std::size_t> &output_states) const {
         const std::size_t input_level = input_boundary.left.size();
@@ -570,7 +594,7 @@ class BakerDominatingSet {
     }
 
     std::size_t precedingState(
-            const NetworKit::Graph &graph, NetworKit::node introduced,
+            const auto &graph, NetworKit::node introduced,
             NetworKit::node boundary_vertex,
             std::size_t introduced_state,
             std::size_t output_state) const {
