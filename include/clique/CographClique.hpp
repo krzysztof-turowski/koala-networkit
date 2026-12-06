@@ -27,8 +27,6 @@ class CographMaxClique : public MaxClique {
         : MaxClique(Graph), cotree(cotree_ref) { }
 
     void run() override;
-
-    NetworKit::count bruteForceCliqueSize(NetworKit::Graph &Graph);
 };
 
 } /* namespace Koala */

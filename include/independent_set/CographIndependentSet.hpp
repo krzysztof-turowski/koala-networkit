@@ -26,8 +26,6 @@ class CographIndependentSet : public IndependentSet {
         : IndependentSet(Graph), cotree(Cotree) { }
 
     void run();
-
-    NetworKit::count bruteForceIndependetSetSize(NetworKit::Graph &Graph);
 };
 
 } /* namespace Koala */
