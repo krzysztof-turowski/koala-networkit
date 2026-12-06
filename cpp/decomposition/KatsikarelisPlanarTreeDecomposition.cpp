@@ -102,15 +102,15 @@ struct KatsikarelisStripping {
 };
 
 static KatsikarelisStripping stripExteriorEdges(
-    const PlanarGraphTools::PlaneMap &map, std::size_t h) {
+    const PlanarGraphTools::PlaneMap &map, std::size_t k) {
     PlanarGraphTools::Faces faces(map.next);
     auto distance = PlanarGraphTools::computeFaceStrippingNumbers(map);
     const auto m = map.next.size() / 2;
     KatsikarelisStripping strip{
-        std::vector<PlanarGraphTools::Walk>(h), std::vector<bool>(m), std::vector<bool>(m)};
+        std::vector<PlanarGraphTools::Walk>(k), std::vector<bool>(m), std::vector<bool>(m)};
     for (std::size_t e = 0; e < m; ++e) {
         auto round = std::min(distance[faces.face[2 * e]], distance[faces.face[2 * e + 1]]);
-        if (round < h) {
+        if (round < k) {
             strip.rounds[round].push_back(e);
         } else {
             strip.residual[e] = true;
@@ -132,7 +132,7 @@ static KatsikarelisStripping stripExteriorEdges(
 static std::vector<bool> buildSpanningForest(
     const PlanarGraphTools::PlaneMap &map, const KatsikarelisStripping &strip) {
     const auto n = map.rotation.size();
-    auto forest = strip.residual;
+    auto F = strip.residual;
     for (auto round = strip.rounds.rbegin(); round != strip.rounds.rend(); ++round) {
         if (round->empty()) continue;
         PlanarGraphTools::Walk component(n, none), stack;
@@ -146,7 +146,7 @@ static std::vector<bool> buildSpanningForest(
                 stack.pop_back();
                 for (auto d : map.rotation[u]) {
                     auto v = map.tail[d ^ 1];
-                    if (!forest[d / 2] || component[v] != none) continue;
+                    if (!F[d / 2] || component[v] != none) continue;
                     component[v] = count;
                     stack.push_back(v);
                 }
@@ -176,13 +176,13 @@ static std::vector<bool> buildSpanningForest(
                     auto b = component[map.tail[d ^ 1]];
                     if (visited[b]) continue;
                     visited[b] = true;
-                    forest[d / 2] = true;
+                    F[d / 2] = true;
                     stack.push_back(b);
                 }
             }
         }
     }
-    return forest;
+    return F;
 }
 
 // The bag forest is the subdivision of the primal forest (Theorem 3.6).
@@ -195,7 +195,7 @@ struct KatsikarelisBagForest {
 };
 
 static KatsikarelisBagForest initializeBags(
-    const PlanarGraphTools::PlaneMap &map, const std::vector<bool> &forest) {
+    const PlanarGraphTools::PlaneMap &map, const std::vector<bool> &F) {
     const auto n = map.rotation.size();
     KatsikarelisBagForest result(n);
     auto &[parent, depth, edgeBag, roots, bags] = result;
@@ -207,15 +207,15 @@ static KatsikarelisBagForest initializeBags(
         roots.push_back(s);
         queue = {s};
         for (std::size_t i = 0; i < queue.size(); ++i) {
-            auto u = queue[i];
-            for (auto d : map.rotation[u]) {
-                auto v = map.tail[d ^ 1];
-                if (!forest[d / 2] || parent[v] != none) continue;
-                parent[v] = u;
-                depth[v] = depth[u] + 1;
-                edgeBag[v] = bags.size();
-                bags.push_back({u, v});
-                queue.push_back(v);
+            auto v = queue[i];
+            for (auto d : map.rotation[v]) {
+                auto w = map.tail[d ^ 1];
+                if (!F[d / 2] || parent[w] != none) continue;
+                parent[w] = v;
+                depth[w] = depth[v] + 1;
+                edgeBag[w] = bags.size();
+                bags.push_back({v, w});
+                queue.push_back(w);
             }
         }
     }
@@ -224,19 +224,19 @@ static KatsikarelisBagForest initializeBags(
 
 static void addFundamentalCycles(
     KatsikarelisBagForest &result, const PlanarGraphTools::PlaneMap &map,
-    const std::vector<bool> &forest) {
+    const std::vector<bool> &F) {
     auto &[parent, depth, edgeBag, roots, bags] = result;
-    for (std::size_t i = 0; i < forest.size(); ++i) {
-        if (forest[i]) continue;
-        auto u = map.tail[2 * i], v = map.tail[2 * i + 1];
-        auto a = u, b = v;
+    for (std::size_t e = 0; e < F.size(); ++e) {
+        if (F[e]) continue;
+        auto v = map.tail[2 * e], w = map.tail[2 * e + 1];
+        auto a = v, b = w;
         while (a != b) {
             auto &x = depth[a] >= depth[b] ? a : b;
-            if (x != v) bags[x].push_back(u);
-            bags[edgeBag[x]].push_back(u);
+            if (x != w) bags[x].push_back(v);
+            bags[edgeBag[x]].push_back(v);
             x = parent[x];
         }
-        if (a != v) bags[a].push_back(u);
+        if (a != w) bags[a].push_back(v);
     }
 }
 
@@ -270,9 +270,9 @@ void KatsikarelisPlanarTreeDecomposition::run() {
         auto expanded = PlanarGraphTools::convertToMaxDegree3ByPaths(graph, layers.embedding);
         PlanarGraphTools::PlaneMap map(expanded.graph, expanded.embedding);
         auto stripping = stripExteriorEdges(map, layers.depth);
-        auto forest = buildSpanningForest(map, stripping);
-        auto bags = initializeBags(map, forest);
-        addFundamentalCycles(bags, map, forest);
+        auto F = buildSpanningForest(map, stripping);
+        auto bags = initializeBags(map, F);
+        addFundamentalCycles(bags, map, F);
         decomposition = shrinkExpandedVertices(bags, expanded.originalOf);
     }
     outerplanarity = layers.depth;

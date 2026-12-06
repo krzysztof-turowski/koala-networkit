@@ -24,15 +24,15 @@ class BodlaenderDominatingSet {
     void prepare(const NetworKit::Graph &graph);
     const std::vector<NetworKit::node> &vertexLabels(NetworKit::node v) const { return domains[v]; }
     std::array<EdgeLabel, 1> edgeLabels(NetworKit::node, NetworKit::node) const { return {0}; }
-    ConstraintValues val(
-        NetworKit::node u, NetworKit::node v, VertexLabel x, VertexLabel y, EdgeLabel) const {
-        return {u == v || ((x != v || y == v) && (y != u || x == u))};
+    ConstraintValues evaluateConstraints(
+        NetworKit::node v, NetworKit::node w, VertexLabel f_v, VertexLabel f_w, EdgeLabel) const {
+        return {v == w || ((f_v != w || f_w == w) && (f_w != v || f_v == v))};
     }
-    NetworKit::count valObjective(
-        NetworKit::node u, NetworKit::node v, VertexLabel x, VertexLabel y, EdgeLabel) const {
-        return cardinality.evaluate(u, v, isSelected(u, x), isSelected(v, y));
+    NetworKit::count evaluateObjective(
+        NetworKit::node v, NetworKit::node w, VertexLabel f_v, VertexLabel f_w, EdgeLabel) const {
+        return cardinality.evaluate(v, w, isSelected(v, f_v), isSelected(w, f_w));
     }
-    bool isSelected(NetworKit::node v, VertexLabel x) const { return v == x; }
+    bool isSelected(NetworKit::node v, VertexLabel f_v) const { return v == f_v; }
     bool accepts(const ConstraintValues &c) const { return std::get<0>(c); }
     bool canExtend(const ConstraintValues &c) const { return accepts(c); }
     bool isMaximization() const { return false; }

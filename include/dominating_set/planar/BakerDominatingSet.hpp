@@ -311,7 +311,7 @@ class BakerDominatingSet {
     }
 
     bool extendInputStates(
-            const auto &graph, NetworKit::node vertex,
+            const auto &graph, NetworKit::node z,
             const BakerSliceBoundary &input_boundary,
             const std::vector<std::size_t> &output_states,
             std::vector<std::size_t> &input_states) const {
@@ -325,28 +325,28 @@ class BakerDominatingSet {
         }
 
         const std::size_t introduced_state = output_states[0];
-        if (introduced_state == CERTIFIED && requires_domination(vertex)
+        if (introduced_state == CERTIFIED && requires_domination(z)
             && !introducedHasSelectedNeighbor(
-                graph, vertex, input_boundary, output_states)) {
+                graph, z, input_boundary, output_states)) {
             return false;
         }
 
         input_states.resize(2 * input_level);
         for (std::size_t i = 0; i < input_level; ++i) {
             input_states[i] = precedingState(
-                graph, vertex, input_boundary.left[i], introduced_state,
+                graph, z, input_boundary.left[i], introduced_state,
                 output_states[i + 1]);
             input_states[input_level + i] = precedingState(
-                graph, vertex, input_boundary.right[i], introduced_state,
+                graph, z, input_boundary.right[i], introduced_state,
                 output_states[output_level + i + 1]);
         }
         return true;
     }
 
     Value extendValue(
-            Value input_value, NetworKit::node vertex,
+            Value input_value, NetworKit::node z,
             std::size_t state) const {
-        return combineValues(input_value, vertexValue(vertex, state));
+        return combineValues(input_value, vertexValue(z, state));
     }
 
     bool isFinalAssignment(
@@ -582,18 +582,18 @@ class BakerDominatingSet {
     }
 
     bool introducedHasSelectedNeighbor(
-            const auto &graph, NetworKit::node vertex,
+            const auto &graph, NetworKit::node z,
             const BakerSliceBoundary &input_boundary,
             const std::vector<std::size_t> &output_states) const {
         const std::size_t input_level = input_boundary.left.size();
         const std::size_t output_level = input_level + 1;
         for (std::size_t i = 0; i < input_level; ++i) {
             if (output_states[i + 1] == SELECTED
-                && graph.hasEdge(vertex, input_boundary.left[i])) {
+                && graph.hasEdge(z, input_boundary.left[i])) {
                 return true;
             }
             if (output_states[output_level + i + 1] == SELECTED
-                && graph.hasEdge(vertex, input_boundary.right[i])) {
+                && graph.hasEdge(z, input_boundary.right[i])) {
                 return true;
             }
         }
@@ -601,13 +601,13 @@ class BakerDominatingSet {
     }
 
     std::size_t precedingState(
-            const auto &graph, NetworKit::node introduced,
+            const auto &graph, NetworKit::node z,
             NetworKit::node boundary_vertex,
             std::size_t introduced_state,
             std::size_t output_state) const {
         if (output_state == CERTIFIED
             && introduced_state == SELECTED
-            && graph.hasEdge(introduced, boundary_vertex)) {
+            && graph.hasEdge(z, boundary_vertex)) {
             return PENDING;
         }
         return output_state;

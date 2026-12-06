@@ -215,7 +215,7 @@ class BakerIndependentSet {
     }
 
     bool extendInputStates(
-            const auto &graph, NetworKit::node vertex,
+            const auto &graph, NetworKit::node z,
             const BakerSliceBoundary &input_boundary,
             const std::vector<std::size_t> &output_states,
             std::vector<std::size_t> &input_states) const {
@@ -227,8 +227,8 @@ class BakerIndependentSet {
             return false;
         }
         const std::size_t state = output_states[0];
-        if (graph.hasEdge(vertex, vertex)
-            && !isValidEdge(vertex, state, vertex, state)) {
+        if (graph.hasEdge(z, z)
+            && !isValidEdge(z, state, z, state)) {
             return false;
         }
 
@@ -237,14 +237,14 @@ class BakerIndependentSet {
             input_states[i] = output_states[i + 1];
             input_states[input_level + i] =
                 output_states[output_level + i + 1];
-            if (graph.hasEdge(vertex, input_boundary.left[i])
+            if (graph.hasEdge(z, input_boundary.left[i])
                 && !isValidEdge(
-                    vertex, state, input_boundary.left[i], input_states[i])) {
+                    z, state, input_boundary.left[i], input_states[i])) {
                 return false;
             }
-            if (graph.hasEdge(vertex, input_boundary.right[i])
+            if (graph.hasEdge(z, input_boundary.right[i])
                 && !isValidEdge(
-                    vertex, state, input_boundary.right[i],
+                    z, state, input_boundary.right[i],
                     input_states[input_level + i])) {
                 return false;
             }
@@ -253,9 +253,9 @@ class BakerIndependentSet {
     }
 
     Value extendValue(
-            Value input_value, NetworKit::node vertex,
+            Value input_value, NetworKit::node z,
             std::size_t state) const {
-        return combineValues(input_value, vertexValue(vertex, state));
+        return combineValues(input_value, vertexValue(z, state));
     }
 
     bool isFinalAssignment(

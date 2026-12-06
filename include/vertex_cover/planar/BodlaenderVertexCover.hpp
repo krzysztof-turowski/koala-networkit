@@ -25,15 +25,15 @@ class BodlaenderVertexCover {
         return {0, 1};
     }
     std::array<EdgeLabel, 1> edgeLabels(NetworKit::node, NetworKit::node) const { return {0}; }
-    ConstraintValues val(
-        NetworKit::node, NetworKit::node, VertexLabel x, VertexLabel y, EdgeLabel) const {
-        return {x || y};
+    ConstraintValues evaluateConstraints(
+        NetworKit::node, NetworKit::node, VertexLabel f_v, VertexLabel f_w, EdgeLabel) const {
+        return {f_v || f_w};
     }
-    NetworKit::count valObjective(
-        NetworKit::node u, NetworKit::node v, VertexLabel x, VertexLabel y, EdgeLabel) const {
-        return cardinality.evaluate(u, v, isSelected(u, x), isSelected(v, y));
+    NetworKit::count evaluateObjective(
+        NetworKit::node v, NetworKit::node w, VertexLabel f_v, VertexLabel f_w, EdgeLabel) const {
+        return cardinality.evaluate(v, w, isSelected(v, f_v), isSelected(w, f_w));
     }
-    bool isSelected(NetworKit::node, VertexLabel x) const { return x != 0; }
+    bool isSelected(NetworKit::node, VertexLabel f_v) const { return f_v != 0; }
     bool accepts(const ConstraintValues &c) const { return std::get<0>(c); }
     bool canExtend(const ConstraintValues &c) const { return accepts(c); }
     bool isMaximization() const { return false; }

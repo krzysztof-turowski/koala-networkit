@@ -252,16 +252,16 @@ class BakerSliceOperations {
         const PlanarGraphTools::PlanarEdgeIndex &original_edges,
         const BakerSliceTable<typename Problem::Value> &in,
         BakerSliceTable<typename Problem::Value> &out) const {
-        auto x = out.boundary.left.front();
+        auto z = out.boundary.left.front();
         for (std::size_t i = 0; i < out.entries.size(); ++i) {
             auto states = decodeBakerStates(i, radix, out.boundary.size());
             std::vector<std::size_t> source;
-            if (!problem.extendInputStates(original_edges, x, in.boundary, states, source))
+            if (!problem.extendInputStates(original_edges, z, in.boundary, states, source))
                 continue;
             auto key = encode(source);
             auto value = in.entries[key].value;
             if (problem.isInfeasible(value)) continue;
-            value = problem.extendValue(value, x, states.front());
+            value = problem.extendValue(value, z, states.front());
             if (problem.better(value, out.entries[i].value)) out.entries[i] = {value, key};
         }
     }
@@ -344,25 +344,25 @@ class BakerSliceProgram {
         return id;
     }
 
-    std::size_t adjust(std::size_t a) {
-        auto id = allocateTable(tables[a].boundary, a);
-        operations.adjust(original_edges, tables[a], tables[id]);
+    std::size_t adjust(std::size_t t_id) {
+        auto id = allocateTable(tables[t_id].boundary, t_id);
+        operations.adjust(original_edges, tables[t_id], tables[id]);
         return id;
     }
 
-    std::size_t extend(NetworKit::node x, std::size_t a) {
-        auto boundary = tables[a].boundary;
-        boundary.left.insert(boundary.left.begin(), x);
-        boundary.right.insert(boundary.right.begin(), x);
-        auto id = allocateTable(std::move(boundary), a);
-        operations.extend(original_edges, tables[a], tables[id]);
+    std::size_t extend(NetworKit::node z, std::size_t t_id) {
+        auto boundary = tables[t_id].boundary;
+        boundary.left.insert(boundary.left.begin(), z);
+        boundary.right.insert(boundary.right.begin(), z);
+        auto id = allocateTable(std::move(boundary), t_id);
+        operations.extend(original_edges, tables[t_id], tables[id]);
         return id;
     }
 
-    std::size_t contract(std::size_t a, BakerSliceBoundary b) {
+    std::size_t contract(std::size_t t_id, BakerSliceBoundary b) {
         const auto tails = power(b.left.size()), side = radix * tails;
-        auto id = allocateTable(std::move(b), a);
-        const auto &in = tables[a];
+        auto id = allocateTable(std::move(b), t_id);
+        const auto &in = tables[t_id];
         for (std::size_t i = 0; i < in.entries.size(); ++i) {
             if (problem.isInfeasible(in.entries[i].value)) continue;
             auto left = i / side, right = i % side;
@@ -378,10 +378,11 @@ class BakerSliceProgram {
 
     // Figure 13: enumerate one routing state per shared occurrence. The adapter
     // maps each routing state to the two child states.
-    std::size_t merge(std::size_t a, std::size_t b) {
-        auto id = allocateTable({tables[a].boundary.left, tables[b].boundary.right}, a, b);
+    std::size_t merge(std::size_t t1_id, std::size_t t2_id) {
+        auto id = allocateTable(
+            {tables[t1_id].boundary.left, tables[t2_id].boundary.right}, t1_id, t2_id);
         auto &out = tables[id];
-        const auto &middle = tables[a].boundary.right;
+        const auto &middle = tables[t1_id].boundary.right;
         auto h = middle.size();
         const auto limit = power(3 * h);
         std::size_t examined = 0;
@@ -404,7 +405,7 @@ class BakerSliceProgram {
             auto &recurse, std::size_t j, std::size_t i1, std::size_t i2,
             std::size_t dst, std::size_t mid) -> void {
             if (j == h) {
-                auto l = tables[a].entries[i1].value, r = tables[b].entries[i2].value;
+                auto l = tables[t1_id].entries[i1].value, r = tables[t2_id].entries[i2].value;
                 if (problem.isInfeasible(l) || problem.isInfeasible(r)) return;
                 typename Problem::Value value;
                 if constexpr (requires { problem.mergeCorrectedValues(l, r, l); })

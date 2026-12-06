@@ -33,10 +33,11 @@ struct ColoredEdges {
     void prepare(const NetworKit::Graph &) {}
     std::array<int, 2> vertexLabels(NetworKit::node) const { return {0, 1}; }
     std::array<int, 2> edgeLabels(NetworKit::node, NetworKit::node) const { return {0, 1}; }
-    ConstraintValues val(NetworKit::node, NetworKit::node, int x, int y, int z) const {
+    ConstraintValues evaluateConstraints(
+        NetworKit::node, NetworKit::node, int x, int y, int z) const {
         return {x != y || !z, z};
     }
-    unsigned valObjective(NetworKit::node u, NetworKit::node v, int, int, int z) const {
+    unsigned evaluateObjective(NetworKit::node u, NetworKit::node v, int, int, int z) const {
         return z * (1 + u + v);
     }
     bool accepts(const ConstraintValues &c) const { return c == ConstraintValues{true, true}; }
@@ -45,7 +46,8 @@ struct ColoredEdges {
 struct NoConstraints : ColoredEdges {
     using ConstraintMonoids = std::tuple<>;
     using ConstraintValues = std::tuple<>;
-    ConstraintValues val(NetworKit::node, NetworKit::node, int, int, int) const { return {}; }
+    ConstraintValues evaluateConstraints(
+        NetworKit::node, NetworKit::node, int, int, int) const { return {}; }
     bool accepts(ConstraintValues) const { return true; }
 };
 

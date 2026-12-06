@@ -109,7 +109,7 @@ class BodlaenderFixedTreewidthScheme {
     };
     struct Evaluation {
         std::size_t edge;
-        Variable u, v, label;
+        Variable v, w, label;
     };
     struct Interface {
         std::size_t count = 1;
@@ -232,22 +232,22 @@ class BodlaenderFixedTreewidthScheme {
 
         Table initializeTemp(std::size_t i) {
             auto &bag = bags[i];
-            Table table(bag.count);
+            Table temp(bag.count);
             for (std::size_t a = 0; a < bag.count; ++a) {
                 auto constraints = eccConstraintIdentities(monoids);
                 auto cost = objective.identity();
                 for (auto &ev : bag.owned) {
-                    auto [u, v] = edges[ev.edge];
-                    typename Problem::VertexLabel x = vertexDomains[u][ev.u.digit(a)];
-                    typename Problem::VertexLabel y = vertexDomains[v][ev.v.digit(a)];
-                    typename Problem::EdgeLabel z = edgeDomains[ev.edge][ev.label.digit(a)];
+                    auto [v, w] = edges[ev.edge];
+                    typename Problem::VertexLabel f_v = vertexDomains[v][ev.v.digit(a)];
+                    typename Problem::VertexLabel f_w = vertexDomains[w][ev.w.digit(a)];
+                    typename Problem::EdgeLabel g_e = edgeDomains[ev.edge][ev.label.digit(a)];
                     constraints = composeECCConstraints(
-                        monoids, constraints, problem.val(u, v, x, y, z));
-                    cost = objective.combine(cost, problem.valObjective(u, v, x, y, z));
+                        monoids, constraints, problem.evaluateConstraints(v, w, f_v, f_w, g_e));
+                    cost = objective.combine(cost, problem.evaluateObjective(v, w, f_v, f_w, g_e));
                 }
-                if (viable(constraints)) table[a].push_back({constraints, cost});
+                if (viable(constraints)) temp[a].push_back({constraints, cost});
             }
-            return table;
+            return temp;
         }
 
         void updateEntry(Bucket &bucket, Entry candidate) const {
@@ -280,10 +280,10 @@ class BodlaenderFixedTreewidthScheme {
             return projected;
         }
 
-        Table calculateTemp(std::size_t i, std::size_t child) {
+        Table calculateTemp(std::size_t i, std::size_t j_a) {
             const auto &parent = bags[i];
-            const auto &other = bags[child];
-            Table next(parent.count);
+            const auto &other = bags[j_a];
+            Table temp(parent.count);
             std::vector<Variable> left, right;
             std::size_t j = 0, size = 1;
             for (auto &v : parent.variables) {
@@ -303,18 +303,18 @@ class BodlaenderFixedTreewidthScheme {
                         auto values = composeECCConstraints(monoids, p.constraints, c.constraints);
                         if (!viable(values)) continue;
                         updateEntry(
-                            next[a], {values, objective.combine(p.cost, c.cost), k,
+                            temp[a], {values, objective.combine(p.cost, c.cost), k,
                                       c.childAssignment, c.childEntry});
                     }
                 }
             }
-            return next;
+            return temp;
         }
 
         void calculateTable(std::size_t i) {
             auto &stages = bags[i].stages;
             stages.push_back(initializeTemp(i));
-            for (auto child : td.getChildren(i)) stages.push_back(calculateTemp(i, child));
+            for (auto j_a : td.getChildren(i)) stages.push_back(calculateTemp(i, j_a));
         }
 
         std::pair<std::size_t, std::size_t> findOptimalEntry() const {
