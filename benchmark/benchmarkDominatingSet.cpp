@@ -9,7 +9,7 @@
 #include <string>
 
 #include <benchmark/utils.hpp>
-#include <decomposition/KatsikarelisKOuterplanarTreewidth.hpp>
+#include <decomposition/KatsikarelisPlanarTreeDecomposition.hpp>
 #include <dominating_set/ExactDominatingSet.hpp>
 #include <dominating_set/PlanarDominatingSet.hpp>
 #include <dominating_set/planar/BakerKOuterplanarGraphDominatingSet.hpp>
@@ -83,7 +83,7 @@ void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsil
         run_algorithm<Koala::BakerKOuterplanarGraphDominatingSet>(graph);
         break;
     case Algorithm::FIXED_TREEWIDTH: {
-        Koala::KatsikarelisKOuterplanarTreewidth treewidth(graph);
+        Koala::KatsikarelisPlanarTreeDecomposition treewidth(graph);
         treewidth.run();
         run_algorithm<Koala::BodlaenderFixedTreewidthDominatingSet>(
             graph, treewidth.getTreeDecomposition());

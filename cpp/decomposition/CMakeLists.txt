@@ -1,5 +1,5 @@
 koala_add_module(decomposition
-    KatsikarelisKOuterplanarTreewidth.cpp
+    KatsikarelisPlanarTreeDecomposition.cpp
     Treewidth.cpp
     TreeDecomposition.cpp
 )

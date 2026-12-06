@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-#include "decomposition/KatsikarelisKOuterplanarTreewidth.hpp"
+#include "decomposition/KatsikarelisPlanarTreeDecomposition.hpp"
 #include "techniques/baker/BakerPlanarApproximationScheme.hpp"
 
 namespace Koala {
@@ -93,11 +93,13 @@ TEST(Treewidth, ValidationAndOwnership) {
 
 TEST(Treewidth, EmptyAndLifecycle) {
     NetworKit::Graph graph;
-    KatsikarelisKOuterplanarTreewidth algorithm(graph);
+    KatsikarelisPlanarTreeDecomposition algorithm(graph);
     Treewidth &base = algorithm;
+    EXPECT_THROW(algorithm.getOuterplanarity(), std::runtime_error);
     EXPECT_THROW(base.getTreewidthSize(), std::runtime_error);
     base.run();
     base.check();
+    EXPECT_EQ(algorithm.getOuterplanarity(), 0u);
     EXPECT_EQ(base.getTreewidthSize(), -1);
     EXPECT_EQ(base.getTreeDecomposition().numberOfBags(), 1u);
     for (int i = 0; i < 6; ++i) graph.addNode();
@@ -105,6 +107,61 @@ TEST(Treewidth, EmptyAndLifecycle) {
         for (NetworKit::node v = 3; v < 6; ++v) graph.addEdge(u, v);
     EXPECT_THROW(base.run(), std::invalid_argument);
     EXPECT_THROW(base.getTreeDecomposition(), std::runtime_error);
+    EXPECT_THROW(algorithm.getOuterplanarity(), std::runtime_error);
+}
+
+// Vertex bags come first in the expanded graph's numbering. Each forest edge has a
+// subdivision bag between its endpoints, even after the expanded vertices are contracted.
+static void checkStrippingForest(
+    const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding,
+    const TreeDecomposition &td, NetworKit::count k) {
+    const auto n = graph.numberOfNodes();
+    std::vector<std::vector<NetworKit::node>> forest(n);
+    std::size_t forest_edges = 0;
+    for (std::size_t i = n; i < td.numberOfBags(); ++i) {
+        if (i == td.getRoot()) continue;  // Empty connector for disconnected graphs.
+        ++forest_edges;
+        auto a = td.getParent(i);
+        ASSERT_EQ(td.getChildren(i).size(), 1u);
+        auto b = td.getChildren(i).front();
+        ASSERT_LT(a, n);
+        ASSERT_LT(b, n);
+        forest[a].push_back(b);
+        forest[b].push_back(a);
+    }
+    PlanarGraphTools::PlaneMap map(graph, embedding);
+    PlanarGraphTools::Faces faces(map.next);
+    auto distances = PlanarGraphTools::computeFaceStrippingNumbers(map);
+    std::vector<std::vector<std::size_t>> removal(n, std::vector<std::size_t>(n));
+    for (std::size_t d = 0; d < map.next.size(); ++d)
+        removal[map.tail[d]][map.tail[d ^ 1]] =
+            1 + std::min(distances[faces.face[d]], distances[faces.face[d ^ 1]]);
+    std::size_t visits = 0, er = 0, vr = 0;
+    std::vector<std::vector<std::size_t>> cycles(n, std::vector<std::size_t>(n));
+    std::vector<std::size_t> atVertex(n);
+    for (auto [u, v] : graph.edgeRange()) {
+        auto round = removal[u][v];
+        std::vector<NetworKit::node> parent(n, NetworKit::none), queue{u};
+        parent[u] = u;
+        for (std::size_t i = 0; i < queue.size(); ++i)
+            for (auto y : forest[queue[i]]) {
+                if (parent[y] != NetworKit::none || removal[queue[i]][y] < round) continue;
+                queue.push_back(y);
+                parent[y] = queue[i];
+            }
+        // Every newly restored edge has a path in that round's forest.
+        ASSERT_NE(parent[v], NetworKit::none);
+        if (parent[v] == u) continue;
+        for (auto x = v; x != u; x = parent[x]) {
+            ++visits;
+            vr = std::max(vr, ++atVertex[x]);
+            er = std::max(er, ++cycles[std::min(x, parent[x])][std::max(x, parent[x])]);
+        }
+        vr = std::max(vr, ++atVertex[u]);
+    }
+    EXPECT_LE(visits, 2 * k * forest_edges);
+    EXPECT_LE(vr, 3 * k - 1);
+    EXPECT_LE(er, 2 * k);
 }
 
 TEST(Treewidth, WheelsGridsAndPathExpansion) {
@@ -133,16 +190,15 @@ TEST(Treewidth, WheelsGridsAndPathExpansion) {
         }
         EXPECT_EQ(fiberEdges, expanded.graph.numberOfNodes() - graph.numberOfNodes());
         EXPECT_EQ(expanded.graph.numberOfEdges() - fiberEdges, graph.numberOfEdges() - 1);
-        KatsikarelisKOuterplanarTreewidth constructor(graph, layers.embedding);
+        KatsikarelisPlanarTreeDecomposition constructor(graph, layers.embedding);
         constructor.run();
         constructor.check();
-        auto &s = constructor.getStatistics();
-        EXPECT_EQ(s.outerplanarity, layers.depth);
-        EXPECT_LE(s.width, 3 * static_cast<int>(layers.depth) - 1);
-        EXPECT_LE(s.maximumEdgeRemember, 2 * layers.depth);
-        EXPECT_LE(s.maximumVertexRemember, 3 * layers.depth - 1);
-        EXPECT_LE(s.pathEdgeVisits, 2 * layers.depth * s.forestEdges);
-        EXPECT_LE(s.bags, 2 * expanded.graph.numberOfNodes() + 1);
+        const auto &td = constructor.getTreeDecomposition();
+        EXPECT_EQ(constructor.getOuterplanarity(), layers.depth);
+        EXPECT_LE(td.width(), 3 * static_cast<int>(layers.depth) - 1);
+        EXPECT_LE(td.numberOfBags(), 2 * expanded.graph.numberOfNodes() + 1);
+        if (layers.depth > 1)
+            checkStrippingForest(expanded.graph, expanded.embedding, td, layers.depth);
     }
 }
 
@@ -156,7 +212,7 @@ TEST(Treewidth, OuterplaneEliminationAndExplicitExterior) {
     fan.addEdge(80, 81);
     auto layers = PlanarGraphTools::computeLayers(fan);
     ASSERT_EQ(layers.depth, 1u);
-    KatsikarelisKOuterplanarTreewidth solver(fan, layers.embedding);
+    KatsikarelisPlanarTreeDecomposition solver(fan, layers.embedding);
     solver.run();
     solver.check();
     EXPECT_EQ(solver.getTreewidthSize(), 2);
@@ -175,7 +231,7 @@ TEST(Treewidth, OuterplaneEliminationAndExplicitExterior) {
     auto expanded = PlanarGraphTools::convertToMaxDegree3ByPaths(fan, outside);
     EXPECT_LE(
         PlanarGraphTools::computeLayers(expanded.graph, expanded.embedding).depth, inner.depth);
-    KatsikarelisKOuterplanarTreewidth other(fan, outside);
+    KatsikarelisPlanarTreeDecomposition other(fan, outside);
     other.run();
     other.check();
     EXPECT_EQ(other.getOuterplanarity(), inner.depth);
@@ -216,7 +272,7 @@ TEST(Treewidth, FaceDistanceAndStrippingDifferAtHighDegree) {
     }
 }
 
-TEST(Treewidth, EachStrippingRoundIsMaximalAndRememberCountsMatchIndependentPaths) {
+TEST(Treewidth, EachStrippingRoundIsMaximalAndRememberNumbersAreBounded) {
     // Concentric square rings with alternating spokes. All degrees are at most three,
     // so bag IDs of the subdivided forest can be read on the original geometry.
     NetworKit::Graph graph(32);
@@ -235,53 +291,12 @@ TEST(Treewidth, EachStrippingRoundIsMaximalAndRememberCountsMatchIndependentPath
         embedding.exterior = {{initial.tail[w[0]], initial.tail[w[0] ^ 1]}};
         break;
     }
-    KatsikarelisKOuterplanarTreewidth solver(graph, embedding);
+    KatsikarelisPlanarTreeDecomposition solver(graph, embedding);
     solver.run();
     solver.check();
-    auto &stats = solver.getStatistics();
-    ASSERT_GE(stats.outerplanarity, 2u);
-    auto &td = solver.getTreeDecomposition();
-    const auto n = graph.numberOfNodes();
-    std::vector<std::vector<NetworKit::node>> forest(n);
-    for (std::size_t i = n; i < n + stats.forestEdges; ++i) {
-        auto a = td.getParent(i);
-        ASSERT_EQ(td.getChildren(i).size(), 1u);
-        auto b = td.getChildren(i).front();
-        forest[a].push_back(b);
-        forest[b].push_back(a);
-    }
-    PlanarGraphTools::PlaneMap map(graph, embedding);
-    auto distances = PlanarGraphTools::computeFaceStrippingNumbers(map);
-    std::vector<std::vector<std::size_t>> removal(n, std::vector<std::size_t>(n));
-    for (std::size_t d = 0; d < map.next.size(); ++d)
-        removal[map.tail[d]][map.tail[d ^ 1]] =
-            1 + std::min(distances[faces.face[d]], distances[faces.face[d ^ 1]]);
-    std::size_t visits = 0, er = 0, vr = 0;
-    std::vector<std::vector<std::size_t>> cycles(n, std::vector<std::size_t>(n));
-    std::vector<std::size_t> atVertex(n);
-    for (auto [u, v] : graph.edgeRange()) {
-        auto round = removal[u][v];
-        std::vector<NetworKit::node> parent(n, NetworKit::none), queue{u};
-        parent[u] = u;
-        for (std::size_t i = 0; i < queue.size(); ++i)
-            for (auto y : forest[queue[i]]) {
-                if (parent[y] != NetworKit::none || removal[queue[i]][y] < round) continue;
-                queue.push_back(y);
-                parent[y] = queue[i];
-            }
-        // Every newly restored edge has a path in that round's forest.
-        ASSERT_NE(parent[v], NetworKit::none);
-        if (parent[v] == u) continue;
-        for (auto x = v; x != u; x = parent[x]) {
-            ++visits;
-            vr = std::max(vr, ++atVertex[x]);
-            er = std::max(er, ++cycles[std::min(x, parent[x])][std::max(x, parent[x])]);
-        }
-        vr = std::max(vr, ++atVertex[u]);
-    }
-    EXPECT_EQ(visits, stats.pathEdgeVisits);
-    EXPECT_EQ(vr, stats.maximumVertexRemember);
-    EXPECT_EQ(er, stats.maximumEdgeRemember);
+    ASSERT_GE(solver.getOuterplanarity(), 2u);
+    checkStrippingForest(
+        graph, embedding, solver.getTreeDecomposition(), solver.getOuterplanarity());
 }
 
 TEST(Treewidth, DegreeReductionContractsAndCycleExteriorAmbiguity) {

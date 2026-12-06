@@ -85,7 +85,7 @@ Moreover, they set up an online graph editor <a href="https://stos.eti.pg.gda.pl
    1. [Chordal graphs](include/recognition/ChordalGraphRecognition.hpp): Rose-Tarjan-Lueker (LexBFS), Tarjan-Yannakakis
 1. [Graph decomposition](include/decomposition/):
    1. [Algorithm for treewidth and pathwidth in cographs](include/pathwidth/CographPathwidth.hpp)
-   1. [Katsikarelis approximate tree decomposition for k-outerplanar graphs](include/decomposition/KatsikarelisKOuterplanarTreewidth.hpp)
+   1. [Katsikarelis tree decomposition for planar graphs](include/decomposition/KatsikarelisPlanarTreeDecomposition.hpp)
 1. [Graph traversal](include/traversal/): [BFS](include/traversal/BFS.hpp), [DFS](include/traversal/DFS.hpp)
 1. Shortest path algorithms:
    1. [Algorithms for planar graphs](include/shortest_path/PlanarSSSP.hpp): Frederickson, Henzinger-Klein-Rao-Subramanian

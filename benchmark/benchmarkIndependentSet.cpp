@@ -7,7 +7,7 @@
 #include <string>
 
 #include <benchmark/utils.hpp>
-#include <decomposition/KatsikarelisKOuterplanarTreewidth.hpp>
+#include <decomposition/KatsikarelisPlanarTreeDecomposition.hpp>
 #include <independent_set/ChordalIndependentSet.hpp>
 #include <independent_set/CographIndependentSet.hpp>
 #include <independent_set/IndependentSet.hpp>
@@ -115,7 +115,7 @@ void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsil
         run_algorithm<Koala::BakerKOuterplanarGraphIndependentSet>(graph);
         break;
     case Algorithm::FIXED_TREEWIDTH: {
-        Koala::KatsikarelisKOuterplanarTreewidth treewidth(graph);
+        Koala::KatsikarelisPlanarTreeDecomposition treewidth(graph);
         treewidth.run();
         run_algorithm<Koala::BodlaenderFixedTreewidthIndependentSet>(
             graph, treewidth.getTreeDecomposition());

@@ -7,7 +7,7 @@
 #include <string>
 
 #include "benchmark/utils.hpp"
-#include "decomposition/KatsikarelisKOuterplanarTreewidth.hpp"
+#include "decomposition/KatsikarelisPlanarTreeDecomposition.hpp"
 #include "vertex_cover/PlanarVertexCover.hpp"
 #include "vertex_cover/planar/BakerKOuterplanarGraphVertexCover.hpp"
 #include "vertex_cover/planar/BakerPlanarGraphVertexCover.hpp"
@@ -49,7 +49,7 @@ void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsil
             run_algorithm<Koala::BakerKOuterplanarGraphVertexCover>(graph);
             break;
         case Algorithm::FIXED_TREEWIDTH: {
-            Koala::KatsikarelisKOuterplanarTreewidth treewidth(graph);
+            Koala::KatsikarelisPlanarTreeDecomposition treewidth(graph);
             treewidth.run();
             run_algorithm<Koala::BodlaenderFixedTreewidthVertexCover>(
                 graph, treewidth.getTreeDecomposition());

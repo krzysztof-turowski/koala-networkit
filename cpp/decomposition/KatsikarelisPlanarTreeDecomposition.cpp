@@ -1,4 +1,4 @@
-#include "decomposition/KatsikarelisKOuterplanarTreewidth.hpp"
+#include "decomposition/KatsikarelisPlanarTreeDecomposition.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -224,40 +224,26 @@ static KatsikarelisBagForest initializeBags(
 
 static void addFundamentalCycles(
     KatsikarelisBagForest &result, const PlanarGraphTools::PlaneMap &map,
-    const std::vector<bool> &forest, KatsikarelisKOuterplanarTreewidth::Statistics &stats) {
-    const auto n = map.rotation.size();
+    const std::vector<bool> &forest) {
     auto &[parent, depth, edgeBag, roots, bags] = result;
-    stats.forestEdges = bags.size() - n;
-    PlanarGraphTools::Walk vertexVisits(n), edgeVisits(n);
     for (std::size_t i = 0; i < forest.size(); ++i) {
         if (forest[i]) continue;
         auto u = map.tail[2 * i], v = map.tail[2 * i + 1];
         auto a = u, b = v;
-        auto visit = [&](NetworKit::node x) {
-            ++vertexVisits[x];
-            if (x != v) bags[x].push_back(u);
-        };
         while (a != b) {
             auto &x = depth[a] >= depth[b] ? a : b;
-            visit(x);
+            if (x != v) bags[x].push_back(u);
             bags[edgeBag[x]].push_back(u);
-            ++edgeVisits[x];
-            ++stats.pathEdgeVisits;
             x = parent[x];
         }
-        visit(a);
+        if (a != v) bags[a].push_back(u);
     }
-    stats.maximumVertexRemember = *std::max_element(vertexVisits.begin(), vertexVisits.end());
-    stats.maximumEdgeRemember = *std::max_element(edgeVisits.begin(), edgeVisits.end());
 }
 
 static TreeDecomposition shrinkExpandedVertices(
-    KatsikarelisBagForest &result, const std::vector<NetworKit::node> &original_of,
-    KatsikarelisKOuterplanarTreewidth::Statistics &stats) {
-    for (auto &row : result.bags) {
-        stats.rawOccurrences += row.size();
+    KatsikarelisBagForest &result, const std::vector<NetworKit::node> &original_of) {
+    for (auto &row : result.bags)
         for (auto &x : row) x = original_of[x];
-    }
     std::vector<std::size_t> parents(result.bags.size());
     for (std::size_t v = 0; v < result.parent.size(); ++v) {
         auto parent = result.parent[v];
@@ -272,33 +258,24 @@ static TreeDecomposition shrinkExpandedVertices(
     return joinComponents(std::move(result.bags), std::move(parents), result.roots);
 }
 
-void KatsikarelisKOuterplanarTreewidth::run() {
+void KatsikarelisPlanarTreeDecomposition::run() {
     hasRun = false;
     decomposition = {};
-    statistics = {};
     auto layers = embedding ? PlanarGraphTools::computeLayers(graph, *embedding)
                             : PlanarGraphTools::computeLayers(graph);
-    statistics.outerplanarity = layers.depth;
     if (layers.depth <= 1) {
         decomposition = decomposeOuterplanar(
             graph, PlanarGraphTools::PlaneMap(graph, layers.embedding));
     } else {
         auto expanded = PlanarGraphTools::convertToMaxDegree3ByPaths(graph, layers.embedding);
-        statistics.expandedVertices = expanded.graph.numberOfNodes();
-        statistics.expandedEdges = expanded.graph.numberOfEdges();
-        statistics.rounds = layers.depth;
         PlanarGraphTools::PlaneMap map(expanded.graph, expanded.embedding);
         auto stripping = stripExteriorEdges(map, layers.depth);
         auto forest = buildSpanningForest(map, stripping);
         auto bags = initializeBags(map, forest);
-        addFundamentalCycles(bags, map, forest, statistics);
-        decomposition = shrinkExpandedVertices(bags, expanded.originalOf, statistics);
+        addFundamentalCycles(bags, map, forest);
+        decomposition = shrinkExpandedVertices(bags, expanded.originalOf);
     }
-    statistics.bags = decomposition.numberOfBags();
-    statistics.width = decomposition.width();
-    for (std::size_t i = 0; i < statistics.bags; ++i)
-        statistics.finalOccurrences += decomposition.getBag(i).size();
-    if (layers.depth <= 1) statistics.rawOccurrences = statistics.finalOccurrences;
+    outerplanarity = layers.depth;
     hasRun = true;
 }
 

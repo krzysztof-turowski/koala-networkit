@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "decomposition/KatsikarelisKOuterplanarTreewidth.hpp"
+#include "decomposition/KatsikarelisPlanarTreeDecomposition.hpp"
 #include "techniques/bodlaender/BodlaenderECC.hpp"
 
 namespace Koala {
@@ -17,7 +17,7 @@ namespace Koala {
 template <class Problem>
 class BodlaenderFixedTreewidthScheme {
     using Cost = typename Problem::ObjectiveMonoid::Value;
-    using TreeDecompositionAlgorithm = KatsikarelisKOuterplanarTreewidth;
+    using TreeDecompositionAlgorithm = KatsikarelisPlanarTreeDecomposition;
 
  public:
     struct Result {
