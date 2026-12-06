@@ -7,159 +7,128 @@
 
 #pragma once
 
-#include <optional>
-#include <utility>
+#include <array>
+#include <cstddef>
 #include <vector>
 
 #include <networkit/base/Algorithm.hpp>
-#include <networkit/components/ConnectedComponents.hpp>
 #include <networkit/graph/AdjListGraph.hpp>
-#include <networkit/graph/GraphTools.hpp>
 
 #include "structures/Cotree.hpp"
 
 namespace Koala {
 
+/**
+ * @ingroup recognition
+ * Exact recognition of simple undirected cographs. Directed storage must contain
+ * both arcs of every edge. Weights and edge IDs do not affect adjacency.
+ * With B = upperNodeIdBound(), the three linear-time recognizers run in
+ * O(B + m) time. Sequential Dahlhaus takes O(B + (n + m) log(n + 1)) time.
+ */
 class CographRecognition : public NetworKit::Algorithm {
  public:
-    enum class State {
-        UNKNOWN,
-        COGRAPH,
-        NOT_COGRAPH
-     };
+    enum class State { UNKNOWN, COGRAPH, NOT_COGRAPH };
 
-    /**
-     * Given an input graph, set up the cograph recognition.
-     *
-     * @param graph The input graph.
-     */
+    /** Take a snapshot of the input graph. */
     explicit CographRecognition(const NetworKit::Graph &graph);
-
-    /**
-     * Execute the cograph recognition procedure.
-     */
-    virtual void run() = 0;
-
-    /**
-     * Return the result found by the algorithm.
-     *
-     * @return true if the graph is a cograph, false otherwise.
-     */
+    void run() override = 0;
+    /** Return the decision after run(). */
     virtual bool isCograph() const;
-
-    /**
-     * Return the graph type found by the algorithm.
-     *
-     * @return State of the graph.
-     */
+    /** Return the classification after run(). */
     virtual State getState() const;
 
-    /**
-     * Verify the result found by the algorithm.
-     */
+    /** Return the cotree of the input after successful recognition. */
+    const Cotree &getCotree() const;
+
+    /** Cotree result. Habib-Paul retains the binary form used by existing callers. */
+    Cotree cotree;
+
+    /** Independently verify the result by enumerating candidate induced four-vertex paths. */
     void check() const;
 
  protected:
     NetworKit::Graph graph;
-    State is_cograph;
+    State is_cograph = State::UNKNOWN;
 };
 
-/**
- * @ingroup recognition
- * The class for recognition of cographs procedure from
- * Bretscher, Corneil, Habib, Paul, "A Simple Linear Time LexBFS Cograph Recognition Algorithm".
- *
- */
+/** Bretscher, Corneil, Habib and Paul (WG 2003), three LexBFS sweeps. */
 class BretscherCorneilHabibPaulCographRecognition : public CographRecognition {
  public:
     using CographRecognition::CographRecognition;
+    void run() override;
 
-    /**
-     * Execute the Bretscher-Corneil-Habib-Paul cograph recognition algorithm.
-     */
-    void run();
+    /** Four original vertices in induced path order after rejection. */
+    const std::array<NetworKit::node, 4> &getInducedP4() const;
+
  private:
-    class Info {
-     public:
-        std::vector<std::vector<NetworKit::count>> slice_starts;
-        std::vector<NetworKit::node> order;
-    };
-
-    Info lex_bfs_minus(bool is_complement, const std::vector<NetworKit::node> &order);
-    bool neighbourhood_subset_property(
-        bool is_complement, const std::vector<NetworKit::node> &order,
-        const std::vector<std::vector<NetworKit::count>> &slice_starts);
+    std::array<NetworKit::node, 4> path{};
 };
 
-/**
- * @ingroup recognition
- * The class for recognition of cographs procedure from
- * Corneil, Stewart, Perl, "A linear recognition algorithm for cographs".
- *
- */
+/** Corneil, Perl and Stewart (1985), incremental cotree construction. */
 class CorneilStewartPerlCographRecognition : public CographRecognition {
  public:
     using CographRecognition::CographRecognition;
+    /** Insert vertices in order, stopping at the first rejected insertion. */
+    void run() override;
 
-    /**
-     * Execute the Corneil-Stewart-Perl cograph recognition algorithm.
-     */
-    void run();
+    /** Cotree of the prefix preceding the first failed insertion, or of the whole graph. */
+    const Cotree &getAcceptedPrefixCotree() const;
 
  private:
-    enum class Marked {
-        UNMARKED,
-        MARKED,
-        MARKED_AND_UNMARKED
-    };
+    struct InsertionState;
 
+    void initialize_cotree(
+        InsertionState &state, NetworKit::node u, NetworKit::node v, bool adjacent);
+    bool insert(
+        InsertionState &state, NetworKit::node x, const std::vector<NetworKit::node> &neighbors);
+    NetworKit::node add_leaf(InsertionState &state, NetworKit::node x);
     std::vector<NetworKit::node> mark(
-        const std::vector<NetworKit::node> &processed_vertices);
-    NetworKit::node find_lowest(const std::vector<NetworKit::node> &marked_nodes);
-    void attach_to_cotree(NetworKit::node u, NetworKit::node x);
-
-    Cotree T;
-    std::vector<Marked> status;
-    std::vector<NetworKit::count> md;
-    std::vector<NetworKit::node> touched;
+        InsertionState &state, const std::vector<NetworKit::node> &neighbors);
+    NetworKit::node find_lowest(
+        InsertionState &state, const std::vector<NetworKit::node> &touched);
+    void attach(const InsertionState &state, NetworKit::node u, NetworKit::node leaf);
 };
 
-/**
- * @ingroup recognition
- * The class for recognition of cographs procedure from
- * Dahlhaus, "Efficient parallel recognition algorithms of cographs
- * and distance hereditary graphs".
- *
- */
+/** Sequential execution of Dahlhaus (1995), section 3. */
 class DahlhausCographRecognition : public CographRecognition {
  public:
     using CographRecognition::CographRecognition;
-
-    /**
-     * Execute the sequential version of Dahlhaus' cograph recognition algorithm.
-     */
-    void run();
+    /** Build the candidate cotree and verify that it represents the input graph. */
+    void run() override;
 
  private:
-    const NetworKit::count A = 10;
-    Cotree T;
-    std::vector<NetworKit::node> covertex;
+    struct Branch;
+    struct DecompositionState;
 
-    NetworKit::node build_cotree(NetworKit::Graph &G);
-    void high_low_case(NetworKit::Graph &G);
-    void big_component(NetworKit::Graph &G, std::vector<NetworKit::node> &component_nodes);
-    inline void attach_to_cotree(
-        NodeType node_type, NetworKit::Graph &G, std::vector<NetworKit::node> &subtree_nodes);
-    bool check_cotree();
+    bool build_cotree();
+    bool decompose(DecompositionState &state, const Branch &branch);
+    bool large_component(DecompositionState &state, const Branch &branch, std::size_t bound);
+    std::vector<Branch> pivot_branches(
+        DecompositionState &state, const Branch &branch, NetworKit::node pivot);
+    NetworKit::node choose_pivot(
+        DecompositionState &state, const std::vector<NetworKit::node> &vertices,
+        std::size_t low, std::size_t high);
+    std::vector<std::vector<NetworKit::node>> components(
+        DecompositionState &state, const std::vector<NetworKit::node> &vertices, bool complement);
+    NetworKit::node attach(
+        NodeType type, NetworKit::node parent, NetworKit::node number = NetworKit::none);
 };
 
+/** Habib and Paul (2005), factorizing permutation and twin elimination. */
 class HabibPaulCographRecognition : public CographRecognition {
  public:
     using CographRecognition::CographRecognition;
+    void run() override;
 
-    void run();
+    /** Algorithm 2's vertex order. It is factorizing whenever the input is a cograph. */
+    const std::vector<NetworKit::node> &getPermutation() const;
+    /** Surviving original vertices after rejection. Their induced subgraph contains a P4. */
+    const std::vector<NetworKit::node> &getResidualVertices() const;
+    /** Merge adjacent equal operations of the binary cotree after successful recognition. */
+    Cotree getCanonicalCotree() const;
 
-    Cotree cotree;
+ private:
+    std::vector<NetworKit::node> permutation, residual;
 };
 
 } /* namespace Koala */

@@ -5,7 +5,12 @@
  *      Author: fixikmila
  */
 
+#include <array>
+#include <cassert>
+#include <iterator>
 #include <list>
+#include <optional>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -13,186 +18,255 @@
 
 namespace Koala {
 
-void BretscherCorneilHabibPaulCographRecognition::run() {
-    hasRun = true;
-    if (graph.numberOfNodes() <= 1) {
-        is_cograph = State::COGRAPH;
-        return;
-    }
-    std::vector<NetworKit::node> start(graph.nodeRange().begin(), graph.nodeRange().end());
-    auto first = lex_bfs_minus(false, start);
-    auto second = lex_bfs_minus(true, first.order);
-    auto third = lex_bfs_minus(false, second.order);
-    is_cograph = (neighbourhood_subset_property(true, second.order, second.slice_starts)
-        && neighbourhood_subset_property(false, third.order, third.slice_starts))
-        ? State::COGRAPH : State::NOT_COGRAPH;
-}
+struct CographSliceOrder {
+    std::vector<NetworKit::node> vertices;
+    std::vector<size_t> rank;
+    std::vector<std::vector<size_t>> nonneighbor_cells;
+};
 
-BretscherCorneilHabibPaulCographRecognition::Info
-BretscherCorneilHabibPaulCographRecognition::lex_bfs_minus(
-        bool is_complement, const std::vector<NetworKit::node> &order) {
-    std::vector<NetworKit::node> ans;
-    std::vector<bool> used(graph.upperNodeIdBound());
-    std::vector<std::vector<std::pair<NetworKit::node, NetworKit::count>>> what_ends_here(
-        graph.upperNodeIdBound());
-    std::vector<std::vector<NetworKit::count>> slice_starts(graph.upperNodeIdBound());
-    std::list<std::list<NetworKit::node>> L;
-    std::list<NetworKit::node> first;
-    for (auto i : order) {
-        first.push_back(i);
+struct LexCell {
+    std::list<NetworKit::node> vertices;
+    std::list<NetworKit::node> moved;
+};
+
+static CographSliceOrder lex_sweep(
+    const NetworKit::Graph &G, const std::vector<NetworKit::node> &ties, bool complement) {
+    // Transposition orders every adjacency list by the tie breaker. Splicing
+    // in this order preserves it in both halves of every partition refinement.
+    std::vector<std::vector<NetworKit::node>> adj(G.upperNodeIdBound());
+    for (auto v : ties) {
+        for (auto u : G.neighborRange(v)) {
+            adj[u].push_back(v);
+        }
     }
-    L.push_back(first);
-    std::vector<std::list<std::list<NetworKit::node>>::iterator>
-    in_which_list(graph.upperNodeIdBound(), L.begin()),
-    previous_list(graph.upperNodeIdBound(), L.begin());
-    std::vector<std::list<NetworKit::node>::iterator> in_which_position(
-        graph.upperNodeIdBound());
-    std::vector<bool> used_at_this_step(graph.upperNodeIdBound());
-    auto it = L.front().begin();
-    for (auto i : order) {
-        in_which_position[i] = it++;
+    std::list<LexCell> cells(1);
+    std::vector<std::list<LexCell>::iterator> owner(adj.size(), cells.begin());
+    std::vector<std::list<NetworKit::node>::iterator> position(adj.size());
+    for (auto v : ties) {
+        position[v] = cells.front().vertices.insert(cells.front().vertices.end(), v);
     }
-    NetworKit::count i = 0;
-    while (!L.empty()) {
-        for (auto &[x, sz] : what_ends_here[i]) {
-            NetworKit::count current_sum = 0;
-            for (const auto &l : L) {
-                if (l.size() + current_sum <= sz) {
-                    slice_starts[x].emplace_back(i + current_sum);
-                    current_sum += l.size();
-                } else {
-                    break;
-                }
+    CographSliceOrder slices;
+    slices.rank.resize(adj.size());
+    slices.nonneighbor_cells.resize(ties.size());
+    std::vector<std::vector<std::pair<size_t, size_t>>> freeze(ties.size());
+    std::vector<std::list<LexCell>::iterator> touched;
+    for (size_t i = 0; i < ties.size(); ++i) {
+        // The v-cells are the partition immediately after S^A(v) is numbered.
+        // Later pivots can split these cells. Save their first ranks now.
+        for (auto [pivot, end] : freeze[i]) {
+            auto cell = cells.begin();
+            for (size_t j = i; j < end; j += cell->vertices.size(), ++cell) {
+                slices.nonneighbor_cells[pivot].push_back(j);
             }
         }
-
-        auto x = L.front().front();
-        auto slice_size = L.front().size();
-        L.front().pop_front();
-        if (L.front().empty()) {
-            L.erase(L.begin());
-        }
-        ans.push_back(x);
-        i++;
-        used[x] = true;
-        unsigned int SA = 0;
-        for (auto v : graph.neighborRange(x)) {
-            used_at_this_step[v] = true;
-            previous_list[v] = in_which_list[v];
-            if (used[v]) {
+        auto first = cells.begin();
+        auto v = first->vertices.front();
+        auto end = i + first->vertices.size();
+        slices.vertices.push_back(v);
+        slices.rank[v] = i;
+        owner[v] = cells.end();
+        first->vertices.pop_front();
+        touched.clear();
+        for (auto u : adj[v]) {
+            auto cell = owner[u];
+            if (cell == cells.end()) {
                 continue;
             }
-            auto number = in_which_list[v];
-            if (slice_size != 1 && number == in_which_list[x]) {
-                SA++;
+            if (cell->moved.empty()) {
+                touched.push_back(cell);
             }
-            auto previous = number;
-            auto copy_number = number;
-            auto end_it = L.end();
-            end_it--;
-            if (is_complement) {
-                copy_number++;
-            }
-            if ((number == L.begin() && !is_complement) || (number == end_it && is_complement)) {
-                L.insert(copy_number, std::list<NetworKit::node>());
-            }
-            if (!is_complement) {
-                previous--;
+            cell->moved.splice(cell->moved.end(), cell->vertices, position[u]);
+        }
+        auto neighbors = first->moved.size();
+        auto adjacent_end = complement ? end - neighbors : i + 1 + neighbors;
+        if (adjacent_end < end) {
+            freeze[adjacent_end].emplace_back(i, end);
+        }
+        bool exhausted = first->vertices.empty() && first->moved.empty();
+        for (auto cell : touched) {
+            if (cell->vertices.empty()) {
+                cell->vertices.swap(cell->moved);
             } else {
-                previous++;
-            }
-            if (!previous->empty() && (!used_at_this_step[previous->front()]
-                    || previous_list[previous->front()] != previous_list[v])) {
-                std::list<NetworKit::node> insert;
-                L.insert(copy_number, insert);
-                previous = number;
-                if (is_complement) {
-                    previous++;
-                } else {
-                    previous--;
+                auto split = cells.emplace(complement ? std::next(cell) : cell);
+                split->vertices.swap(cell->moved);
+                for (auto u : split->vertices) {
+                    owner[u] = split;
                 }
             }
-            previous->push_back(v);
-            in_which_list[v] = previous;
-            number->erase(in_which_position[v]);
-            if (number->empty()) {
-                L.erase(number);
-            }
-            auto end = previous->end();
-            end--;
-            in_which_position[v] = end;
         }
-        if (is_complement) {
-            SA = slice_size - 1 - SA;
-        }
-        for (auto v : graph.neighborRange(x)) {
-            used_at_this_step[v] = false;
-        }
-        if (slice_size - SA - 1 != 0) {
-            what_ends_here[i + SA].emplace_back(x, slice_size - SA - 1);
+        if (exhausted) {
+            cells.erase(first);
         }
     }
-    return {slice_starts, ans};
+    return slices;
 }
 
-bool BretscherCorneilHabibPaulCographRecognition::neighbourhood_subset_property(
-        bool is_complement, const std::vector<NetworKit::node> &order,
-        const std::vector<std::vector<NetworKit::count>> &slice_starts) {
-    std::vector<bool> used(graph.upperNodeIdBound());
-    std::vector<NetworKit::count> positions(graph.upperNodeIdBound(), NetworKit::none);
-    for (NetworKit::count i = 0; i < order.size(); i++) {
-        positions[order[i]] = i;
+// Report P4, lemma 4.5 of the journal version. The first failing pair has a
+// distinguishing w in S^A(v). The rightmost new neighbor y selects the case.
+static std::array<NetworKit::node, 4> report_path(
+    const NetworKit::Graph &G, const CographSliceOrder &order, bool complement,
+    size_t i, size_t previous, size_t current, std::vector<bool> &marked) {
+    auto v = order.vertices[i], a = order.vertices[previous], b = order.vertices[current];
+    auto first = order.nonneighbor_cells[i].front();
+    auto w = NetworKit::none, y = NetworKit::none;
+    // In the complement the two set differences inside S^A(v) exchange roles.
+    auto left = complement ? b : a, right = complement ? a : b;
+    for (auto u : G.neighborRange(right)) {
+        marked[u] = true;
     }
-    for (auto x : order) {
-        const auto &starts = slice_starts[x];
-        for (NetworKit::count j = 0; j + 1 < starts.size(); j++) {
-            auto l = starts[j];
-            auto r = starts[j + 1] - 1;
-            auto y = order[l];
-            auto p = order[starts[j + 1]];
-            if (is_complement) {
-                NetworKit::count count = 0;
-                for (auto z : graph.neighborRange(p)) {
-                    if (positions[z] < positions[p]) {
-                        used[z] = true;
-                    }
-                    if (positions[z] >= l && positions[z] <= r) {
-                        count++;
-                    }
-                }
-                if (count != r - l + 1) {
-                    return false;
-                }
-                for (auto z : graph.neighborRange(y)) {
-                    if (positions[z] < positions[y] && !used[z]) {
-                        return false;
-                    }
-                }
-                for (auto z : graph.neighborRange(p)) {
-                    if (positions[z] < positions[p]) {
-                        used[z] = false;
-                    }
-                }
-            } else {
-                for (auto z : graph.neighborRange(y)) {
-                    if (positions[z] < positions[y]) {
-                        used[z] = true;
-                    }
-                }
-                for (auto z : graph.neighborRange(p)) {
-                    if (positions[z] < positions[p] && !used[z]) {
-                        return false;
-                    }
-                }
-                for (auto z : graph.neighborRange(y)) {
-                    if (positions[z] < positions[y]) {
-                        used[z] = false;
-                    }
-                }
+    for (auto u : G.neighborRange(left)) {
+        if (i < order.rank[u] && order.rank[u] < first && !marked[u]) {
+            w = u;
+        }
+        marked[u] = false;
+    }
+    for (auto u : G.neighborRange(right)) {
+        if (i < order.rank[u] && order.rank[u] < first && marked[u]
+            && (y == NetworKit::none || order.rank[y] < order.rank[u])) {
+            y = u;
+        }
+        marked[u] = false;
+    }
+    for (auto u : G.neighborRange(b)) {
+        marked[u] = true;
+        if (!complement && first <= order.rank[u] && order.rank[u] < current
+            && (y == NetworKit::none || order.rank[y] < order.rank[u])) {
+            y = u;
+        }
+    }
+    if (complement) {
+        // Each skipped vertex costs one original edge of b.
+        for (size_t j = current; j-- > first;) {
+            if (!marked[order.vertices[j]]) {
+                y = order.vertices[j];
+                break;
             }
         }
     }
-    return true;
+    assert(w != NetworKit::none && y != NetworKit::none);
+    std::array<NetworKit::node, 4> path;
+    if (order.rank[y] >= first) {
+        path = {v, w, y, b};
+    } else if (G.hasEdge(w, y) != complement) {
+        path = {a, w, y, b};
+    } else {
+        path = {y, v, w, a};
+    }
+    if (complement) {
+        return {path[2], path[0], path[3], path[1]};
+    }
+    return path;
 }
 
-}  // namespace Koala
+// Section 3.2, neighborhood subset property. Each cell starts a distinct
+// child slice, so scanning the original lists of its representatives costs O(m).
+static std::optional<std::array<NetworKit::node, 4>> check_neighborhoods(
+    const NetworKit::Graph &G, const CographSliceOrder &order, bool complement) {
+    std::vector<size_t> last_seen(order.rank.size(), order.vertices.size());
+    std::vector<bool> marked(order.rank.size());
+    for (size_t i = 0; i < order.vertices.size(); ++i) {
+        const auto &cells = order.nonneighbor_cells[i];
+        if (cells.size() < 2) {
+            continue;
+        }
+        auto first = cells.front(), previous = first;
+        size_t previous_size = 0;
+        for (auto j : cells) {
+            size_t local = 0, shared = 0, cross = 0;
+            for (auto u : G.neighborRange(order.vertices[j])) {
+                if (i < order.rank[u] && order.rank[u] < first) {
+                    ++local;
+                    shared += last_seen[u] == previous;
+                    last_seen[u] = j;
+                } else if (first <= order.rank[u] && order.rank[u] < j) {
+                    ++cross;
+                }
+            }
+            if (j != first) {
+                bool nested = complement ? shared == previous_size && local > previous_size
+                                         : shared == local && local < previous_size;
+                if (!nested || cross != (complement ? j - first : 0)) {
+                    return report_path(G, order, complement, i, previous, j, marked);
+                }
+            }
+            previous_size = local;
+            previous = j;
+        }
+    }
+    return std::nullopt;
+}
+
+// Algorithm Cotree, corollary 4.9. Interleave the 0 and 1 ancestor sequences
+// of each pivot. The first representatives determine its parent's label when
+// the lengths tie. Build from the root down, flattening like operations.
+static void build_cotree(
+    const NetworKit::Graph &G, const CographSliceOrder &plus,
+    const CographSliceOrder &minus, Cotree &tree) {
+    std::vector<std::pair<NetworKit::node, NetworKit::node>> stack;
+    if (!plus.vertices.empty()) {
+        stack.emplace_back(plus.vertices.front(), NetworKit::none);
+    }
+    auto attach = [&](NodeType type, NetworKit::node parent, NetworKit::node number) {
+        auto child = tree.add(type, number);
+        if (parent == NetworKit::none) {
+            tree.setRoot(child);
+        } else {
+            tree.addChild(parent, child);
+        }
+        return child;
+    };
+    while (!stack.empty()) {
+        auto [v, parent] = stack.back();
+        stack.pop_back();
+        const auto &zeros = plus.nonneighbor_cells[plus.rank[v]];
+        const auto &ones = minus.nonneighbor_cells[minus.rank[v]];
+        auto z = zeros.size(), o = ones.size();
+        bool join = o > z || (o == z && z != 0
+            && G.hasEdge(plus.vertices[zeros.front()], minus.vertices[ones.front()]));
+        while (z + o != 0) {
+            auto type = join ? NodeType::COMPLEMENT_NODE : NodeType::UNION_NODE;
+            if (parent == NetworKit::none || tree.getNode(parent).type != type) {
+                parent = attach(type, parent, NetworKit::none);
+            }
+            auto representative = join ? minus.vertices[ones[--o]] : plus.vertices[zeros[--z]];
+            stack.emplace_back(representative, parent);
+            join = !join;
+        }
+        attach(NodeType::LEAF, parent, v);
+    }
+    tree.prepared = true;
+}
+
+void BretscherCorneilHabibPaulCographRecognition::run() {
+    hasRun = false;
+    cotree.clear();
+    std::vector<NetworKit::node> ties;
+    for (auto v : graph.nodeRange()) {
+        ties.push_back(v);
+    }
+    auto initial = lex_sweep(graph, ties, false).vertices;
+    auto minus = lex_sweep(graph, initial, true);
+    auto plus = lex_sweep(graph, minus.vertices, false);
+    auto obstruction = check_neighborhoods(graph, minus, true);
+    if (!obstruction) {
+        obstruction = check_neighborhoods(graph, plus, false);
+    }
+    if (obstruction) {
+        path = *obstruction;
+        is_cograph = State::NOT_COGRAPH;
+    } else {
+        build_cotree(graph, plus, minus, cotree);
+        is_cograph = State::COGRAPH;
+    }
+    hasRun = true;
+}
+
+const std::array<NetworKit::node, 4> &BretscherCorneilHabibPaulCographRecognition::getInducedP4()
+    const {
+    if (isCograph()) {
+        throw std::logic_error("An induced P4 is available after rejection");
+    }
+    return path;
+}
+
+} /* namespace Koala */

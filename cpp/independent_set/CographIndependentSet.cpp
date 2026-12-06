@@ -66,6 +66,10 @@ void CographIndependentSet::add_to_set() {
 
 void CographIndependentSet::run() {
     independentSet.clear();
+    if (graph->numberOfNodes() == 0) {
+        hasRun = true;
+        return;
+    }
     independent_set_size.assign(cotree.upperNodeIdBound(), 0);
     st.push(cotree.getRoot());
     used.assign(cotree.upperNodeIdBound(), false);

@@ -56,6 +56,10 @@ void CographVertexColoring::end_of_coloring() {
 
 void CographVertexColoring::run() {
     colors.clear();
+    if (graph->numberOfNodes() == 0) {
+        hasRun = true;
+        return;
+    }
     color.assign(cotree.upperNodeIdBound(), 0);
     number_of_colors.assign(cotree.upperNodeIdBound(), 0);
     used.assign(cotree.upperNodeIdBound(), false);

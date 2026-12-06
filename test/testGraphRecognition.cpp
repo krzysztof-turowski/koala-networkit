@@ -1,7 +1,17 @@
 #include <gtest/gtest.h>
 
+#include <bit>
+#include <algorithm>
+#include <array>
 #include <list>
+#include <stdexcept>
+#include <typeinfo>
+#include <vector>
 
+#include "clique/CographClique.hpp"
+#include "coloring/CographVertexColoring.hpp"
+#include "independent_set/CographIndependentSet.hpp"
+#include "pathwidth/CographPathwidth.hpp"
 #include "recognition/ChordalGraphRecognition.hpp"
 #include "recognition/CographRecognition.hpp"
 #include "recognition/PerfectGraphRecognition.hpp"
@@ -102,6 +112,429 @@ INSTANTIATE_TEST_SUITE_P(test_cographs_csp_example, CographCSPRecognitionTest, c
 INSTANTIATE_TEST_SUITE_P(test_cographs_dahlhaus_example, CographDahlhausRecognitionTest, cographs);
 INSTANTIATE_TEST_SUITE_P(
     test_cographs_habib_paul_example, CographHabibPaulRecognitionTest, cographs);
+
+// A simple graph on four vertices is a path iff its degrees are 1, 1, 2, 2.
+static bool contains_induced_path(const NetworKit::Graph &G) {
+    for (auto a : G.nodeRange()) {
+        for (auto b : G.nodeRange()) {
+            if (a >= b) {
+                continue;
+            }
+            for (auto c : G.nodeRange()) {
+                if (b >= c) {
+                    continue;
+                }
+                for (auto d : G.nodeRange()) {
+                    if (c >= d) {
+                        continue;
+                    }
+                    std::array<int, 4> degrees{};
+                    std::array vertices{a, b, c, d};
+                    for (size_t i = 0; i < 4; ++i) {
+                        for (size_t j = 0; j < i; ++j) {
+                            if (G.hasEdge(vertices[i], vertices[j])) {
+                                ++degrees[i];
+                                ++degrees[j];
+                            }
+                        }
+                    }
+                    std::sort(degrees.begin(), degrees.end());
+                    if (degrees == std::array{1, 1, 2, 2}) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+static void verify_cograph_cotree(
+    const NetworKit::Graph &G, const Koala::Cotree &tree, bool binary = false,
+    bool unary_join_root = false) {
+    ASSERT_TRUE(tree.prepared);
+    if (!G.numberOfNodes()) {
+        EXPECT_EQ(tree.getRoot(), NetworKit::none);
+        EXPECT_EQ(tree.upperNodeIdBound(), 0);
+        return;
+    }
+    ASSERT_LT(tree.getRoot(), tree.upperNodeIdBound());
+    std::vector<NetworKit::node> leaves(G.upperNodeIdBound(), NetworKit::none);
+    std::vector<bool> linked(tree.upperNodeIdBound());
+    for (NetworKit::node i = 0; i < tree.upperNodeIdBound(); ++i) {
+        const auto &node = tree.getNode(i);
+        NetworKit::count degree = 0;
+        auto previous = NetworKit::none;
+        for (auto c = node.first_child; c != NetworKit::none; c = tree.getNode(c).next_sibling) {
+            ASSERT_LT(c, tree.upperNodeIdBound());
+            ASSERT_FALSE(linked[c]);
+            linked[c] = true;
+            ASSERT_EQ(tree.getNode(c).parent, i);
+            ASSERT_EQ(tree.getNode(c).previous_sibling, previous);
+            previous = c;
+            ++degree;
+        }
+        ASSERT_EQ(degree, node.size);
+        if (node.type == Koala::NodeType::LEAF) {
+            ASSERT_EQ(degree, 0);
+            ASSERT_TRUE(G.hasNode(node.number));
+            ASSERT_EQ(leaves[node.number], NetworKit::none);
+            leaves[node.number] = i;
+        } else {
+            ASSERT_TRUE(node.type == Koala::NodeType::UNION_NODE
+                || node.type == Koala::NodeType::COMPLEMENT_NODE);
+            if (binary) {
+                ASSERT_EQ(node.size, 2);
+            } else if (unary_join_root && i == tree.getRoot()) {
+                ASSERT_EQ(node.type, Koala::NodeType::COMPLEMENT_NODE);
+                ASSERT_GE(node.size, 1);
+            } else {
+                ASSERT_GE(node.size, 2);
+            }
+        }
+        if (i == tree.getRoot()) {
+            EXPECT_EQ(node.parent, NetworKit::none);
+        } else {
+            ASSERT_LT(node.parent, tree.upperNodeIdBound());
+            if (!binary) {
+                ASSERT_NE(tree.getNode(node.parent).type, node.type);
+            }
+        }
+    }
+    ASSERT_FALSE(linked[tree.getRoot()]);
+    ASSERT_EQ(std::count(linked.begin(), linked.end(), false), 1);
+    for (auto u : G.nodeRange()) {
+        ASSERT_NE(leaves[u], NetworKit::none);
+        std::vector<bool> ancestors(tree.upperNodeIdBound());
+        for (auto p = leaves[u]; p != NetworKit::none; p = tree.getNode(p).parent) {
+            ASSERT_FALSE(ancestors[p]);
+            ancestors[p] = true;
+        }
+        for (auto v : G.nodeRange()) {
+            if (v >= u) {
+                continue;
+            }
+            auto p = leaves[v];
+            while (p != NetworKit::none && !ancestors[p]) {
+                p = tree.getNode(p).parent;
+            }
+            ASSERT_NE(p, NetworKit::none);
+            ASSERT_EQ(tree.getNode(p).type == Koala::NodeType::COMPLEMENT_NODE, G.hasEdge(u, v));
+        }
+    }
+}
+
+static void verify_path(const NetworKit::Graph &G, const std::array<NetworKit::node, 4> &path) {
+    for (size_t j = 0; j < path.size(); ++j) {
+        ASSERT_TRUE(G.hasNode(path[j]));
+        for (size_t i = 0; i < j; ++i) {
+            ASSERT_NE(path[i], path[j]);
+            ASSERT_EQ(G.hasEdge(path[i], path[j]), j == i + 1);
+        }
+    }
+}
+
+// Enumerate modules by the definition in section 2 of Habib-Paul. A strong
+// module overlaps no other module and must be an interval of a factorizing order.
+static void verify_factorizing_order(
+    const NetworKit::Graph &G, const std::vector<NetworKit::node> &order) {
+    std::vector<unsigned> neighbors(order.size());
+    for (size_t i = 0; i < order.size(); ++i) {
+        for (size_t j = 0; j < order.size(); ++j) {
+            if (G.hasEdge(order[i], order[j])) {
+                neighbors[i] |= 1u << j;
+            }
+        }
+    }
+    std::vector<unsigned> modules;
+    for (unsigned set = 1; set < (1u << order.size()); ++set) {
+        bool module = true;
+        for (size_t i = 0; i < order.size(); ++i) {
+            auto inside = neighbors[i] & set;
+            if (!(set & (1u << i)) && inside && inside != set) {
+                module = false;
+                break;
+            }
+        }
+        if (module) {
+            modules.push_back(set);
+        }
+    }
+    for (auto set : modules) {
+        bool strong = std::none_of(modules.begin(), modules.end(), [set](unsigned other) {
+            return (set & other) && (set & ~other) && (other & ~set);
+        });
+        if (strong) {
+            ASSERT_EQ(std::bit_width(set) - std::countr_zero(set),
+                static_cast<unsigned>(std::popcount(set)));
+        }
+    }
+}
+
+static void verify_recognizers(const NetworKit::Graph &G, bool expected, bool repeat = false) {
+    Koala::BretscherCorneilHabibPaulCographRecognition bchp(G);
+    Koala::CorneilStewartPerlCographRecognition csp(G);
+    Koala::DahlhausCographRecognition dahlhaus(G);
+    Koala::HabibPaulCographRecognition hp(G);
+    std::array<Koala::CographRecognition *, 4> recognizers{&bchp, &csp, &dahlhaus, &hp};
+    if (repeat) {
+        EXPECT_THROW(bchp.getInducedP4(), std::runtime_error);
+        EXPECT_THROW(csp.getAcceptedPrefixCotree(), std::runtime_error);
+        EXPECT_THROW(hp.getPermutation(), std::runtime_error);
+        EXPECT_THROW(hp.getResidualVertices(), std::runtime_error);
+        EXPECT_THROW(hp.getCanonicalCotree(), std::runtime_error);
+    }
+    for (auto algorithm : recognizers) {
+        if (repeat) {
+            EXPECT_THROW(algorithm->isCograph(), std::runtime_error);
+            EXPECT_THROW(algorithm->getState(), std::runtime_error);
+            EXPECT_THROW(algorithm->check(), std::runtime_error);
+            EXPECT_THROW(algorithm->getCotree(), std::runtime_error);
+            algorithm->run();
+            EXPECT_EQ(algorithm->isCograph(), expected);
+        }
+        algorithm->run();
+        ASSERT_EQ(algorithm->isCograph(), expected) << typeid(*algorithm).name();
+        if (repeat) {
+            EXPECT_NO_THROW(algorithm->check());
+        }
+    }
+    const auto &order = hp.getPermutation();
+    auto ids = order;
+    std::sort(ids.begin(), ids.end());
+    auto range = G.nodeRange();
+    ASSERT_TRUE(std::equal(ids.begin(), ids.end(), range.begin(), range.end()));
+    if (expected) {
+        verify_cograph_cotree(G, bchp.getCotree());
+        verify_cograph_cotree(G, dahlhaus.getCotree());
+        verify_cograph_cotree(G, csp.getCotree(), false, true);
+        verify_cograph_cotree(G, hp.cotree, true);
+        verify_cograph_cotree(G, hp.getCanonicalCotree());
+        if (ids.size() <= 6) {
+            verify_factorizing_order(G, order);
+        }
+        if (repeat) {
+            EXPECT_THROW(bchp.getInducedP4(), std::logic_error);
+            EXPECT_THROW(hp.getResidualVertices(), std::logic_error);
+        }
+    } else {
+        verify_path(G, bchp.getInducedP4());
+        NetworKit::Graph prefix(G);
+        while (contains_induced_path(prefix)) {
+            prefix.removeNode(ids.back());
+            ids.pop_back();
+        }
+        verify_cograph_cotree(prefix, csp.getAcceptedPrefixCotree(), false, true);
+        auto &residual = hp.getResidualVertices();
+        NetworKit::Graph obstruction(residual.size());
+        for (size_t j = 0; j < residual.size(); ++j) {
+            ASSERT_TRUE(G.hasNode(residual[j]));
+            for (size_t i = 0; i < j; ++i) {
+                ASSERT_NE(residual[i], residual[j]);
+                if (G.hasEdge(residual[i], residual[j])) {
+                    obstruction.addEdge(i, j);
+                }
+            }
+        }
+        EXPECT_TRUE(contains_induced_path(obstruction));
+        for (size_t j = 1; j < residual.size(); ++j) {
+            bool distinguished = false;
+            for (size_t k = 0; k < residual.size(); ++k) {
+                if (k != j && k != j - 1
+                    && obstruction.hasEdge(k, j) != obstruction.hasEdge(k, j - 1)) {
+                    distinguished = true;
+                    break;
+                }
+            }
+            ASSERT_TRUE(distinguished);
+        }
+        if (repeat) {
+            for (auto algorithm : recognizers) {
+                EXPECT_THROW(algorithm->getCotree(), std::logic_error);
+            }
+            EXPECT_THROW(hp.getCanonicalCotree(), std::logic_error);
+        }
+        EXPECT_FALSE(hp.cotree.prepared);
+        EXPECT_EQ(hp.cotree.getRoot(), NetworKit::none);
+    }
+}
+
+TEST(CographRecognition, all_labeled_graphs_through_six_vertices) {
+    for (unsigned n = 0; n <= 6; ++n) {
+        unsigned edges = n * (n - 1) / 2;
+        for (unsigned mask = 0; mask < (1u << edges); ++mask) {
+            NetworKit::Graph G(n);
+            unsigned bit = 0;
+            for (unsigned v = 1; v < n; ++v) {
+                for (unsigned u = 0; u < v; ++u, ++bit) {
+                    if (mask & (1u << bit)) {
+                        G.addEdge(v, u);
+                    }
+                }
+            }
+            SCOPED_TRACE(testing::Message() << "n=" << n << " mask=" << mask);
+            ASSERT_NO_FATAL_FAILURE(verify_recognizers(G, !contains_induced_path(G)));
+        }
+    }
+}
+
+TEST(CographRecognition, weighted_sparse_ids_and_reciprocal_arcs) {
+    for (bool directed : {false, true}) {
+        NetworKit::Graph G(21, true, directed, true);
+        for (auto v : {0, 1, 4, 7, 9, 10, 12, 14, 17, 18, 19, 20}) {
+            G.removeNode(v);
+        }
+        auto edge = [&](auto u, auto v) {
+            G.addEdge(u, v, 3.5);
+            if (directed) {
+                G.addEdge(v, u, -1.0);
+            }
+        };
+        edge(2, 3);
+        edge(3, 5);
+        verify_recognizers(G, true, true);
+        edge(5, 6);
+        verify_recognizers(G, false, true);
+    }
+}
+
+TEST(CographRecognition, frozen_nonneighbor_cell_split_by_a_later_pivot) {
+    // At pivot 0 in the order 0,2,1,3,4 the cell {3,4} is frozen together.
+    NetworKit::Graph G = build_graph(5, {{0, 2}, {2, 1}, {1, 3}}, false);
+    verify_recognizers(G, false);
+    NetworKit::Graph complement(5);
+    for (unsigned j = 1; j < 5; ++j) {
+        for (unsigned i = 0; i < j; ++i) {
+            if (!G.hasEdge(i, j)) {
+                complement.addEdge(i, j);
+            }
+        }
+    }
+    verify_recognizers(complement, false);
+}
+
+TEST(CographRecognition, incremental_insertion_figures_one_to_three) {
+    // Corneil-Perl-Stewart figures 1-3, a,...,f,x,z in insertion order.
+    auto G = build_graph(6, {{0, 1}, {0, 3}, {0, 4}, {0, 5}, {1, 3}, {1, 4},
+        {1, 5}, {2, 3}, {2, 4}, {2, 5}}, false);
+    verify_recognizers(G, true);
+    auto x = G.addNode();
+    for (auto v : {0, 3, 4, 5}) {
+        G.addEdge(v, x);
+    }
+    verify_recognizers(G, true);
+    auto z = G.addNode();
+    for (auto v : {0, 2, 3, 4, 5}) {
+        G.addEdge(v, z);
+    }
+    verify_path(G, {1, 0, z, 2});
+    verify_recognizers(G, false);
+}
+
+TEST(CographRecognition, habib_paul_appendix_figure_seven) {
+    // Reconstruct the graph from the series nodes in the published cotree.
+    auto G = build_graph(13, {{6, 10}, {1, 4}, {7, 9}, {5, 12}}, false);
+    for (auto v : {3, 1, 4, 8, 7, 9}) {
+        G.addEdge(0, v);
+    }
+    for (auto u : {3, 1, 4}) {
+        for (auto v : {8, 7, 9}) {
+            G.addEdge(u, v);
+        }
+    }
+    for (auto u : {6, 10, 0, 3, 1, 4, 8, 7, 9}) {
+        for (auto v : {11, 5, 12}) {
+            G.addEdge(u, v);
+        }
+    }
+    Koala::HabibPaulCographRecognition hp(G);
+    hp.run();
+    ASSERT_TRUE(hp.isCograph());
+    verify_factorizing_order(G, hp.getPermutation());
+    verify_cograph_cotree(G, hp.getCotree(), true);
+    verify_cograph_cotree(G, hp.getCanonicalCotree());
+}
+
+TEST(CographRecognition, residual_may_contain_nonconsecutive_twins) {
+    auto G = build_graph(5, {{0, 2}, {1, 2}, {2, 3}, {1, 4}}, false);
+    Koala::HabibPaulCographRecognition hp(G);
+    hp.run();
+    ASSERT_FALSE(hp.isCograph());
+    const auto &residual = hp.getResidualVertices();
+    ASSERT_EQ(residual.size(), 5);
+    auto a = std::find(residual.begin(), residual.end(), 0);
+    auto b = std::find(residual.begin(), residual.end(), 3);
+    ASSERT_NE(a, residual.end());
+    ASSERT_NE(b, residual.end());
+    EXPECT_GT(std::max(a, b) - std::min(a, b), 1);
+}
+
+TEST(CographRecognition, dahlhaus_verifies_adjacency_after_the_edge_count_matches) {
+    auto G = build_graph(5, {{1, 2}, {0, 3}, {1, 3}, {2, 3}, {0, 4}, {2, 4}}, false);
+    Koala::DahlhausCographRecognition rejected(G);
+    rejected.run();
+    EXPECT_FALSE(rejected.isCograph());
+
+    // The candidate cotree for G represents this six-edge cograph.
+    NetworKit::Graph candidate(G);
+    candidate.removeEdge(2, 4);
+    candidate.addEdge(3, 4);
+    ASSERT_EQ(candidate.numberOfEdges(), G.numberOfEdges());
+    Koala::DahlhausCographRecognition accepted(candidate);
+    accepted.run();
+    ASSERT_TRUE(accepted.isCograph());
+    verify_cograph_cotree(candidate, accepted.getCotree());
+}
+
+TEST(CographRecognition, empty_cotree_consumers) {
+    NetworKit::Graph G;
+    Koala::HabibPaulCographRecognition hp(G);
+    hp.run();
+    ASSERT_TRUE(hp.isCograph());
+    Koala::CographMaxClique clique(G, hp.cotree);
+    Koala::CographVertexColoring coloring(G, hp.cotree);
+    Koala::CographIndependentSet independent(G, hp.cotree);
+    Koala::CographPathwidth pathwidth(G, hp.cotree);
+    clique.run();
+    coloring.run();
+    independent.run();
+    pathwidth.run();
+    EXPECT_TRUE(clique.getMaxClique().empty());
+    EXPECT_TRUE(coloring.getColoring().empty());
+    EXPECT_TRUE(independent.getIndependentSet().empty());
+    EXPECT_EQ(pathwidth.getPathwidthSize(), 0);
+}
+
+TEST(CographRecognition, requires_simple_symmetric_adjacency) {
+    NetworKit::Graph asymmetric(2, false, true);
+    asymmetric.addEdge(0, 1);
+    EXPECT_THROW(Koala::HabibPaulCographRecognition{asymmetric}, std::runtime_error);
+    NetworKit::Graph loop(1);
+    loop.addEdge(0, 0);
+    EXPECT_THROW(Koala::HabibPaulCographRecognition{loop}, std::runtime_error);
+    NetworKit::Graph parallel(2);
+    parallel.addEdge(0, 1);
+    parallel.addEdge(0, 1);
+    EXPECT_THROW(Koala::HabibPaulCographRecognition{parallel}, std::runtime_error);
+}
+
+TEST(CographRecognition, high_degree_and_oversized_complement_branches) {
+    // All vertices of K_30 minus a matching are high. An additional isolated
+    // vertex makes the dense core an oversized nonneighbor component.
+    NetworKit::Graph G(30);
+    for (unsigned v = 0; v < 30; ++v) {
+        for (unsigned u = 0; u < v; ++u) {
+            if (u / 2 != v / 2) {
+                G.addEdge(u, v);
+            }
+        }
+    }
+    verify_recognizers(G, true);
+    G.addNode();
+    verify_recognizers(G, true);
+    G.removeEdge(0, 2);
+    verify_recognizers(G, false);
+}
 
 auto chordal_graphs = testing::Values(
     GraphRecognitionParameters{0, {}, true},

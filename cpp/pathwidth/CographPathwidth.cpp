@@ -58,6 +58,10 @@ void CographPathwidth::pathwidth() {
 
 void CographPathwidth::run() {
     hasRun = true;
+    if (graph.numberOfNodes() == 0) {
+        width = 0;
+        return;
+    }
     used.resize(cotree.upperNodeIdBound(), false);
     path.resize(cotree.upperNodeIdBound(), 0);
     subtree_sizes.resize(cotree.upperNodeIdBound(), 0);

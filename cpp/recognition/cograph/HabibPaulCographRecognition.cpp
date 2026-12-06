@@ -1,385 +1,294 @@
-#include <algorithm>
-#include <deque>
+#include <iterator>
 #include <list>
-#include <tuple>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "recognition/CographRecognition.hpp"
 
 namespace Koala {
 
-namespace {
+// Habib-Paul, algorithm 2. Each part occupies a fixed interval until a split.
+// The active list skips exhausted singleton parts but retains the current origin.
+class FactorizingPartition {
+    struct Part {
+        size_t begin, end;
+        size_t marked = 0;
+        NetworKit::node pivot = NetworKit::none;
+        std::list<size_t>::iterator active;
+    };
 
-struct PartitionPart {
-    std::list<NetworKit::node> vertices;
-    NetworKit::node pivot = NetworKit::none;
-    NetworKit::count amount = 0;
-    NetworKit::node division = NetworKit::none;
-    bool active = true;
-};
+ public:
+    explicit FactorizingPartition(const NetworKit::Graph &G)
+        : G(G), position(G.upperNodeIdBound()), owner(G.upperNodeIdBound(), 0) {
+        for (auto v : G.nodeRange()) {
+            position[v] = order.size();
+            order.push_back(v);
+        }
+        active.push_back(0);
+        parts.push_back({0, order.size(), 0, NetworKit::none, active.begin()});
+    }
 
-enum class TwinType : NetworKit::count {
-    FALSE_TWINS = 0,
-    TRUE_TWINS = 1,
-    NOT_TWINS = 2
-};
-
-using TwinOrder = std::tuple<NetworKit::node, NetworKit::node, NodeType>;
-
-struct PartitionRefinement {
-    std::vector<PartitionPart> parts;
-    std::list<NetworKit::node> order;
-    std::vector<std::list<NetworKit::node>::iterator> part_position;
-    std::vector<NetworKit::node> vertex_part;
-    std::vector<std::list<NetworKit::node>::iterator> vertex_position;
-    std::deque<NetworKit::node> unused_parts;
-    NetworKit::node left = NetworKit::none;
-    NetworKit::node right = NetworKit::none;
-    NetworKit::node origin = NetworKit::none;
-    NetworKit::count active_parts = 0;
-
-    explicit PartitionRefinement(const NetworKit::Graph &graph)
-            : vertex_part(graph.upperNodeIdBound(), NetworKit::none),
-              vertex_position(graph.upperNodeIdBound()) {
-        parts.emplace_back();
-        part_position.resize(1);
-        order.push_back(0);
-        part_position[0] = order.begin();
-        for (auto u : graph.nodeRange()) {
-            add_vertex(0, u);
-            if (origin == NetworKit::none) {
-                origin = u;
+    std::vector<NetworKit::node> compute() {
+        auto origin = order.front();
+        while (true) {
+            initialize(origin);
+            while (!unused.empty()) {
+                auto i = unused.back();
+                unused.pop_back();
+                auto pivot = order[parts[i].begin];
+                parts[i].pivot = pivot;
+                refine(pivot, false);
             }
-        }
-        active_parts = graph.numberOfNodes() == 0 ? 0 : 1;
-        left = right = 0;
-    }
-
-    NetworKit::node add_part_after(NetworKit::node part) {
-        NetworKit::node new_part = parts.size();
-        parts.emplace_back();
-        part_position.push_back(order.insert(std::next(part_position[part]), new_part));
-        return new_part;
-    }
-
-    void add_vertex(NetworKit::node part, NetworKit::node v) {
-        parts[part].vertices.push_back(v);
-        vertex_part[v] = part;
-        vertex_position[v] = std::prev(parts[part].vertices.end());
-    }
-
-    void move_vertex(NetworKit::node v, NetworKit::node part) {
-        auto old_part = vertex_part[v];
-        parts[old_part].vertices.erase(vertex_position[v]);
-        if (parts[old_part].pivot == v) {
-            parts[old_part].pivot = NetworKit::none;
-        }
-        add_vertex(part, v);
-    }
-
-    void erase_part(NetworKit::node part) {
-        if (!parts[part].active) {
-            return;
-        }
-        order.erase(part_position[part]);
-        parts[part].active = false;
-        parts[part].division = NetworKit::none;
-        parts[part].amount = 0;
-    }
-
-    NetworKit::node previous_part(NetworKit::node part) const {
-        if (part == NetworKit::none || part_position[part] == order.begin()) {
-            return NetworKit::none;
-        }
-        return *std::prev(part_position[part]);
-    }
-
-    NetworKit::node next_part(NetworKit::node part) const {
-        if (part == NetworKit::none) {
-            return NetworKit::none;
-        }
-        auto next = std::next(part_position[part]);
-        return next == order.end() ? NetworKit::none : *next;
-    }
-
-    void check_bound(NetworKit::node &bound, bool left_side) {
-        auto origin_part = vertex_part[origin];
-        auto candidate = left_side ? next_part(bound) : previous_part(bound);
-        if (origin_part != bound && candidate != NetworKit::none
-                && parts[candidate].vertices.size() > 1) {
-            bound = candidate;
-        }
-        candidate = left_side ? previous_part(bound) : next_part(bound);
-        while (candidate != NetworKit::none && parts[bound].vertices.size() <= 1) {
-            bound = candidate;
-            candidate = left_side ? previous_part(bound) : next_part(bound);
+            auto at = parts[owner[origin]].active;
+            while (at != active.begin() && singleton(*std::prev(at))) {
+                active.erase(std::prev(at));
+            }
+            while (std::next(at) != active.end() && singleton(*std::next(at))) {
+                active.erase(std::next(at));
+            }
+            if (active.size() == 1) {
+                return std::move(order);
+            }
+            if (at == active.begin()) {
+                origin = parts[*std::next(at)].pivot;
+            } else if (std::next(at) == active.end()) {
+                origin = parts[*std::prev(at)].pivot;
+            } else {
+                auto left = parts[*std::prev(at)].pivot;
+                auto right = parts[*std::next(at)].pivot;
+                origin = G.hasEdge(left, right) ? left : right;
+            }
+            active.erase(at);
         }
     }
-};
 
-bool adjacent_by_scan(const NetworKit::Graph &graph, NetworKit::node u, NetworKit::node v) {
-    if (u == NetworKit::none || v == NetworKit::none) {
-        return false;
-    }
-    if (graph.degree(u) > graph.degree(v)) {
-        std::swap(u, v);
-    }
-    for (auto w : graph.neighborRange(u)) {
-        if (w == v) {
-            return true;
-        }
-    }
-    return false;
-}
+ private:
+    const NetworKit::Graph &G;
+    std::vector<NetworKit::node> order;
+    std::vector<size_t> position, owner;
+    std::list<size_t> active;
+    std::vector<Part> parts;
+    std::vector<size_t> unused;
 
-void split_origin_part(PartitionRefinement &P, const NetworKit::Graph &graph) {
-    auto H = P.vertex_part[P.origin];
-    if (P.parts[H].vertices.size() <= 1) {
-        return;
-    }
-    P.left = P.right = H;
-    if (P.parts[H].pivot == NetworKit::none) {
-        P.parts[H].pivot = P.parts[H].vertices.front();
-    }
-    auto neighbours = P.add_part_after(H);
-    for (auto v : graph.neighborRange(P.origin)) {
-        if (P.vertex_part[v] == H) {
-            P.move_vertex(v, neighbours);
-        }
-    }
-    if (P.parts[neighbours].vertices.empty()) {
-        P.erase_part(neighbours);
-    } else {
-        P.active_parts++;
-        P.unused_parts.push_back(neighbours);
+    bool singleton(size_t i) const {
+        return parts[i].end - parts[i].begin == 1;
     }
 
-    if (P.parts[H].vertices.size() > 1) {
-        auto singleton = P.add_part_after(H);
-        P.move_vertex(P.origin, singleton);
-        P.parts[singleton].pivot = P.origin;
-        P.active_parts++;
-        P.unused_parts.push_back(H);
-        P.left = P.right = singleton;
+    void mark(NetworKit::node v) {
+        auto &part = parts[owner[v]];
+        auto last = part.end - ++part.marked;
+        position[order[last]] = position[v];
+        std::swap(order[last], order[position[v]]);
+        position[v] = last;
     }
-    P.check_bound(P.left, true);
-    P.check_bound(P.right, false);
-}
 
-void refine_with_pivot(
-        PartitionRefinement &P, const NetworKit::Graph &graph, NetworKit::node H) {
-    if (!P.parts[H].active || P.parts[H].vertices.empty()) {
-        return;
-    }
-    if (P.parts[H].pivot == NetworKit::none) {
-        P.parts[H].pivot = P.parts[H].vertices.front();
-    }
-    auto pivot = P.parts[H].pivot;
-    for (auto v : graph.neighborRange(pivot)) {
-        auto part = P.vertex_part[v];
-        if (part != H && part != NetworKit::none && P.parts[part].active) {
-            P.parts[part].amount++;
+    size_t split(size_t i) {
+        auto end = parts[i].end;
+        auto cut = end - parts[i].marked;
+        parts[i].marked = 0;
+        if (cut == parts[i].begin || cut == end) {
+            return i;
         }
-    }
-    for (auto v : graph.neighborRange(pivot)) {
-        auto part = P.vertex_part[v];
-        if (part == H || part == NetworKit::none || !P.parts[part].active
-                || P.parts[part].vertices.size() <= P.parts[part].amount) {
-            continue;
+        auto right = parts.size();
+        auto it = active.insert(std::next(parts[i].active), right);
+        parts.push_back({cut, end, 0, NetworKit::none, it});
+        parts[i].end = cut;
+        for (auto j = cut; j < end; ++j) {
+            owner[order[j]] = right;
         }
-        if (P.parts[part].division == NetworKit::none) {
-            if (P.parts[part].vertices.size() == 1) {
+        return right;
+    }
+
+    void refine(NetworKit::node pivot, bool own_part) {
+        std::vector<size_t> touched;
+        auto home = owner[pivot];
+        for (auto v : G.neighborRange(pivot)) {
+            auto i = owner[v];
+            if ((i == home) != own_part || singleton(i)) {
                 continue;
             }
-            P.parts[part].division = P.add_part_after(part);
-            P.active_parts++;
-        }
-        auto division = P.parts[part].division;
-        if (P.parts[part].pivot == v) {
-            P.unused_parts.push_back(part);
-            P.parts[division].pivot = v;
-        }
-        P.move_vertex(v, division);
-        P.parts[part].amount--;
-    }
-
-    for (auto v : graph.neighborRange(pivot)) {
-        auto part = P.vertex_part[v];
-        if (part == NetworKit::none || !P.parts[part].active) {
-            continue;
-        }
-        P.parts[part].amount = 0;
-        auto previous = P.previous_part(part);
-        if (part != H && part != P.order.front() && previous != NetworKit::none
-                && P.parts[previous].division == part) {
-            P.parts[previous].division = NetworKit::none;
-            P.parts[previous].amount = 0;
-            if (P.parts[previous].vertices.empty()) {
-                P.erase_part(previous);
-                P.active_parts--;
+            if (parts[i].marked == 0) {
+                touched.push_back(i);
             }
-            if (P.parts[part].pivot == NetworKit::none) {
-                P.unused_parts.push_back(part);
+            mark(v);
+        }
+        for (auto i : touched) {
+            auto right = split(i);
+            if (i == right) {
+                continue;
+            }
+            // Procedure 4. A used pivot stays with its half. The old
+            // unused half already has one entry on the stack.
+            auto previous = parts[i].pivot;
+            if (previous != NetworKit::none && owner[previous] == right) {
+                parts[right].pivot = previous;
+                parts[i].pivot = NetworKit::none;
+                unused.push_back(i);
+            } else {
+                unused.push_back(right);
             }
         }
     }
-}
 
-void choose_new_origin(PartitionRefinement &P, const NetworKit::Graph &graph) {
-    auto origin_part = P.vertex_part[P.origin];
-    auto left_pivot = P.parts[P.left].pivot;
-    auto right_pivot = P.parts[P.right].pivot;
-    P.origin = P.right == origin_part || (P.left != origin_part
-            && adjacent_by_scan(graph, left_pivot, right_pivot)) ? left_pivot : right_pivot;
-}
-
-std::vector<NetworKit::node> factorizing_permutation(const NetworKit::Graph &graph) {
-    PartitionRefinement P(graph);
-    while (P.active_parts < graph.numberOfNodes()) {
-        split_origin_part(P, graph);
-        while (!P.unused_parts.empty()) {
-            auto H = P.unused_parts.front();
-            P.unused_parts.pop_front();
-            refine_with_pivot(P, graph, H);
-            P.check_bound(P.left, true);
-            P.check_bound(P.right, false);
-        }
-        choose_new_origin(P, graph);
-    }
-
-    std::vector<NetworKit::node> permutation;
-    permutation.reserve(graph.numberOfNodes());
-    for (auto part : P.order) {
-        if (!P.parts[part].vertices.empty()) {
-            permutation.push_back(P.parts[part].vertices.front());
+    void initialize(NetworKit::node origin) {
+        auto i = owner[origin];
+        parts[i].pivot = origin;
+        refine(origin, true);
+        // Procedure 3 orders nonneighbors, origin, then neighbors.
+        mark(origin);
+        auto middle = split(i);
+        if (middle != i) {
+            parts[middle].pivot = origin;
+            parts[i].pivot = NetworKit::none;
+            unused.push_back(i);
         }
     }
+};
+
+// Algorithm 5 needs sorted neighborhoods in the surviving induced graph.
+// Reverse incidence iterators allow deletion of a twin in time O(degree).
+struct TwinIncidence {
+    NetworKit::node vertex;
+    std::list<TwinIncidence>::iterator reverse;
+};
+
+class TwinReduction {
+ public:
+    explicit TwinReduction(const NetworKit::Graph &G) : adj(G.upperNodeIdBound()) {
+        // Larger endpoints arrive in ascending order. Prepend the reverse
+        // incidences in descending order of the smaller endpoint.
+        for (auto v : G.nodeRange()) {
+            for (auto u : G.neighborRange(v)) {
+                if (u < v) {
+                    adj[u].push_back({v, {}});
+                }
+            }
+        }
+        for (size_t u = adj.size(); u-- > 0;) {
+            for (auto arc = adj[u].begin(); arc != adj[u].end(); ++arc) {
+                arc->reverse = adj[arc->vertex].insert(adj[arc->vertex].begin(), {u, arc});
+            }
+        }
+    }
+
+    NodeType twins(NetworKit::node u, NetworKit::node v) const {
+        if (adj[u].size() != adj[v].size()) {
+            return NodeType::UNKNOWN;
+        }
+        auto a = adj[u].begin();
+        auto b = adj[v].begin();
+        bool adjacent = false;
+        while (a != adj[u].end() || b != adj[v].end()) {
+            if (a != adj[u].end() && a->vertex == v) {
+                adjacent = true;
+                ++a;
+            } else if (b != adj[v].end() && b->vertex == u) {
+                ++b;
+            } else if (a == adj[u].end() || b == adj[v].end() || a->vertex != b->vertex) {
+                return NodeType::UNKNOWN;
+            } else {
+                ++a;
+                ++b;
+            }
+        }
+        return adjacent ? NodeType::COMPLEMENT_NODE : NodeType::UNION_NODE;
+    }
+
+    void erase(NetworKit::node u) {
+        for (auto &arc : adj[u]) {
+            adj[arc.vertex].erase(arc.reverse);
+        }
+        adj[u].clear();
+    }
+
+ private:
+    std::vector<std::list<TwinIncidence>> adj;
+};
+
+void HabibPaulCographRecognition::run() {
+    hasRun = false;
+    cotree.clear();
+    permutation.clear();
+    residual.clear();
+    if (graph.numberOfNodes() != 0) {
+        permutation = FactorizingPartition(graph).compute();
+        TwinReduction reduction(graph);
+        Cotree binary;
+        std::vector<std::pair<NetworKit::node, NetworKit::node>> prefix;
+        // The processed prefix has no consecutive twins. A contraction can
+        // expose a new pair only at its right boundary (theorem 26).
+        for (auto v : permutation) {
+            auto root = binary.add(NodeType::LEAF, v);
+            while (!prefix.empty()) {
+                auto [u, other] = prefix.back();
+                auto type = reduction.twins(u, v);
+                if (type == NodeType::UNKNOWN) {
+                    break;
+                }
+                reduction.erase(u);
+                auto parent = binary.add(type);
+                binary.addChild(parent, other);
+                binary.addChild(parent, root);
+                root = parent;
+                prefix.pop_back();
+            }
+            prefix.emplace_back(v, root);
+        }
+        if (prefix.size() == 1) {
+            // Section 5's binary series-parallel tree records one internal
+            // node per contraction. Library consumers use this binary form.
+            binary.setRoot(prefix.back().second);
+            cotree = std::move(binary);
+        } else {
+            for (const auto &entry : prefix) {
+                residual.push_back(entry.first);
+            }
+        }
+    }
+    cotree.prepared = graph.numberOfNodes() == 0 || cotree.getRoot() != NetworKit::none;
+    is_cograph = cotree.prepared ? State::COGRAPH : State::NOT_COGRAPH;
+    hasRun = true;
+}
+
+const std::vector<NetworKit::node> &HabibPaulCographRecognition::getPermutation() const {
+    assureFinished();
     return permutation;
 }
 
-bool same_neighborhood(
-        const NetworKit::Graph &graph, NetworKit::node u, NetworKit::node v,
-        std::vector<NetworKit::count> &used, NetworKit::count marker, bool adjacent) {
-    if (u == NetworKit::none || v == NetworKit::none || graph.degree(u) != graph.degree(v)) {
-        return false;
+const std::vector<NetworKit::node> &HabibPaulCographRecognition::getResidualVertices() const {
+    if (isCograph()) {
+        throw std::logic_error("A residual obstruction is available after rejection");
     }
-    NetworKit::count common = 0;
-    bool saw_v = false, saw_u = false;
-    for (auto w : graph.neighborRange(u)) {
-        if (adjacent && w == v) {
-            saw_v = true;
-            continue;
-        }
-        used[w] = marker;
-        common++;
-    }
-    for (auto w : graph.neighborRange(v)) {
-        if (adjacent && w == u) {
-            saw_u = true;
-            continue;
-        }
-        if (used[w] != marker) {
-            return false;
-        }
-        common--;
-    }
-    return common == 0 && (!adjacent || (saw_v && saw_u));
+    return residual;
 }
 
-NodeType twins(
-        const NetworKit::Graph &graph, NetworKit::node u, NetworKit::node v,
-        std::vector<NetworKit::count> &used, NetworKit::count &marker) {
-    if (same_neighborhood(graph, u, v, used, ++marker, true)) {
-        return NodeType::COMPLEMENT_NODE;
+Cotree HabibPaulCographRecognition::getCanonicalCotree() const {
+    const auto &binary = getCotree();
+    Cotree result;
+    std::vector<std::pair<NetworKit::node, NetworKit::node>> stack;
+    if (binary.getRoot() != NetworKit::none) {
+        stack.emplace_back(binary.getRoot(), NetworKit::none);
     }
-    if (same_neighborhood(graph, u, v, used, ++marker, false)) {
-        return NodeType::UNION_NODE;
-    }
-    return NodeType::UNKNOWN;
-}
-
-void build_cotree(
-        Cotree &cotree, std::vector<TwinOrder> order,
-        NetworKit::count upper_node_id_bound) {
-    std::reverse(order.begin(), order.end());
-    cotree.clear();
-    cotree.prepared = true;
-    if (order.empty()) {
-        return;
-    }
-
-    const NetworKit::node n = order.size() + upper_node_id_bound - 1;
-    cotree.reserve(2 * n);
-    auto root = cotree.add(NodeType::UNION_NODE);
-    cotree.setRoot(root);
-
-    std::vector<NetworKit::node> leaf(upper_node_id_bound, NetworKit::none);
-    auto first = std::get<0>(order[0]);
-    leaf[first] = cotree.add(NodeType::LEAF, first);
-    cotree.addChild(root, leaf[first]);
-
-    for (NetworKit::index i = 1; i < order.size(); ++i) {
-        auto [removed, existing, node_type] = order[i];
-        auto parent = cotree.getNode(leaf[existing]).parent;
-        auto internal = cotree.add(node_type);
-
-        cotree.replaceChild(parent, leaf[existing], internal);
-        leaf[removed] = cotree.add(NodeType::LEAF, removed);
-        cotree.addChild(internal, leaf[existing]);
-        cotree.addChild(internal, leaf[removed]);
-    }
-}
-
-}  // namespace
-
-void HabibPaulCographRecognition::run() {
-    hasRun = true;
-    cotree.clear();
-    if (graph.numberOfNodes() == 0) {
-        is_cograph = State::COGRAPH;
-        return;
-    }
-
-    auto permutation = factorizing_permutation(graph);
-    NetworKit::Graph working_graph(graph);
-    std::list<NetworKit::node> remaining;
-    remaining.push_back(NetworKit::none);
-    remaining.insert(remaining.end(), permutation.begin(), permutation.end());
-    remaining.push_back(NetworKit::none);
-
-    std::vector<TwinOrder> order;
-    std::vector<NetworKit::count> used(graph.upperNodeIdBound(), 0);
-    NetworKit::count marker = 0, removed = 0;
-    auto z = std::next(remaining.begin());
-    while (z != std::prev(remaining.end())) {
-        auto previous = std::prev(z);
-        auto next = std::next(z);
-        auto twin_type = twins(working_graph, *z, *previous, used, marker);
-        if (twin_type != NodeType::UNKNOWN) {
-            order.emplace_back(*previous, *z, twin_type);
-            working_graph.removeNode(*previous);
-            remaining.erase(previous);
-            removed++;
-            continue;
+    while (!stack.empty()) {
+        auto [v, parent] = stack.back();
+        stack.pop_back();
+        const auto &node = binary.getNode(v);
+        if (parent == NetworKit::none || result.getNode(parent).type != node.type) {
+            auto child = result.add(node.type, node.number);
+            if (parent == NetworKit::none) {
+                result.setRoot(child);
+            } else {
+                result.addChild(parent, child);
+            }
+            parent = child;
         }
-        twin_type = twins(working_graph, *z, *next, used, marker);
-        if (twin_type != NodeType::UNKNOWN) {
-            order.emplace_back(*z, *next, twin_type);
-            working_graph.removeNode(*z);
-            z = remaining.erase(z);
-            removed++;
-        } else {
-            ++z;
+        for (auto w = node.first_child; w != NetworKit::none; w = binary.getNode(w).next_sibling) {
+            stack.emplace_back(w, parent);
         }
     }
-
-    if (removed == graph.numberOfNodes() - 1) {
-        is_cograph = State::COGRAPH;
-        order.emplace_back(*std::next(remaining.begin()), NetworKit::none, NodeType::UNKNOWN);
-        build_cotree(cotree, order, graph.upperNodeIdBound());
-    } else {
-        is_cograph = State::NOT_COGRAPH;
-    }
+    result.prepared = true;
+    return result;
 }
 
-}  // namespace Koala
+} /* namespace Koala */

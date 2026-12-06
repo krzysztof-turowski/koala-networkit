@@ -68,6 +68,10 @@ void CographMaxClique::add_to_set() {
 
 void CographMaxClique::run() {
     max_clique.clear();
+    if (graph->numberOfNodes() == 0) {
+        hasRun = true;
+        return;
+    }
     subgraph_clique_size.assign(cotree.upperNodeIdBound(), 0);
     used.assign(cotree.upperNodeIdBound(), false);
     st.push(cotree.getRoot());
