@@ -36,9 +36,9 @@ class FactorizingPartition {
             while (!unused.empty()) {
                 auto i = unused.back();
                 unused.pop_back();
-                auto pivot = order[parts[i].begin];
-                parts[i].pivot = pivot;
-                refine(pivot, false);
+                auto y = order[parts[i].begin];
+                parts[i].pivot = y;
+                refine(y, false);
             }
             auto at = parts[owner[origin]].active;
             while (at != active.begin() && singleton(*std::prev(at))) {
@@ -55,9 +55,9 @@ class FactorizingPartition {
             } else if (std::next(at) == active.end()) {
                 origin = parts[*std::prev(at)].pivot;
             } else {
-                auto left = parts[*std::prev(at)].pivot;
-                auto right = parts[*std::next(at)].pivot;
-                origin = G.hasEdge(left, right) ? left : right;
+                auto z_l = parts[*std::prev(at)].pivot;
+                auto z_r = parts[*std::next(at)].pivot;
+                origin = G.hasEdge(z_l, z_r) ? z_l : z_r;
             }
             active.erase(at);
         }
@@ -131,15 +131,15 @@ class FactorizingPartition {
         }
     }
 
-    void initialize(NetworKit::node origin) {
-        auto i = owner[origin];
-        parts[i].pivot = origin;
-        refine(origin, true);
+    void initialize(NetworKit::node x) {
+        auto i = owner[x];
+        parts[i].pivot = x;
+        refine(x, true);
         // Procedure 3 orders nonneighbors, origin, then neighbors.
-        mark(origin);
+        mark(x);
         auto middle = split(i);
         if (middle != i) {
-            parts[middle].pivot = origin;
+            parts[middle].pivot = x;
             parts[i].pivot = NetworKit::none;
             unused.push_back(i);
         }
@@ -218,22 +218,22 @@ void HabibPaulCographRecognition::run() {
         std::vector<std::pair<NetworKit::node, NetworKit::node>> prefix;
         // The processed prefix has no consecutive twins. A contraction can
         // expose a new pair only at its right boundary (theorem 26).
-        for (auto v : permutation) {
-            auto root = binary.add(NodeType::LEAF, v);
+        for (auto z : permutation) {
+            auto root = binary.add(NodeType::LEAF, z);
             while (!prefix.empty()) {
-                auto [u, other] = prefix.back();
-                auto type = reduction.twins(u, v);
+                auto [prec_z, other] = prefix.back();
+                auto type = reduction.twins(prec_z, z);
                 if (type == NodeType::UNKNOWN) {
                     break;
                 }
-                reduction.erase(u);
+                reduction.erase(prec_z);
                 auto parent = binary.add(type);
                 binary.addChild(parent, other);
                 binary.addChild(parent, root);
                 root = parent;
                 prefix.pop_back();
             }
-            prefix.emplace_back(v, root);
+            prefix.emplace_back(z, root);
         }
         if (prefix.size() == 1) {
             // Section 5's binary series-parallel tree records one internal

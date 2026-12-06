@@ -32,12 +32,12 @@ int run_algorithm(NetworKit::Graph &G, bool verbose = false) {
     return static_cast<int>(algorithm.getState());
 }
 
-enum class Algorithm : uint32_t { ALL, BCHP, CSP, DAHLHAUS, HABIB_PAUL };
+enum class Algorithm : uint32_t { ALL, BCHP, CPS, DAHLHAUS, HABIB_PAUL };
 
 std::map<std::string, Algorithm> ALGORITHM = {
     { "all", Algorithm::ALL },
     { "BCHP", Algorithm::BCHP },
-    { "CSP", Algorithm::CSP },
+    { "CPS", Algorithm::CPS },
     { "Dahlhaus", Algorithm::DAHLHAUS },
     { "HabibPaul", Algorithm::HABIB_PAUL }
 };
@@ -48,7 +48,7 @@ int choose_algorithm(NetworKit::Graph &G, Algorithm algorithm) {
         std::set<int> states;
         states.insert(run_algorithm<Koala::BretscherCorneilHabibPaulCographRecognition>(G, true));
         states.insert(
-            run_algorithm<Koala::CorneilStewartPerlCographRecognition>(G, true) != 1 ? 2 : 1);
+            run_algorithm<Koala::CorneilPerlStewartCographRecognition>(G, true) != 1 ? 2 : 1);
         states.insert(run_algorithm<Koala::DahlhausCographRecognition>(G, true));
         states.insert(run_algorithm<Koala::HabibPaulCographRecognition>(G, true));
         assert(states.size() == 1);
@@ -56,8 +56,8 @@ int choose_algorithm(NetworKit::Graph &G, Algorithm algorithm) {
     }
     case Algorithm::BCHP:
         return run_algorithm<Koala::BretscherCorneilHabibPaulCographRecognition>(G);
-    case Algorithm::CSP:
-        return run_algorithm<Koala::CorneilStewartPerlCographRecognition>(G);
+    case Algorithm::CPS:
+        return run_algorithm<Koala::CorneilPerlStewartCographRecognition>(G);
     case Algorithm::DAHLHAUS:
         return run_algorithm<Koala::DahlhausCographRecognition>(G);
     case Algorithm::HABIB_PAUL:

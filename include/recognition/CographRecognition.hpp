@@ -65,7 +65,7 @@ class BretscherCorneilHabibPaulCographRecognition : public CographRecognition {
 };
 
 /** Corneil, Perl and Stewart (1985), incremental cotree construction. */
-class CorneilStewartPerlCographRecognition : public CographRecognition {
+class CorneilPerlStewartCographRecognition : public CographRecognition {
  public:
     using CographRecognition::CographRecognition;
     /** Insert vertices in order, stopping at the first rejected insertion. */
@@ -75,18 +75,17 @@ class CorneilStewartPerlCographRecognition : public CographRecognition {
     const Cotree &getAcceptedPrefixCotree() const;
 
  private:
-    struct InsertionState;
+    std::vector<NetworKit::node> leaves;
+    std::vector<bool> marked;
+    std::vector<NetworKit::count> full;
+    std::vector<NetworKit::node> last_full;
 
-    void initialize_cotree(
-        InsertionState &state, NetworKit::node u, NetworKit::node v, bool adjacent);
-    bool insert(
-        InsertionState &state, NetworKit::node x, const std::vector<NetworKit::node> &neighbors);
-    NetworKit::node add_leaf(InsertionState &state, NetworKit::node x);
-    std::vector<NetworKit::node> mark(
-        InsertionState &state, const std::vector<NetworKit::node> &neighbors);
-    NetworKit::node find_lowest(
-        InsertionState &state, const std::vector<NetworKit::node> &touched);
-    void attach(const InsertionState &state, NetworKit::node u, NetworKit::node leaf);
+    void initialize_cotree(NetworKit::node v_1, NetworKit::node v_2, bool adjacent);
+    bool insert(NetworKit::node x, const std::vector<NetworKit::node> &neighbors);
+    NetworKit::node add_leaf(NetworKit::node x);
+    std::vector<NetworKit::node> mark(const std::vector<NetworKit::node> &neighbors);
+    NetworKit::node find_lowest(const std::vector<NetworKit::node> &touched);
+    void attach(NetworKit::node u, NetworKit::node leaf);
 };
 
 /** Sequential execution of Dahlhaus (1995), section 3. */
@@ -98,18 +97,20 @@ class DahlhausCographRecognition : public CographRecognition {
 
  private:
     struct Branch;
-    struct DecompositionState;
+    std::vector<bool> member, neighbor;
+    std::vector<NetworKit::count> degree;
+    std::vector<NetworKit::node> index;
+    std::vector<NetworKit::index> level;
 
     bool build_cotree();
-    bool decompose(DecompositionState &state, const Branch &branch);
-    bool large_component(DecompositionState &state, const Branch &branch, std::size_t bound);
-    std::vector<Branch> pivot_branches(
-        DecompositionState &state, const Branch &branch, NetworKit::node pivot);
+    bool verify_cotree(std::vector<NetworKit::node> &leaf) const;
+    bool decompose(const Branch &branch);
+    bool large_component(const Branch &branch, std::size_t bound);
+    std::vector<Branch> pivot_branches(const Branch &branch, NetworKit::node v);
     NetworKit::node choose_pivot(
-        DecompositionState &state, const std::vector<NetworKit::node> &vertices,
-        std::size_t low, std::size_t high);
+        const std::vector<NetworKit::node> &vertices, std::size_t low, std::size_t high);
     std::vector<std::vector<NetworKit::node>> components(
-        DecompositionState &state, const std::vector<NetworKit::node> &vertices, bool complement);
+        const std::vector<NetworKit::node> &vertices, bool complement);
     NetworKit::node attach(
         NodeType type, NetworKit::node parent, NetworKit::node number = NetworKit::none);
 };

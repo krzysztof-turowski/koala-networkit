@@ -11,7 +11,7 @@ koala_add_module(recognition
 
 koala_add_module(cograph
     CographRecognition.cpp
-    cograph/CorneilStewartPerlCographRecognition.cpp
+    cograph/CorneilPerlStewartCographRecognition.cpp
     cograph/BretscherCorneilHabibPaulCographRecognition.cpp
     cograph/DahlhausCographRecognition.cpp
     cograph/HabibPaulCographRecognition.cpp

@@ -22,11 +22,12 @@ namespace Koala {
 static std::array<NetworKit::node, 4> report_path(
     const NetworKit::Graph &G, const Traversal::LexBFSSliceOrder &order, bool complement,
     size_t i, size_t previous, size_t current, std::vector<bool> &marked) {
-    auto v = order.vertices[i], a = order.vertices[previous], b = order.vertices[current];
+    auto v = order.vertices[i];
+    auto v_j = order.vertices[previous], v_j_plus_1 = order.vertices[current];
     auto first = order.nonneighbor_cells[i].front();
     auto w = NetworKit::none, y = NetworKit::none;
     // In the complement the two set differences inside S^A(v) exchange roles.
-    auto left = complement ? b : a, right = complement ? a : b;
+    auto left = complement ? v_j_plus_1 : v_j, right = complement ? v_j : v_j_plus_1;
     for (auto u : G.neighborRange(right)) {
         marked[u] = true;
     }
@@ -43,7 +44,7 @@ static std::array<NetworKit::node, 4> report_path(
         }
         marked[u] = false;
     }
-    for (auto u : G.neighborRange(b)) {
+    for (auto u : G.neighborRange(v_j_plus_1)) {
         marked[u] = true;
         if (!complement && first <= order.rank[u] && order.rank[u] < current
             && (y == NetworKit::none || order.rank[y] < order.rank[u])) {
@@ -51,7 +52,7 @@ static std::array<NetworKit::node, 4> report_path(
         }
     }
     if (complement) {
-        // Each skipped vertex costs one original edge of b.
+        // Each skipped vertex costs one original edge of v_j_plus_1.
         for (size_t j = current; j-- > first;) {
             if (!marked[order.vertices[j]]) {
                 y = order.vertices[j];
@@ -62,11 +63,11 @@ static std::array<NetworKit::node, 4> report_path(
     assert(w != NetworKit::none && y != NetworKit::none);
     std::array<NetworKit::node, 4> path;
     if (order.rank[y] >= first) {
-        path = {v, w, y, b};
+        path = {v, w, y, v_j_plus_1};
     } else if (G.hasEdge(w, y) != complement) {
-        path = {a, w, y, b};
+        path = {v_j, w, y, v_j_plus_1};
     } else {
-        path = {y, v, w, a};
+        path = {y, v, w, v_j};
     }
     if (complement) {
         return {path[2], path[0], path[3], path[1]};
@@ -116,11 +117,11 @@ static std::optional<std::array<NetworKit::node, 4>> check_neighborhoods(
 // of each pivot. The first representatives determine its parent's label when
 // the lengths tie. Build from the root down, flattening like operations.
 static void build_cotree(
-    const NetworKit::Graph &G, const Traversal::LexBFSSliceOrder &plus,
-    const Traversal::LexBFSSliceOrder &minus, Cotree &tree) {
+    const NetworKit::Graph &G, const Traversal::LexBFSSliceOrder &sigma_2,
+    const Traversal::LexBFSSliceOrder &sigma_1, Cotree &tree) {
     std::vector<std::pair<NetworKit::node, NetworKit::node>> stack;
-    if (!plus.vertices.empty()) {
-        stack.emplace_back(plus.vertices.front(), NetworKit::none);
+    if (!sigma_2.vertices.empty()) {
+        stack.emplace_back(sigma_2.vertices.front(), NetworKit::none);
     }
     auto attach = [&](NodeType type, NetworKit::node parent, NetworKit::node number) {
         auto child = tree.add(type, number);
@@ -134,17 +135,17 @@ static void build_cotree(
     while (!stack.empty()) {
         auto [v, parent] = stack.back();
         stack.pop_back();
-        const auto &zeros = plus.nonneighbor_cells[plus.rank[v]];
-        const auto &ones = minus.nonneighbor_cells[minus.rank[v]];
+        const auto &zeros = sigma_2.nonneighbor_cells[sigma_2.rank[v]];
+        const auto &ones = sigma_1.nonneighbor_cells[sigma_1.rank[v]];
         auto z = zeros.size(), o = ones.size();
         bool join = o > z || (o == z && z != 0
-            && G.hasEdge(plus.vertices[zeros.front()], minus.vertices[ones.front()]));
+            && G.hasEdge(sigma_2.vertices[zeros.front()], sigma_1.vertices[ones.front()]));
         while (z + o != 0) {
             auto type = join ? NodeType::COMPLEMENT_NODE : NodeType::UNION_NODE;
             if (parent == NetworKit::none || tree.getNode(parent).type != type) {
                 parent = attach(type, parent, NetworKit::none);
             }
-            auto representative = join ? minus.vertices[ones[--o]] : plus.vertices[zeros[--z]];
+            auto representative = join ? sigma_1.vertices[ones[--o]] : sigma_2.vertices[zeros[--z]];
             stack.emplace_back(representative, parent);
             join = !join;
         }
@@ -160,18 +161,18 @@ void BretscherCorneilHabibPaulCographRecognition::run() {
     for (auto v : graph.nodeRange()) {
         ties.push_back(v);
     }
-    auto initial = Traversal::LexBFS(graph, ties);
-    auto minus = Traversal::LexBFSWithSlices(graph, initial, true);
-    auto plus = Traversal::LexBFSWithSlices(graph, minus.vertices);
-    auto obstruction = check_neighborhoods(graph, minus, true);
+    auto tau = Traversal::LexBFS(graph, ties);
+    auto sigma_1 = Traversal::LexBFSWithSlices(graph, tau, true);
+    auto sigma_2 = Traversal::LexBFSWithSlices(graph, sigma_1.vertices);
+    auto obstruction = check_neighborhoods(graph, sigma_1, true);
     if (!obstruction) {
-        obstruction = check_neighborhoods(graph, plus, false);
+        obstruction = check_neighborhoods(graph, sigma_2, false);
     }
     if (obstruction) {
         path = *obstruction;
         is_cograph = State::NOT_COGRAPH;
     } else {
-        build_cotree(graph, plus, minus, cotree);
+        build_cotree(graph, sigma_2, sigma_1, cotree);
         is_cograph = State::COGRAPH;
     }
     hasRun = true;

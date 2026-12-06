@@ -85,7 +85,7 @@ void CographRecognitionTest(GraphRecognitionParameters parameters) {
 }
 
 class CographBCHPRecognitionTest : public testing::TestWithParam<GraphRecognitionParameters> { };
-class CographCSPRecognitionTest : public testing::TestWithParam<GraphRecognitionParameters> { };
+class CographCPSRecognitionTest : public testing::TestWithParam<GraphRecognitionParameters> { };
 class CographDahlhausRecognitionTest
     : public testing::TestWithParam<GraphRecognitionParameters> { };
 class CographHabibPaulRecognitionTest
@@ -95,8 +95,8 @@ TEST_P(CographBCHPRecognitionTest, test_cographs) {
     CographRecognitionTest<Koala::BretscherCorneilHabibPaulCographRecognition>(GetParam());
 }
 
-TEST_P(CographCSPRecognitionTest, test_cographs) {
-    CographRecognitionTest<Koala::CorneilStewartPerlCographRecognition>(GetParam());
+TEST_P(CographCPSRecognitionTest, test_cographs) {
+    CographRecognitionTest<Koala::CorneilPerlStewartCographRecognition>(GetParam());
 }
 
 TEST_P(CographDahlhausRecognitionTest, test_cographs) {
@@ -108,7 +108,7 @@ TEST_P(CographHabibPaulRecognitionTest, test_cographs) {
 }
 
 INSTANTIATE_TEST_SUITE_P(test_cographs_bchp_example, CographBCHPRecognitionTest, cographs);
-INSTANTIATE_TEST_SUITE_P(test_cographs_csp_example, CographCSPRecognitionTest, cographs);
+INSTANTIATE_TEST_SUITE_P(test_cographs_cps_example, CographCPSRecognitionTest, cographs);
 INSTANTIATE_TEST_SUITE_P(test_cographs_dahlhaus_example, CographDahlhausRecognitionTest, cographs);
 INSTANTIATE_TEST_SUITE_P(
     test_cographs_habib_paul_example, CographHabibPaulRecognitionTest, cographs);
@@ -273,13 +273,13 @@ static void verify_factorizing_order(
 
 static void verify_recognizers(const NetworKit::Graph &G, bool expected, bool repeat = false) {
     Koala::BretscherCorneilHabibPaulCographRecognition bchp(G);
-    Koala::CorneilStewartPerlCographRecognition csp(G);
+    Koala::CorneilPerlStewartCographRecognition cps(G);
     Koala::DahlhausCographRecognition dahlhaus(G);
     Koala::HabibPaulCographRecognition hp(G);
-    std::array<Koala::CographRecognition *, 4> recognizers{&bchp, &csp, &dahlhaus, &hp};
+    std::array<Koala::CographRecognition *, 4> recognizers{&bchp, &cps, &dahlhaus, &hp};
     if (repeat) {
         EXPECT_THROW(bchp.getInducedP4(), std::runtime_error);
-        EXPECT_THROW(csp.getAcceptedPrefixCotree(), std::runtime_error);
+        EXPECT_THROW(cps.getAcceptedPrefixCotree(), std::runtime_error);
         EXPECT_THROW(hp.getPermutation(), std::runtime_error);
         EXPECT_THROW(hp.getResidualVertices(), std::runtime_error);
         EXPECT_THROW(hp.getCanonicalCotree(), std::runtime_error);
@@ -307,7 +307,7 @@ static void verify_recognizers(const NetworKit::Graph &G, bool expected, bool re
     if (expected) {
         verify_cograph_cotree(G, bchp.getCotree());
         verify_cograph_cotree(G, dahlhaus.getCotree());
-        verify_cograph_cotree(G, csp.getCotree(), false, true);
+        verify_cograph_cotree(G, cps.getCotree(), false, true);
         verify_cograph_cotree(G, hp.cotree, true);
         verify_cograph_cotree(G, hp.getCanonicalCotree());
         if (ids.size() <= 6) {
@@ -324,7 +324,7 @@ static void verify_recognizers(const NetworKit::Graph &G, bool expected, bool re
             prefix.removeNode(ids.back());
             ids.pop_back();
         }
-        verify_cograph_cotree(prefix, csp.getAcceptedPrefixCotree(), false, true);
+        verify_cograph_cotree(prefix, cps.getAcceptedPrefixCotree(), false, true);
         auto &residual = hp.getResidualVertices();
         NetworKit::Graph obstruction(residual.size());
         for (size_t j = 0; j < residual.size(); ++j) {
