@@ -7,104 +7,20 @@
 
 #include <array>
 #include <cassert>
-#include <iterator>
-#include <list>
 #include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "recognition/CographRecognition.hpp"
+#include "traversal/LexBFS.hpp"
 
 namespace Koala {
-
-struct CographSliceOrder {
-    std::vector<NetworKit::node> vertices;
-    std::vector<size_t> rank;
-    std::vector<std::vector<size_t>> nonneighbor_cells;
-};
-
-struct LexCell {
-    std::list<NetworKit::node> vertices;
-    std::list<NetworKit::node> moved;
-};
-
-static CographSliceOrder lex_sweep(
-    const NetworKit::Graph &G, const std::vector<NetworKit::node> &ties, bool complement) {
-    // Transposition orders every adjacency list by the tie breaker. Splicing
-    // in this order preserves it in both halves of every partition refinement.
-    std::vector<std::vector<NetworKit::node>> adj(G.upperNodeIdBound());
-    for (auto v : ties) {
-        for (auto u : G.neighborRange(v)) {
-            adj[u].push_back(v);
-        }
-    }
-    std::list<LexCell> cells(1);
-    std::vector<std::list<LexCell>::iterator> owner(adj.size(), cells.begin());
-    std::vector<std::list<NetworKit::node>::iterator> position(adj.size());
-    for (auto v : ties) {
-        position[v] = cells.front().vertices.insert(cells.front().vertices.end(), v);
-    }
-    CographSliceOrder slices;
-    slices.rank.resize(adj.size());
-    slices.nonneighbor_cells.resize(ties.size());
-    std::vector<std::vector<std::pair<size_t, size_t>>> freeze(ties.size());
-    std::vector<std::list<LexCell>::iterator> touched;
-    for (size_t i = 0; i < ties.size(); ++i) {
-        // The v-cells are the partition immediately after S^A(v) is numbered.
-        // Later pivots can split these cells. Save their first ranks now.
-        for (auto [pivot, end] : freeze[i]) {
-            auto cell = cells.begin();
-            for (size_t j = i; j < end; j += cell->vertices.size(), ++cell) {
-                slices.nonneighbor_cells[pivot].push_back(j);
-            }
-        }
-        auto first = cells.begin();
-        auto v = first->vertices.front();
-        auto end = i + first->vertices.size();
-        slices.vertices.push_back(v);
-        slices.rank[v] = i;
-        owner[v] = cells.end();
-        first->vertices.pop_front();
-        touched.clear();
-        for (auto u : adj[v]) {
-            auto cell = owner[u];
-            if (cell == cells.end()) {
-                continue;
-            }
-            if (cell->moved.empty()) {
-                touched.push_back(cell);
-            }
-            cell->moved.splice(cell->moved.end(), cell->vertices, position[u]);
-        }
-        auto neighbors = first->moved.size();
-        auto adjacent_end = complement ? end - neighbors : i + 1 + neighbors;
-        if (adjacent_end < end) {
-            freeze[adjacent_end].emplace_back(i, end);
-        }
-        bool exhausted = first->vertices.empty() && first->moved.empty();
-        for (auto cell : touched) {
-            if (cell->vertices.empty()) {
-                cell->vertices.swap(cell->moved);
-            } else {
-                auto split = cells.emplace(complement ? std::next(cell) : cell);
-                split->vertices.swap(cell->moved);
-                for (auto u : split->vertices) {
-                    owner[u] = split;
-                }
-            }
-        }
-        if (exhausted) {
-            cells.erase(first);
-        }
-    }
-    return slices;
-}
 
 // Report P4, lemma 4.5 of the journal version. The first failing pair has a
 // distinguishing w in S^A(v). The rightmost new neighbor y selects the case.
 static std::array<NetworKit::node, 4> report_path(
-    const NetworKit::Graph &G, const CographSliceOrder &order, bool complement,
+    const NetworKit::Graph &G, const Traversal::LexBFSSliceOrder &order, bool complement,
     size_t i, size_t previous, size_t current, std::vector<bool> &marked) {
     auto v = order.vertices[i], a = order.vertices[previous], b = order.vertices[current];
     auto first = order.nonneighbor_cells[i].front();
@@ -161,7 +77,7 @@ static std::array<NetworKit::node, 4> report_path(
 // Section 3.2, neighborhood subset property. Each cell starts a distinct
 // child slice, so scanning the original lists of its representatives costs O(m).
 static std::optional<std::array<NetworKit::node, 4>> check_neighborhoods(
-    const NetworKit::Graph &G, const CographSliceOrder &order, bool complement) {
+    const NetworKit::Graph &G, const Traversal::LexBFSSliceOrder &order, bool complement) {
     std::vector<size_t> last_seen(order.rank.size(), order.vertices.size());
     std::vector<bool> marked(order.rank.size());
     for (size_t i = 0; i < order.vertices.size(); ++i) {
@@ -200,8 +116,8 @@ static std::optional<std::array<NetworKit::node, 4>> check_neighborhoods(
 // of each pivot. The first representatives determine its parent's label when
 // the lengths tie. Build from the root down, flattening like operations.
 static void build_cotree(
-    const NetworKit::Graph &G, const CographSliceOrder &plus,
-    const CographSliceOrder &minus, Cotree &tree) {
+    const NetworKit::Graph &G, const Traversal::LexBFSSliceOrder &plus,
+    const Traversal::LexBFSSliceOrder &minus, Cotree &tree) {
     std::vector<std::pair<NetworKit::node, NetworKit::node>> stack;
     if (!plus.vertices.empty()) {
         stack.emplace_back(plus.vertices.front(), NetworKit::none);
@@ -244,9 +160,9 @@ void BretscherCorneilHabibPaulCographRecognition::run() {
     for (auto v : graph.nodeRange()) {
         ties.push_back(v);
     }
-    auto initial = lex_sweep(graph, ties, false).vertices;
-    auto minus = lex_sweep(graph, initial, true);
-    auto plus = lex_sweep(graph, minus.vertices, false);
+    auto initial = Traversal::LexBFS(graph, ties);
+    auto minus = Traversal::LexBFSWithSlices(graph, initial, true);
+    auto plus = Traversal::LexBFSWithSlices(graph, minus.vertices);
     auto obstruction = check_neighborhoods(graph, minus, true);
     if (!obstruction) {
         obstruction = check_neighborhoods(graph, plus, false);

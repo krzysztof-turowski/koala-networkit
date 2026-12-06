@@ -83,7 +83,7 @@ Moreover, they set up an online graph editor <a href="https://stos.eti.pg.gda.pl
    1. [Perfect graphs](https://github.com/krzysztof-turowski/koala-networkit/tree/master/include/recognition/PerfectGraphRecognition.hpp): Chudnovsky-Cornuéjols-Liu-Seymour-Vušković
    1. [Cographs](https://github.com/krzysztof-turowski/koala-networkit/tree/master/include/recognition/CographRecognition.hpp): Habib-Paul, Bretscher-Corneil-Habib-Paul, Corneil-Stewart-Perl, Dahlhaus (sequential)
    1. [Chordal graphs](https://github.com/krzysztof-turowski/koala-networkit/tree/master/include/recognition/ChordalGraphRecognition.hpp): Rose-Tarjan-Lueker (LexBFS), Tarjan-Yannakakis
-1. [Graph traversal](https://github.com/krzysztof-turowski/koala-networkit/tree/master/include/traversal/): [BFS](https://github.com/krzysztof-turowski/koala-networkit/tree/master/include/traversal/BFS.hpp), [DFS](https://github.com/krzysztof-turowski/koala-networkit/tree/master/include/traversal/DFS.hpp)
+1. [Graph traversal](https://github.com/krzysztof-turowski/koala-networkit/tree/master/include/traversal/): [BFS](https://github.com/krzysztof-turowski/koala-networkit/tree/master/include/traversal/BFS.hpp), [DFS](https://github.com/krzysztof-turowski/koala-networkit/tree/master/include/traversal/DFS.hpp), [LexBFS](https://github.com/krzysztof-turowski/koala-networkit/tree/master/include/traversal/LexBFS.hpp)
 1. Graph width parameters:
    1. [Algorithm for treewidth and pathwidth in cographs](https://github.com/krzysztof-turowski/koala-networkit/tree/master/include/pathwidth/CographPathwidth.hpp)
 1. Shortest path algorithms:
