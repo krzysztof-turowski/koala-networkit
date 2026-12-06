@@ -579,6 +579,33 @@ TEST_P(ChordalGraphLexBFSRecognitionTest, test_chordal_graphs) {
     ChordalRecognitionTest<Koala::LexBFSChordalGraphRecognition>(GetParam());
 }
 
+TEST(ChordalRecognition, lexbfs_reverses_visit_order_for_sparse_vertex_ids) {
+    // Visiting the star center first makes the forward order invalid for elimination.
+    auto G = build_graph(9, {{1, 7}, {1, 3}, {1, 5}}, false);
+    for (auto v : {0, 2, 4, 6}) {
+        G.removeNode(v);
+    }
+    Koala::LexBFSChordalGraphRecognition recognition(G);
+    for (int run = 0; run < 2; ++run) {
+        recognition.run();
+        ASSERT_TRUE(recognition.isChordal());
+        const auto &peo = recognition.getPEO();
+        const std::vector<NetworKit::node> expected{NetworKit::none, 8, 7, 5, 3, 1};
+        ASSERT_EQ(peo.alpha_inv, expected);
+        for (size_t i = 1; i < expected.size(); ++i) {
+            EXPECT_EQ(peo.alpha.at(expected[i]), i);
+        }
+    }
+}
+
+TEST(ChordalRecognition, lexbfs_rejects_invalid_input_before_publishing_a_result) {
+    NetworKit::Graph G(1);
+    G.addEdge(0, 0);
+    Koala::LexBFSChordalGraphRecognition recognition(G);
+    EXPECT_THROW(recognition.run(), std::invalid_argument);
+    EXPECT_THROW(recognition.getState(), std::runtime_error);
+}
+
 INSTANTIATE_TEST_SUITE_P(test_chordal_graphs_mcs, ChordalGraphMCSRecognitionTest, chordal_graphs);
 INSTANTIATE_TEST_SUITE_P(
     test_chordal_graphs_lexbfs, ChordalGraphLexBFSRecognitionTest, chordal_graphs);

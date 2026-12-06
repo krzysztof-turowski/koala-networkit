@@ -9,147 +9,21 @@
 #include <vector>
 
 #include "recognition/ChordalGraphRecognition.hpp"
+#include "traversal/LexBFS.hpp"
 
 namespace Koala {
 
-LexBFSChordalGraphRecognition::SetQueue::SetQueue(const NetworKit::Graph& graph) {
-    NetworKit::count n = graph.numberOfNodes();
-    NetworKit::count bound = graph.upperNodeIdBound();
-
-    sets.resize(n + 1);
-    vertices.resize(bound);
-
-    free_sets.reserve(n - 1);
-    for (NetworKit::index i = n; i >= 2; i--) free_sets.push_back(i);
-
-    first_set = INITIAL_SET;
-
-    for (auto v : graph.nodeRange()) addVertex(v, INITIAL_SET);
-}
-
-void LexBFSChordalGraphRecognition::SetQueue::removeVertex(
-    NetworKit::node v, NetworKit::index set) {
-    NetworKit::node prev = vertices[v].prev;
-    NetworKit::node next = vertices[v].next;
-
-    if (prev != NetworKit::none) {
-        vertices[prev].next = next;
-    } else {
-        sets[set].head = next;
-    }
-
-    if (next != NetworKit::none) vertices[next].prev = prev;
-
-    vertices[v].prev = NetworKit::none;
-    vertices[v].next = NetworKit::none;
-}
-
-void LexBFSChordalGraphRecognition::SetQueue::addVertex(NetworKit::node v, NetworKit::index set) {
-    vertices[v].set_id = set;
-    vertices[v].prev = NetworKit::none;
-
-    NetworKit::node h = sets[set].head;
-    vertices[v].next = h;
-
-    if (h != NetworKit::none) vertices[h].prev = v;
-    sets[set].head = v;
-}
-
-void LexBFSChordalGraphRecognition::SetQueue::removeSet(NetworKit::index set) {
-    NetworKit::index prev = sets[set].prev;
-    NetworKit::index next = sets[set].next;
-
-    if (prev != NO_SET) {
-        sets[prev].next = next;
-    } else {
-        first_set = next;
-    }
-
-    if (next != NO_SET) sets[next].prev = prev;
-
-    free_sets.push_back(set);
-}
-
-NetworKit::node LexBFSChordalGraphRecognition::SetQueue::popVertex() {
-    if (first_set == NO_SET) return NetworKit::none;
-
-    NetworKit::node v = sets[first_set].head;
-
-    removeVertex(v, first_set);
-    vertices[v].set_id = PROCESSED_SET;
-
-    if (sets[first_set].head == NetworKit::none) removeSet(first_set);
-
-    return v;
-}
-
-void LexBFSChordalGraphRecognition::SetQueue::moveToNewSet(NetworKit::node w) {
-    NetworKit::index s = vertices[w].set_id;
-    if (s == PROCESSED_SET) return;
-
-    NetworKit::index s_prime = sets[s].split_into;
-    bool is_new_split = (s_prime == NO_SET);
-
-    if (is_new_split) {
-        s_prime = free_sets.back();
-        free_sets.pop_back();
-
-        NetworKit::index p = sets[s].prev;
-        sets[s_prime].prev = p;
-        sets[s_prime].next = s;
-        sets[s].prev = s_prime;
-
-        if (p != NO_SET) {
-            sets[p].next = s_prime;
-        } else {
-            first_set = s_prime;
-        }
-
-        sets[s].split_into = s_prime;
-        active_splits.push_back(s);
-    }
-
-    removeVertex(w, s);
-    addVertex(w, s_prime);
-
-    if (sets[s].head == NetworKit::none) removeSet(s);
-}
-
-void LexBFSChordalGraphRecognition::SetQueue::removeEmptySets() {
-    for (NetworKit::index s : active_splits) {
-        sets[s].split_into = NO_SET;
-    }
-    active_splits.clear();
-}
-
-bool LexBFSChordalGraphRecognition::SetQueue::isProcessed(NetworKit::node w) const {
-    return vertices[w].set_id == PROCESSED_SET;
-}
-
 PerfectEliminationOrdering LexBFSChordalGraphRecognition::getLexBFSOrdering() const {
-    NetworKit::count n = graph.numberOfNodes();
-    NetworKit::count bound = graph.upperNodeIdBound();
-
-    PerfectEliminationOrdering ordering(n, bound);
-
-    SetQueue queue(graph);
-
-    for (NetworKit::index i = n; i >= 1; i--) {
-        NetworKit::node v = queue.popVertex();
-
-        ordering.set(v, i);
-
-        for (auto w : graph.neighborRange(v)) {
-            if (!queue.isProcessed(w)) {
-                queue.moveToNewSet(w);
-            }
-        }
-        queue.removeEmptySets();
+    auto nodes = graph.nodeRange();
+    const std::vector<NetworKit::node> ties(nodes.begin(), nodes.end());
+    auto visit = Traversal::LexBFS(graph, ties);
+    PerfectEliminationOrdering ordering(visit.size(), graph.upperNodeIdBound());
+    // Rose-Tarjan-Lueker number the first pivot n and the last pivot 1.
+    for (NetworKit::index i = 0; i < visit.size(); ++i) {
+        ordering.set(visit[i], visit.size() - i);
     }
-
     return ordering;
 }
-
 
 bool LexBFSChordalGraphRecognition::isZeroFillIn(const PerfectEliminationOrdering& ordering) const {
     NetworKit::count n = graph.numberOfNodes();
@@ -203,19 +77,10 @@ bool LexBFSChordalGraphRecognition::isZeroFillIn(const PerfectEliminationOrderin
 }
 
 void LexBFSChordalGraphRecognition::run() {
-    hasRun = true;
-
-    if (graph.numberOfNodes() <= 1) {
-        is_chordal = State::CHORDAL;
-        if (graph.numberOfNodes() == 1) {
-            peo = PerfectEliminationOrdering(1, graph.upperNodeIdBound());
-            peo.set(*graph.nodeRange().begin(), 1);
-        }
-        return;
-    }
-
+    hasRun = false;
     peo = getLexBFSOrdering();
     is_chordal = isZeroFillIn(peo) ? State::CHORDAL : State::NOT_CHORDAL;
+    hasRun = true;
 }
 
 } /* namespace Koala */

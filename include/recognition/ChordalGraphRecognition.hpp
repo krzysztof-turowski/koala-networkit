@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <limits>
 #include <vector>
 
 #include <networkit/base/Algorithm.hpp>
@@ -158,49 +157,6 @@ class LexBFSChordalGraphRecognition : public ChordalGraphRecognition {
      * Phase 2: Verify if the generated ordering has zero fill-in
      */
     bool isZeroFillIn(const PerfectEliminationOrdering& ordering) const;
-
-    /**
-     * Helper structure to maintain the Queue of Sets in O(1) time
-     * using doubly linked lists of sets and doubly linked lists of vertices.
-     */
-    class SetQueue {
-     public:
-        explicit SetQueue(const NetworKit::Graph& graph);
-        NetworKit::node popVertex();
-        void moveToNewSet(NetworKit::node w);
-        void removeEmptySets();
-        bool isProcessed(NetworKit::node w) const;
-
-     private:
-        static constexpr NetworKit::index NO_SET = 0;
-        static constexpr NetworKit::index INITIAL_SET = 1;
-        static constexpr NetworKit::index PROCESSED_SET =
-            std::numeric_limits<NetworKit::index>::max();
-
-        void removeVertex(NetworKit::node v, NetworKit::index set);
-        void addVertex(NetworKit::node v, NetworKit::index set);
-        void removeSet(NetworKit::index set);
-
-        struct SetNode {
-            NetworKit::node head{ NetworKit::none };
-            NetworKit::index prev{ NO_SET };
-            NetworKit::index next{ NO_SET };
-            NetworKit::index split_into{ NO_SET };
-        };
-
-        struct VertexNode {
-            NetworKit::index set_id{ NO_SET };
-            NetworKit::node prev{ NetworKit::none };
-            NetworKit::node next{ NetworKit::none };
-        };
-
-        std::vector<SetNode> sets;
-        std::vector<VertexNode> vertices;
-
-        NetworKit::index first_set;
-        std::vector<NetworKit::index> free_sets;
-        std::vector<NetworKit::index> active_splits;
-    };
 };
 
 
