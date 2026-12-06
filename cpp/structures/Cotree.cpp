@@ -36,12 +36,10 @@ void Cotree::clear() {
 }
 
 void Cotree::setRoot(NetworKit::node node) {
-    root = node;
-    if (node != NetworKit::none) {
-        nodes[node].parent = NetworKit::none;
-        nodes[node].previous_sibling = NetworKit::none;
-        nodes[node].next_sibling = NetworKit::none;
+    if (node != NetworKit::none && nodes[node].parent != NetworKit::none) {
+        removeChild(nodes[node].parent, node);
     }
+    root = node;
 }
 
 void Cotree::addChild(NetworKit::node parent, NetworKit::node child) {
@@ -80,11 +78,14 @@ void Cotree::removeChild(NetworKit::node parent, NetworKit::node child) {
 
 void Cotree::replaceChild(
         NetworKit::node parent, NetworKit::node old_child, NetworKit::node new_child) {
-    NetworKit::node previous = nodes[old_child].previous_sibling;
-    NetworKit::node next = nodes[old_child].next_sibling;
+    if (nodes[old_child].parent != parent || old_child == new_child) {
+        return;
+    }
     if (nodes[new_child].parent != NetworKit::none) {
         removeChild(nodes[new_child].parent, new_child);
     }
+    NetworKit::node previous = nodes[old_child].previous_sibling;
+    NetworKit::node next = nodes[old_child].next_sibling;
     nodes[new_child].parent = parent;
     nodes[new_child].previous_sibling = previous;
     nodes[new_child].next_sibling = next;
