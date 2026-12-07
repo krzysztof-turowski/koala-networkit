@@ -14,7 +14,7 @@ class CographMaxClique : public MaxClique {
 
     void add_to_set();
 
-    Koala::Cotree &cotree;
+    Koala::Cotree& cotree;
 
     std::vector<NetworKit::count> subgraph_clique_size;
 
@@ -23,7 +23,7 @@ class CographMaxClique : public MaxClique {
     std::stack<NetworKit::node> st;
 
  public:
-    CographMaxClique(NetworKit::Graph &Graph, Koala::Cotree &cotree_ref)
+    CographMaxClique(NetworKit::Graph& Graph, Koala::Cotree& cotree_ref)
         : MaxClique(Graph), cotree(cotree_ref) { }
 
     void run() override;

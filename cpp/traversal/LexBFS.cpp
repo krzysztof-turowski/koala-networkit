@@ -15,7 +15,7 @@ struct LexCell {
 };
 
 static LexBFSSliceOrder lex_sweep(
-    const NetworKit::Graph &G, const std::vector<NetworKit::node> &ties,
+    const NetworKit::Graph& G, const std::vector<NetworKit::node>& ties,
     bool complement, bool record_slices) {
     if (ties.size() != G.numberOfNodes()) {
         throw std::invalid_argument("LexBFS ties must list each live vertex exactly once");
@@ -113,12 +113,12 @@ static LexBFSSliceOrder lex_sweep(
 }
 
 std::vector<NetworKit::node> LexBFS(
-    const NetworKit::Graph &G, const std::vector<NetworKit::node> &ties, bool complement) {
+    const NetworKit::Graph& G, const std::vector<NetworKit::node>& ties, bool complement) {
     return lex_sweep(G, ties, complement, false).vertices;
 }
 
 LexBFSSliceOrder LexBFSWithSlices(
-    const NetworKit::Graph &G, const std::vector<NetworKit::node> &ties, bool complement) {
+    const NetworKit::Graph& G, const std::vector<NetworKit::node>& ties, bool complement) {
     return lex_sweep(G, ties, complement, true);
 }
 

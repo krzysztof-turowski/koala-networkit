@@ -8,7 +8,7 @@ namespace Koala {
 void CographIndependentSet::recurse_run() {
     while (!st.empty()) {
         NetworKit::node v = st.top();
-        Conode &V = cotree.getNode(v);
+        Conode& V = cotree.getNode(v);
         if (used[v] == false) {
             used[v] = true;
             for (auto child = V.first_child; child != NetworKit::none;
@@ -38,7 +38,7 @@ void CographIndependentSet::recurse_run() {
 void CographIndependentSet::add_to_set() {
     while (!st.empty()) {
         NetworKit::node v = st.top();
-        Conode &V = cotree.getNode(v);
+        Conode& V = cotree.getNode(v);
         st.pop();
         if (V.type == NodeType::LEAF) {
             independentSet.push_back(V.number);

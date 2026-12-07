@@ -21,7 +21,7 @@ class FactorizingPartition {
     };
 
  public:
-    explicit FactorizingPartition(const NetworKit::Graph &G)
+    explicit FactorizingPartition(const NetworKit::Graph& G)
         : G(G), position(G.upperNodeIdBound()), owner(G.upperNodeIdBound(), 0) {
         for (auto v : G.nodeRange()) {
             position[v] = order.size();
@@ -48,7 +48,7 @@ class FactorizingPartition {
     }
 
  private:
-    const NetworKit::Graph &G;
+    const NetworKit::Graph& G;
     std::vector<NetworKit::node> order;
     std::vector<NetworKit::index> position, owner;
     std::list<NetworKit::index> active;
@@ -84,7 +84,7 @@ class FactorizingPartition {
     }
 
     void mark(NetworKit::node v) {
-        auto &part = parts[owner[v]];
+        auto& part = parts[owner[v]];
         auto last = part.end - ++part.marked;
         position[order[last]] = position[v];
         std::swap(order[last], order[position[v]]);
@@ -158,7 +158,7 @@ struct TwinIncidence {
 
 class TwinReduction {
  public:
-    explicit TwinReduction(const NetworKit::Graph &G) : adj(G.upperNodeIdBound()) {
+    explicit TwinReduction(const NetworKit::Graph& G) : adj(G.upperNodeIdBound()) {
         // Larger endpoints arrive in ascending order. Prepend the reverse
         // incidences in descending order of the smaller endpoint.
         for (auto v : G.nodeRange()) {
@@ -199,7 +199,7 @@ class TwinReduction {
     }
 
     void erase(NetworKit::node u) {
-        for (auto &arc : adj[u]) {
+        for (auto& arc : adj[u]) {
             adj[arc.vertex].erase(arc.reverse);
         }
         adj[u].clear();
@@ -211,8 +211,8 @@ class TwinReduction {
 
 // Algorithm 5. On rejection, residual contains the surviving vertices in permutation order.
 std::optional<Cotree> twin_elimination(
-    const NetworKit::Graph &G, const std::vector<NetworKit::node> &permutation,
-    std::vector<NetworKit::node> &residual) {
+    const NetworKit::Graph& G, const std::vector<NetworKit::node>& permutation,
+    std::vector<NetworKit::node>& residual) {
     residual.clear();
     if (permutation.empty()) {
         return Cotree{};
@@ -243,7 +243,7 @@ std::optional<Cotree> twin_elimination(
         binary.setRoot(reduced_prefix.back().second);
         return binary;
     }
-    for (const auto &entry : reduced_prefix) {
+    for (const auto& entry : reduced_prefix) {
         residual.push_back(entry.first);
     }
     return std::nullopt;
@@ -272,12 +272,12 @@ void HabibPaulCographRecognition::run() {
     hasRun = true;
 }
 
-const std::vector<NetworKit::node> &HabibPaulCographRecognition::getPermutation() const {
+const std::vector<NetworKit::node>& HabibPaulCographRecognition::getPermutation() const {
     assureFinished();
     return permutation;
 }
 
-const std::vector<NetworKit::node> &HabibPaulCographRecognition::getResidualVertices() const {
+const std::vector<NetworKit::node>& HabibPaulCographRecognition::getResidualVertices() const {
     if (isCograph()) {
         throw std::logic_error("A residual obstruction is available after rejection");
     }

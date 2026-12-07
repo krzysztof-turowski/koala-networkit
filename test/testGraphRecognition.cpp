@@ -117,7 +117,7 @@ INSTANTIATE_TEST_SUITE_P(
     test_cographs_habib_paul_example, CographHabibPaulRecognitionTest, cographs);
 
 // A simple graph on four vertices is a path iff its degrees are 1, 1, 2, 2.
-static bool contains_induced_path(const NetworKit::Graph &G) {
+static bool contains_induced_path(const NetworKit::Graph& G) {
     for (auto a : G.nodeRange()) {
         for (auto b : G.nodeRange()) {
             if (a >= b) {
@@ -153,7 +153,7 @@ static bool contains_induced_path(const NetworKit::Graph &G) {
 }
 
 static void verify_cograph_cotree(
-    const NetworKit::Graph &G, const Koala::Cotree &tree, bool unary_join_root = false) {
+    const NetworKit::Graph& G, const Koala::Cotree& tree, bool unary_join_root = false) {
     if (!G.numberOfNodes()) {
         EXPECT_EQ(tree.getRoot(), NetworKit::none);
         EXPECT_EQ(tree.upperNodeIdBound(), 0);
@@ -163,7 +163,7 @@ static void verify_cograph_cotree(
     std::vector<NetworKit::node> leaves(G.upperNodeIdBound(), NetworKit::none);
     std::vector<bool> linked(tree.upperNodeIdBound());
     for (NetworKit::node i = 0; i < tree.upperNodeIdBound(); ++i) {
-        const auto &node = tree.getNode(i);
+        const auto& node = tree.getNode(i);
         NetworKit::count degree = 0;
         auto previous = NetworKit::none;
         for (auto c = node.first_child; c != NetworKit::none; c = tree.getNode(c).next_sibling) {
@@ -221,7 +221,7 @@ static void verify_cograph_cotree(
     }
 }
 
-static void verify_path(const NetworKit::Graph &G, const std::array<NetworKit::node, 4> &path) {
+static void verify_path(const NetworKit::Graph& G, const std::array<NetworKit::node, 4>& path) {
     for (size_t j = 0; j < path.size(); ++j) {
         ASSERT_TRUE(G.hasNode(path[j]));
         for (size_t i = 0; i < j; ++i) {
@@ -234,7 +234,7 @@ static void verify_path(const NetworKit::Graph &G, const std::array<NetworKit::n
 // Enumerate modules by the definition in section 2 of Habib-Paul. A strong
 // module overlaps no other module and must be an interval of a factorizing order.
 static void verify_factorizing_order(
-    const NetworKit::Graph &G, const std::vector<NetworKit::node> &order) {
+    const NetworKit::Graph& G, const std::vector<NetworKit::node>& order) {
     std::vector<unsigned> neighbors(order.size());
     for (size_t i = 0; i < order.size(); ++i) {
         for (size_t j = 0; j < order.size(); ++j) {
@@ -268,12 +268,12 @@ static void verify_factorizing_order(
     }
 }
 
-static void verify_recognizers(const NetworKit::Graph &G, bool expected, bool repeat = false) {
+static void verify_recognizers(const NetworKit::Graph& G, bool expected, bool repeat = false) {
     Koala::BretscherCorneilHabibPaulCographRecognition bchp(G);
     Koala::CorneilPerlStewartCographRecognition cps(G);
     Koala::DahlhausCographRecognition dahlhaus(G);
     Koala::HabibPaulCographRecognition hp(G);
-    std::array<Koala::CographRecognition *, 4> recognizers{&bchp, &cps, &dahlhaus, &hp};
+    std::array<Koala::CographRecognition*, 4> recognizers{&bchp, &cps, &dahlhaus, &hp};
     if (repeat) {
         EXPECT_THROW(hp.getPermutation(), std::runtime_error);
         EXPECT_THROW(hp.getResidualVertices(), std::runtime_error);
@@ -293,7 +293,7 @@ static void verify_recognizers(const NetworKit::Graph &G, bool expected, bool re
             EXPECT_NO_THROW(algorithm->check());
         }
     }
-    const auto &order = hp.getPermutation();
+    const auto& order = hp.getPermutation();
     auto ids = order;
     std::sort(ids.begin(), ids.end());
     auto range = G.nodeRange();
@@ -315,7 +315,7 @@ static void verify_recognizers(const NetworKit::Graph &G, bool expected, bool re
             ids.pop_back();
         }
         verify_cograph_cotree(prefix, cps.cotree, true);
-        auto &residual = hp.getResidualVertices();
+        auto& residual = hp.getResidualVertices();
         NetworKit::Graph obstruction(residual.size());
         for (size_t j = 0; j < residual.size(); ++j) {
             ASSERT_TRUE(G.hasNode(residual[j]));
@@ -370,9 +370,9 @@ TEST(CographRecognition, all_labeled_graphs_through_six_vertices) {
 // The leaf sets of the known construction tree are strong modules when adjacent
 // operation types alternate and each internal node has at least two children.
 static void join_or_union(
-    const std::vector<NetworKit::node> &vertices, NetworKit::index begin, NetworKit::index end,
-    bool join, std::mt19937 &rng, std::vector<std::pair<NetworKit::node, NetworKit::node>> &edges,
-    std::vector<std::pair<NetworKit::index, NetworKit::index>> &modules) {
+    const std::vector<NetworKit::node>& vertices, NetworKit::index begin, NetworKit::index end,
+    bool join, std::mt19937& rng, std::vector<std::pair<NetworKit::node, NetworKit::node>>& edges,
+    std::vector<std::pair<NetworKit::index, NetworKit::index>>& modules) {
     if (end - begin < 2) {
         return;
     }
@@ -422,7 +422,7 @@ TEST(CographRecognition, generated_graphs_with_shuffled_adjacency) {
                 ASSERT_TRUE(accepted);
                 Koala::HabibPaulCographRecognition hp(G);
                 hp.run();
-                const auto &order = hp.getPermutation();
+                const auto& order = hp.getPermutation();
                 std::vector<NetworKit::index> rank(n);
                 for (NetworKit::index i = 0; i < n; ++i) {
                     rank[order[i]] = i;
@@ -521,7 +521,7 @@ TEST(CographRecognition, residual_may_contain_nonconsecutive_twins) {
     Koala::HabibPaulCographRecognition hp(G);
     hp.run();
     ASSERT_FALSE(hp.isCograph());
-    const auto &residual = hp.getResidualVertices();
+    const auto& residual = hp.getResidualVertices();
     ASSERT_EQ(residual.size(), 5);
     auto a = std::find(residual.begin(), residual.end(), 0);
     auto b = std::find(residual.begin(), residual.end(), 3);
@@ -650,7 +650,7 @@ TEST(ChordalRecognition, lexbfs_reverses_visit_order_for_sparse_vertex_ids) {
     for (int run = 0; run < 2; ++run) {
         recognition.run();
         ASSERT_TRUE(recognition.isChordal());
-        const auto &peo = recognition.getPEO();
+        const auto& peo = recognition.getPEO();
         const std::vector<NetworKit::node> expected{NetworKit::none, 8, 7, 5, 3, 1};
         ASSERT_EQ(peo.alpha_inv, expected);
         for (size_t i = 1; i < expected.size(); ++i) {

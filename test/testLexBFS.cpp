@@ -9,7 +9,7 @@
 
 // Direct LexBFS labels: the most significant entry describes adjacency to the first pivot.
 static std::vector<NetworKit::node> label_order(
-    const NetworKit::Graph &G, std::vector<NetworKit::node> remaining) {
+    const NetworKit::Graph& G, std::vector<NetworKit::node> remaining) {
     std::vector<std::vector<int>> label(G.upperNodeIdBound());
     std::vector<NetworKit::node> order;
     while (!remaining.empty()) {

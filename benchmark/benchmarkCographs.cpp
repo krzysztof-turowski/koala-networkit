@@ -20,7 +20,7 @@ std::string types[] = {
 };
 
 template <typename T>
-int run_algorithm(NetworKit::Graph &G, bool verbose = false) {
+int run_algorithm(NetworKit::Graph& G, bool verbose = false) {
     auto algorithm = T(G);
     algorithm.run();
     if (verbose) {
@@ -42,7 +42,7 @@ std::map<std::string, Algorithm> ALGORITHM = {
     { "HabibPaul", Algorithm::HABIB_PAUL }
 };
 
-int choose_algorithm(NetworKit::Graph &G, Algorithm algorithm) {
+int choose_algorithm(NetworKit::Graph& G, Algorithm algorithm) {
     switch (algorithm) {
     case Algorithm::ALL: {
         std::set<int> states;
@@ -67,7 +67,7 @@ int choose_algorithm(NetworKit::Graph &G, Algorithm algorithm) {
     }
 }
 
-int main(int argc, const char *argv[]) {
+int main(int argc, const char* argv[]) {
     if (argc != 3) {
         std::cerr << "Usage: " << argv[0] << " <algorithm> <file>" << std::endl;
         return 1;
@@ -79,12 +79,12 @@ int main(int argc, const char *argv[]) {
     }
     std::map<int, int> classification;
     Koala::Benchmark::executeForEachGraph(
-        argv[2], [&](const std::string &label, NetworKit::Graph G) {
+        argv[2], [&](const std::string& label, NetworKit::Graph G) {
         std::cout << label << " " << std::flush;
         classification[choose_algorithm(G, algorithm->second)]++;
         std::cout << std::endl;
     });
-    for (const auto &[state, count] : classification) {
+    for (const auto& [state, count] : classification) {
         std::cout << types[state] << ": " << count << std::endl;
     }
     return 0;

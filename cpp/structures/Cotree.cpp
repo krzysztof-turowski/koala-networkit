@@ -18,7 +18,7 @@ void Cotree::reserve(NetworKit::count n) {
 
 NetworKit::node Cotree::add(NodeType type, NetworKit::node number) {
     NetworKit::node node = nodes.size();
-    auto &record = nodes.emplace_back();
+    auto& record = nodes.emplace_back();
     record.type = type;
     if (type == NodeType::LEAF) {
         record.number = number;
@@ -66,7 +66,7 @@ void Cotree::canonicalize() {
     while (!stack.empty()) {
         auto [u, parent] = stack.back();
         stack.pop_back();
-        const auto &node = nodes[u];
+        const auto& node = nodes[u];
         if (node.type == NodeType::LEAF) {
             result.addLeaf(parent, node.number);
         } else {
@@ -98,8 +98,8 @@ void Cotree::addChild(NetworKit::node parent, NetworKit::node child) {
     if (nodes[child].parent != NetworKit::none) {
         removeChild(nodes[child].parent, child);
     }
-    auto &p = nodes[parent];
-    auto &v = nodes[child];
+    auto& p = nodes[parent];
+    auto& v = nodes[child];
     v.parent = parent;
     v.previous_sibling = NetworKit::none;
     v.next_sibling = p.first_child;

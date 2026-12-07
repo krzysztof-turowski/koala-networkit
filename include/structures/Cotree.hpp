@@ -44,7 +44,7 @@ class Cotree {
 
         ChildIterator() = default;
         NetworKit::node operator*() const { return child; }
-        ChildIterator &operator++() {
+        ChildIterator& operator++() {
             child = nodes[child].next_sibling;
             return *this;
         }
@@ -53,7 +53,7 @@ class Cotree {
             ++*this;
             return previous;
         }
-        bool operator==(const ChildIterator &) const = default;
+        bool operator==(const ChildIterator&) const = default;
 
      private:
         friend class Cotree;
@@ -117,11 +117,11 @@ class Cotree {
 
     void moveChildToFront(NetworKit::node parent, NetworKit::node child);
 
-    Conode &getNode(NetworKit::node i) {
+    Conode& getNode(NetworKit::node i) {
         return nodes[i];
     }
 
-    const Conode &getNode(NetworKit::node i) const {
+    const Conode& getNode(NetworKit::node i) const {
         return nodes[i];
     }
 

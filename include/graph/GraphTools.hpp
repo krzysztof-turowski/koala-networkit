@@ -24,7 +24,7 @@ void assureUndirectedGraph(const NetworKit::Graph&);
 void ensureDirectedGraph(NetworKit::Graph&);
 
 /** Throw std::runtime_error for loops, duplicate edges, or nonreciprocal directed arcs. */
-void ensureSimpleUndirectedGraph(const NetworKit::Graph &G);
+void ensureSimpleUndirectedGraph(const NetworKit::Graph& G);
 
 bool isConnected(const NetworKit::Graph&);
 std::vector<std::vector<NetworKit::node>> complementComponents(

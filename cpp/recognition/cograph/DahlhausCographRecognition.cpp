@@ -46,7 +46,7 @@ bool DahlhausCographRecognition::build_cotree() {
 }
 
 std::vector<std::vector<NetworKit::node>> DahlhausCographRecognition::induced_components(
-    const std::vector<NetworKit::node> &vertices, bool complement) {
+    const std::vector<NetworKit::node>& vertices, bool complement) {
     if (vertices.empty()) {
         return {};
     }
@@ -76,8 +76,8 @@ std::vector<std::vector<NetworKit::node>> DahlhausCographRecognition::induced_co
         cc.run();
         groups = cc.getComponents();
     }
-    for (auto &group : groups) {
-        for (auto &v : group) {
+    for (auto& group : groups) {
+        for (auto& v : group) {
             v = vertices[v];
         }
     }
@@ -85,7 +85,7 @@ std::vector<std::vector<NetworKit::node>> DahlhausCographRecognition::induced_co
 }
 
 NetworKit::node DahlhausCographRecognition::choose_pivot(
-    const std::vector<NetworKit::node> &vertices,
+    const std::vector<NetworKit::node>& vertices,
     NetworKit::count low, NetworKit::count high) {
     for (auto v : vertices) {
         member[v] = true;
@@ -121,7 +121,7 @@ NetworKit::node DahlhausCographRecognition::choose_pivot(
 }
 
 std::vector<DahlhausCographRecognition::Branch> DahlhausCographRecognition::pivot_branches(
-    const Branch &branch, NetworKit::node v) {
+    const Branch& branch, NetworKit::node v) {
     auto groups = nonneighbor_components(branch.vertices, v);
     auto by_size = order_by_gamma_size(groups, branch.vertices.size());
     auto joins = neighborhood_differences(branch.vertices, groups, by_size);
@@ -132,7 +132,7 @@ std::vector<DahlhausCographRecognition::Branch> DahlhausCographRecognition::pivo
 }
 
 std::vector<std::vector<NetworKit::node>> DahlhausCographRecognition::nonneighbor_components(
-    const std::vector<NetworKit::node> &vertices, NetworKit::node v) {
+    const std::vector<NetworKit::node>& vertices, NetworKit::node v) {
     for (auto u : graph.neighborRange(v)) {
         neighbor[u] = true;
     }
@@ -147,7 +147,7 @@ std::vector<std::vector<NetworKit::node>> DahlhausCographRecognition::nonneighbo
 }
 
 std::vector<std::vector<NetworKit::index>> DahlhausCographRecognition::order_by_gamma_size(
-    const std::vector<std::vector<NetworKit::node>> &groups, NetworKit::count n) {
+    const std::vector<std::vector<NetworKit::node>>& groups, NetworKit::count n) {
     // Count each distinct external neighbor across the whole component.
     std::vector<std::vector<NetworKit::index>> by_size(n + 1);
     for (NetworKit::index i = 0; i < groups.size(); ++i) {
@@ -166,9 +166,9 @@ std::vector<std::vector<NetworKit::index>> DahlhausCographRecognition::order_by_
 }
 
 std::vector<std::vector<NetworKit::node>> DahlhausCographRecognition::neighborhood_differences(
-    const std::vector<NetworKit::node> &vertices,
-    const std::vector<std::vector<NetworKit::node>> &groups,
-    const std::vector<std::vector<NetworKit::index>> &by_size) {
+    const std::vector<NetworKit::node>& vertices,
+    const std::vector<std::vector<NetworKit::node>>& groups,
+    const std::vector<std::vector<NetworKit::index>>& by_size) {
     // Lemmas 1-3. The first representative seeing u determines its join level.
     for (auto u : vertices) {
         join_bucket[u] = NetworKit::none;
@@ -194,9 +194,9 @@ std::vector<std::vector<NetworKit::node>> DahlhausCographRecognition::neighborho
 
 std::vector<DahlhausCographRecognition::Branch> DahlhausCographRecognition::construct_spine(
     NetworKit::node parent, NetworKit::node v,
-    std::vector<std::vector<NetworKit::node>> &groups,
-    const std::vector<std::vector<NetworKit::index>> &by_size,
-    std::vector<std::vector<NetworKit::node>> &joins) {
+    std::vector<std::vector<NetworKit::node>>& groups,
+    const std::vector<std::vector<NetworKit::index>>& by_size,
+    std::vector<std::vector<NetworKit::node>>& joins) {
     std::vector<Branch> children;
     for (NetworKit::index k = 0; k < joins.size(); ++k) {
         if (!joins[k].empty()) {
@@ -215,11 +215,11 @@ std::vector<DahlhausCographRecognition::Branch> DahlhausCographRecognition::cons
 }
 
 bool DahlhausCographRecognition::large_component(
-    const Branch &branch, NetworKit::count bound) {
+    const Branch& branch, NetworKit::count bound) {
     // Page 39. V' contains only high vertices of the parent graph.
     // Its complement components must satisfy the recursion size bound.
     auto parent = cotree.ensureOperation(branch.parent, NodeType::JOIN_NODE);
-    for (auto &group : induced_components(branch.vertices, true)) {
+    for (auto& group : induced_components(branch.vertices, true)) {
         if (group.size() > bound || !decompose({parent, std::move(group)})) {
             return false;
         }
@@ -227,7 +227,7 @@ bool DahlhausCographRecognition::large_component(
     return true;
 }
 
-bool DahlhausCographRecognition::decompose(const Branch &branch) {
+bool DahlhausCographRecognition::decompose(const Branch& branch) {
     NetworKit::count n = branch.vertices.size();
     if (n == 1) {
         cotree.addLeaf(branch.parent, branch.vertices.front());
@@ -248,7 +248,7 @@ bool DahlhausCographRecognition::decompose(const Branch &branch) {
     if (v == NetworKit::none) {
         return large_component(branch, high);
     }
-    for (const auto &child : children) {
+    for (const auto& child : children) {
         if (child.vertices.size() > high) {
             if (!large_component(child, high)) {
                 return false;
@@ -261,7 +261,7 @@ bool DahlhausCographRecognition::decompose(const Branch &branch) {
 }
 
 // The builder labels the candidate's leaves bijectively with the vertices of G.
-bool DahlhausCographRecognition::verify_cotree(std::vector<NetworKit::node> &leaf) const {
+bool DahlhausCographRecognition::verify_cotree(std::vector<NetworKit::node>& leaf) const {
     // Page 40. Count all pairs whose LCA is a join and independently
     // check every input edge. Fold the binary join products left to right.
     std::vector<NetworKit::node> order;
@@ -269,7 +269,7 @@ bool DahlhausCographRecognition::verify_cotree(std::vector<NetworKit::node> &lea
         order.push_back(cotree.getRoot());
     }
     for (NetworKit::index i = 0; i < order.size(); ++i) {
-        const auto &node = cotree.getNode(order[i]);
+        const auto& node = cotree.getNode(order[i]);
         if (node.type == NodeType::LEAF) {
             leaf[node.number] = order[i];
         }
@@ -283,12 +283,12 @@ bool DahlhausCographRecognition::verify_cotree(std::vector<NetworKit::node> &lea
 }
 
 bool DahlhausCographRecognition::represented_edge_count_matches(
-    const std::vector<NetworKit::node> &order, std::vector<NetworKit::node> &heavy) const {
+    const std::vector<NetworKit::node>& order, std::vector<NetworKit::node>& heavy) const {
     std::vector<NetworKit::count> size(cotree.upperNodeIdBound());
     auto remaining = graph.numberOfEdges() / (graph.isDirected() ? 2 : 1);
     for (NetworKit::index i = order.size(); i-- > 0;) {
         auto v = order[i];
-        const auto &node = cotree.getNode(v);
+        const auto& node = cotree.getNode(v);
         size[v] = node.type == NodeType::LEAF;
         for (auto w : cotree.children(v)) {
             if (node.type == NodeType::JOIN_NODE) {
@@ -307,8 +307,8 @@ bool DahlhausCographRecognition::represented_edge_count_matches(
 }
 
 bool DahlhausCographRecognition::every_edge_has_join_lca(
-    const std::vector<NetworKit::node> &order, const std::vector<NetworKit::node> &heavy,
-    const std::vector<NetworKit::node> &leaf) const {
+    const std::vector<NetworKit::node>& order, const std::vector<NetworKit::node>& heavy,
+    const std::vector<NetworKit::node>& leaf) const {
     std::vector<NetworKit::node> head(cotree.upperNodeIdBound());
     std::vector<NetworKit::count> depth(cotree.upperNodeIdBound());
     // Heavy paths answer edge LCA queries with O(n) words and O(log n)

@@ -29,7 +29,7 @@ void CorneilPerlStewartCographRecognition::initialize_cotree(
 }
 
 bool CorneilPerlStewartCographRecognition::insert(
-    NetworKit::node x, const std::vector<NetworKit::node> &neighbors) {
+    NetworKit::node x, const std::vector<NetworKit::node>& neighbors) {
     auto R = cotree.getRoot();
     if (neighbors.empty()) {
         auto leaf = add_leaf(x);
@@ -66,7 +66,7 @@ NetworKit::node CorneilPerlStewartCographRecognition::add_leaf(NetworKit::node x
 }
 
 std::vector<NetworKit::node> CorneilPerlStewartCographRecognition::mark(
-    const std::vector<NetworKit::node> &neighbors) {
+    const std::vector<NetworKit::node>& neighbors) {
     auto R = cotree.getRoot();
     // MARK, section 3.1. Completed children occupy a prefix of each
     // sibling list. Percolate a node exactly when its last child completes.
@@ -89,7 +89,7 @@ std::vector<NetworKit::node> CorneilPerlStewartCographRecognition::mark(
 }
 
 NetworKit::node CorneilPerlStewartCographRecognition::find_lowest(
-    const std::vector<NetworKit::node> &touched) {
+    const std::vector<NetworKit::node>& touched) {
     // FIND-LOWEST, pp. 931-932. Retain md after unmarking so step 2.5 can
     // locate the boundary between A and B in the lowest marked node's child list.
     auto R = cotree.getRoot();

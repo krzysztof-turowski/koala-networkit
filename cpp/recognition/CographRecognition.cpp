@@ -12,7 +12,7 @@
 
 namespace Koala {
 
-CographRecognition::CographRecognition(const NetworKit::Graph &graph) : graph(graph) {
+CographRecognition::CographRecognition(const NetworKit::Graph& graph) : graph(graph) {
     GraphTools::ensureSimpleUndirectedGraph(graph);
 }
 
@@ -25,7 +25,7 @@ CographRecognition::State CographRecognition::getState() const {
     return is_cograph;
 }
 
-const Cotree &CographRecognition::getCotree() const {
+const Cotree& CographRecognition::getCotree() const {
     if (!isCograph()) {
         throw std::logic_error("The input has no cotree");
     }

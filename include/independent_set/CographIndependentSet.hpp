@@ -14,7 +14,7 @@ class CographIndependentSet : public IndependentSet {
 
     void add_to_set();
 
-    Koala::Cotree &cotree;
+    Koala::Cotree& cotree;
 
     std::vector<NetworKit::count> independent_set_size;
 
@@ -22,7 +22,7 @@ class CographIndependentSet : public IndependentSet {
 
     std::stack<NetworKit::node> st;
  public:
-    CographIndependentSet(NetworKit::Graph &Graph, Koala::Cotree &Cotree)
+    CographIndependentSet(NetworKit::Graph& Graph, Koala::Cotree& Cotree)
         : IndependentSet(Graph), cotree(Cotree) { }
 
     void run();

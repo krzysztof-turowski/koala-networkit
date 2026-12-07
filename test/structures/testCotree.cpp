@@ -184,7 +184,7 @@ TEST(CotreeTest, canonicalization_suppresses_unary_nodes_before_merging_operatio
     tree.addLeaf(top, 7);
 
     tree.canonicalize();
-    const auto &node = tree.getNode(tree.getRoot());
+    const auto& node = tree.getNode(tree.getRoot());
     EXPECT_EQ(tree.upperNodeIdBound(), 4);
     EXPECT_EQ(node.type, Koala::NodeType::UNION_NODE);
     EXPECT_EQ(node.size, 3);

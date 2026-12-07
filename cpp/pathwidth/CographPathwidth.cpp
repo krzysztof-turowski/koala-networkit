@@ -28,8 +28,8 @@ void CographPathwidth::run() {
     };
     std::vector<Subgraph> subgraphs(cotree.upperNodeIdBound());
     for (size_t i = order.size(); i-- > 0;) {
-        const auto &node = cotree.getNode(order[i]);
-        auto &result = subgraphs[order[i]];
+        const auto& node = cotree.getNode(order[i]);
+        auto& result = subgraphs[order[i]];
         if (node.type == NodeType::LEAF) {
             result.size = 1;
             continue;
@@ -39,7 +39,7 @@ void CographPathwidth::run() {
         // At a join, all vertices of one operand can share every bag of the other.
         for (auto child = node.first_child; child != NetworKit::none;
                 child = cotree.getNode(child).next_sibling) {
-            const auto &part = subgraphs[child];
+            const auto& part = subgraphs[child];
             if (node.type == NodeType::UNION_NODE) {
                 result.width = std::max(result.width, part.width);
             } else {

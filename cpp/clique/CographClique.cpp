@@ -10,7 +10,7 @@ namespace Koala {
 void CographMaxClique::recurse_run() {
     while (!st.empty()) {
         NetworKit::node v = st.top();
-        Conode &V = cotree.getNode(v);
+        Conode& V = cotree.getNode(v);
         if (used[v] == false) {
             used[v] = true;
             for (auto child = V.first_child; child != NetworKit::none;
@@ -41,7 +41,7 @@ void CographMaxClique::add_to_set() {
     while (!st.empty()) {
         NetworKit::node v = st.top();
         st.pop();
-        Conode &V = cotree.getNode(v);
+        Conode& V = cotree.getNode(v);
         if (V.type == NodeType::LEAF) {
             max_clique.push_back(V.number);
         } else if (V.type == NodeType::UNION_NODE) {

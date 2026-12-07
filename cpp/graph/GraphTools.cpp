@@ -24,7 +24,7 @@ namespace Koala {
 
 namespace GraphTools {
 
-NetworKit::Graph toComplement(const NetworKit::Graph &G) {
+NetworKit::Graph toComplement(const NetworKit::Graph& G) {
     NetworKit::Graph GC(G.upperNodeIdBound(), false, false);
     for (NetworKit::node v = 0; v < G.upperNodeIdBound(); v++) {
         if (G.hasNode(v)) {
@@ -42,7 +42,7 @@ NetworKit::Graph toComplement(const NetworKit::Graph &G) {
     return GC;
 }
 
-NetworKit::Graph convertDirectedGraphToUndirected(const NetworKit::Graph &G, bool weighted) {
+NetworKit::Graph convertDirectedGraphToUndirected(const NetworKit::Graph& G, bool weighted) {
     NetworKit::Graph Gout(G.upperNodeIdBound(), weighted, false);
     for (NetworKit::node u = 0; u < G.upperNodeIdBound(); ++u) {
         if (!G.hasNode(u)) {
@@ -56,7 +56,7 @@ NetworKit::Graph convertDirectedGraphToUndirected(const NetworKit::Graph &G, boo
     return Gout;
 }
 
-NetworKit::Graph convertUndirectedGraphToDirected(const NetworKit::Graph &G, bool weighted) {
+NetworKit::Graph convertUndirectedGraphToDirected(const NetworKit::Graph& G, bool weighted) {
     NetworKit::Graph Gout(G.upperNodeIdBound(), weighted, true);
     for (NetworKit::node u = 0; u < G.upperNodeIdBound(); ++u) {
         if (!G.hasNode(u)) {
@@ -71,19 +71,19 @@ NetworKit::Graph convertUndirectedGraphToDirected(const NetworKit::Graph &G, boo
     return Gout;
 }
 
-void assureUndirectedGraph(const NetworKit::Graph &G) {
+void assureUndirectedGraph(const NetworKit::Graph& G) {
     if (G.isDirected()) {
         throw std::runtime_error("Algorithm requires an undirected graph.");
     }
 }
 
-void ensureDirectedGraph(NetworKit::Graph &G) {
+void ensureDirectedGraph(NetworKit::Graph& G) {
     if (!G.isDirected()) {
         G = NetworKit::Graph(G, G.isWeighted(), true);
     }
 }
 
-void ensureSimpleUndirectedGraph(const NetworKit::Graph &G) {
+void ensureSimpleUndirectedGraph(const NetworKit::Graph& G) {
     if (G.numberOfSelfLoops() != 0) {
         throw std::runtime_error("Self-loops are not supported");
     }
@@ -105,7 +105,7 @@ void ensureSimpleUndirectedGraph(const NetworKit::Graph &G) {
     }
 }
 
-bool isConnected(const NetworKit::Graph &G) {
+bool isConnected(const NetworKit::Graph& G) {
     NetworKit::Graph Gout(G);
     auto connected_components = NetworKit::ConnectedComponents(Gout);
     connected_components.run();
@@ -113,7 +113,7 @@ bool isConnected(const NetworKit::Graph &G) {
 }
 
 std::vector<std::vector<NetworKit::node>> complementComponents(
-        const NetworKit::Graph &G, const std::vector<NetworKit::node> &nodes) {
+        const NetworKit::Graph& G, const std::vector<NetworKit::node>& nodes) {
     std::list<NetworKit::node> unvisited(nodes.begin(), nodes.end());
     std::vector<bool> in_unvisited(G.upperNodeIdBound());
     std::vector<std::list<NetworKit::node>::iterator> position(G.upperNodeIdBound());
@@ -162,9 +162,9 @@ std::vector<std::vector<NetworKit::node>> complementComponents(
     return components;
 }
 
-bool hasMultiEdges(const NetworKit::Graph &G) {
+bool hasMultiEdges(const NetworKit::Graph& G) {
     std::unordered_set<NetworKit::Edge> edges;
-    for (const auto &edge : G.edgeRange()) {
+    for (const auto& edge : G.edgeRange()) {
         if (!edges.insert(edge).second) {
             return true;
         }
@@ -172,7 +172,7 @@ bool hasMultiEdges(const NetworKit::Graph &G) {
     return false;
 }
 
-NetworKit::Graph makeConnected(const NetworKit::Graph &G) {
+NetworKit::Graph makeConnected(const NetworKit::Graph& G) {
     NetworKit::Graph Gout(G);
     auto connected_components = NetworKit::ConnectedComponents(Gout);
     connected_components.run();
@@ -183,7 +183,7 @@ NetworKit::Graph makeConnected(const NetworKit::Graph &G) {
     return Gout;
 }
 
-bool hasDistinctIntegerWeights(const NetworKit::Graph &G) {
+bool hasDistinctIntegerWeights(const NetworKit::Graph& G) {
     std::set<NetworKit::edgeweight> weights;
     G.forEdges([&](NetworKit::node, NetworKit::node, NetworKit::edgeweight w) {
         if (w == static_cast<NetworKit::count>(w)) {
@@ -194,7 +194,7 @@ bool hasDistinctIntegerWeights(const NetworKit::Graph &G) {
 }
 
 NetworKit::Graph makeDistinctIntegerWeights(
-        const NetworKit::Graph &G, NetworKit::edgeweight max_weight) {
+        const NetworKit::Graph& G, NetworKit::edgeweight max_weight) {
     if (G.numberOfEdges() > max_weight) {
         throw std::runtime_error(
             "Operation impossible: more edges than available distinct weights");

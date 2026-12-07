@@ -3,7 +3,7 @@
 #include "pathwidth/CographPathwidth.hpp"
 #include "recognition/CographRecognition.hpp"
 
-static void verify_pathwidth(NetworKit::Graph &G, NetworKit::count expected) {
+static void verify_pathwidth(NetworKit::Graph& G, NetworKit::count expected) {
     Koala::HabibPaulCographRecognition recognition(G);
     recognition.run();
     ASSERT_TRUE(recognition.isCograph());

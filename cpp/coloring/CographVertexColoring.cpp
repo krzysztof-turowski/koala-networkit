@@ -7,7 +7,7 @@ namespace Koala {
 void CographVertexColoring::subtree_colors() {
     while (!st.empty()) {
         NetworKit::node v = st.top();
-        Conode &V = cotree.getNode(v);
+        Conode& V = cotree.getNode(v);
         if (used[v] == false) {
             used[v] = true;
             for (auto child = V.first_child; child != NetworKit::none;
@@ -40,7 +40,7 @@ void CographVertexColoring::subtree_colors() {
 void CographVertexColoring::end_of_coloring() {
     while (!st.empty()) {
         NetworKit::node v = st.top();
-        Conode &V = cotree.getNode(v);
+        Conode& V = cotree.getNode(v);
         if (used[v] == false) {
             used[v] = true;
             for (auto child = V.first_child; child != NetworKit::none;
@@ -69,7 +69,7 @@ void CographVertexColoring::run() {
     st.push(cotree.getRoot());
     end_of_coloring();
     for (NetworKit::node v = 0; v < cotree.upperNodeIdBound(); ++v) {
-        const Conode &node = cotree.getNode(v);
+        const Conode& node = cotree.getNode(v);
         if (node.type == NodeType::LEAF) {
             colors[node.number] = color[v];
         }
@@ -78,9 +78,9 @@ void CographVertexColoring::run() {
 }
 
 bool CographVertexColoring::checkColoring() {
-    auto &colors = getColoring();
-    for (const auto &u : graph->nodeRange()) {
-        for (const auto &v : graph->neighborRange(u)) {
+    auto& colors = getColoring();
+    for (const auto& u : graph->nodeRange()) {
+        for (const auto& v : graph->neighborRange(u)) {
             if (colors.at(u) == colors.at(v)) {
                 return false;
             }
