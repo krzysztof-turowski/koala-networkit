@@ -59,16 +59,16 @@ bool ExactDominatingSet::find_small_MODS_recursive(
 
 void FominKratschWoegingerDominatingSet::run() {
     hasRun = true;
-    graph->forNodes([this](NetworKit::node u) {
+    graph.forNodes([this](NetworKit::node u) {
         bound.insert(u);
-        if (graph->degree(u) == 1) {
+        if (graph.degree(u) == 1) {
             degree[0].insert(u);
-        } else if (graph->degree(u) == 2) {
+        } else if (graph.degree(u) == 2) {
             degree[1].insert(u);
         }
     });
-    NetworKit::Graph G_directed(graph->numberOfNodes(), false, true);
-    for (const auto &[u, v] : graph->edgeRange()) {
+    NetworKit::Graph G_directed(graph.numberOfNodes(), false, true);
+    for (const auto &[u, v] : graph.edgeRange()) {
         G_directed.addEdge(u, v), G_directed.addEdge(v, u);
     }
     dominating_set = find_big_MODS_recursive(G_directed);
@@ -250,8 +250,8 @@ void FominKratschWoegingerDominatingSet::retrieve_vertex(
 
 void SchiermeyerDominatingSet::run() {
     hasRun = true;
-    bound.insert(graph->nodeRange().begin(), graph->nodeRange().end());
-    NetworKit::Graph core_graph = get_core_graph(*graph, free, bound, required);
+    bound.insert(graph.nodeRange().begin(), graph.nodeRange().end());
+    NetworKit::Graph core_graph = get_core_graph(graph, free, bound, required);
     if (bound.empty()) {
         dominating_set.insert(required.begin(), required.end());
         return;

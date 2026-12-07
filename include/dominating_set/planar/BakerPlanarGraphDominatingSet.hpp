@@ -30,9 +30,7 @@ class BakerPlanarGraphDominatingSet final
     BakerPlanarGraphDominatingSet(
         NetworKit::Graph &graph, double epsilon)
         : PlanarDominatingSet(graph),
-          BakerPlanarApproximationScheme<
-              BakerKOuterplanarGraphScheme, BakerDominatingSet>(
-                  graph, epsilon) {}
+          BakerPlanarApproximationScheme(this->graph, epsilon) {}
 
     /**
      * Compute a Baker planar approximation.

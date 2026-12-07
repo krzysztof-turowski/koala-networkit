@@ -8,7 +8,6 @@
 #pragma once
 
 #include <map>
-#include <optional>
 #include <set>
 #include <vector>
 
@@ -25,7 +24,7 @@ namespace Koala {
 class IndependentSet : public NetworKit::Algorithm {
  public:
     /**
-     * Given an input graph, set up the independent set problem procedure.
+     * Construct the independent set algorithm with an owned copy of the input graph.
      *
      * @param graph The input graph.
      */
@@ -81,7 +80,7 @@ class IndependentSet : public NetworKit::Algorithm {
     void restoreElements(std::vector<NetworKit::node>& nodes, T& edges);
     std::vector<NetworKit::node> runIndependentSetDegree2() const;
 
-    std::optional<NetworKit::Graph> graph;
+    NetworKit::Graph graph;
     std::vector<NetworKit::node> independentSet;
 };
 
@@ -212,10 +211,10 @@ template <typename T>
 void IndependentSet::restoreElements(
     std::vector<NetworKit::node>& nodes, T& edges) {
     for (auto v : nodes) {
-        graph->restoreNode(v);
+        graph.restoreNode(v);
     }
     for (auto e : edges) {
-        graph->addEdge(e.u, e.v);
+        graph.addEdge(e.u, e.v);
     }
 }
 

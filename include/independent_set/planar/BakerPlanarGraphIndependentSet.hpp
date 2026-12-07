@@ -21,9 +21,7 @@ class BakerPlanarGraphIndependentSet final
     BakerPlanarGraphIndependentSet(
         const NetworKit::Graph &graph, double epsilon)
         : PlanarIndependentSet(graph),
-          BakerPlanarApproximationScheme<
-              BakerKOuterplanarGraphScheme, BakerIndependentSet>(
-                  graph, epsilon) {}
+          BakerPlanarApproximationScheme(this->graph, epsilon) {}
 
     /**
      * Compute a Baker planar approximation.

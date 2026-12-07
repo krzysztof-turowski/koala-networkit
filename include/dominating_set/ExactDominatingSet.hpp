@@ -30,9 +30,9 @@ class BranchAndReduceDominatingSet : public DominatingSet {
     void run() {
         hasRun = true;
         std::vector<std::set<NetworKit::node>> family;
-        for (const auto &u : graph->nodeRange()) {
+        for (const auto &u : graph.nodeRange()) {
             std::set<NetworKit::node> neighborhood(
-                graph->neighborRange(u).begin(), graph->neighborRange(u).end());
+                graph.neighborRange(u).begin(), graph.neighborRange(u).end());
             neighborhood.insert(u);
             family.emplace_back(neighborhood);
         }

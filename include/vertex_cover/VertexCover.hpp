@@ -1,6 +1,5 @@
 #pragma once
 
-#include <optional>
 #include <set>
 
 #include <networkit/base/Algorithm.hpp>
@@ -13,6 +12,7 @@ namespace Koala {
  */
 class VertexCover : public NetworKit::Algorithm {
  public:
+    /** Construct the vertex cover algorithm with an owned copy of the input graph. */
     explicit VertexCover(const NetworKit::Graph &graph);
 
     /**
@@ -31,7 +31,7 @@ class VertexCover : public NetworKit::Algorithm {
     void check() const;
 
  protected:
-    std::optional<NetworKit::Graph> graph;
+    NetworKit::Graph graph;
     std::set<NetworKit::node> vertex_cover;
 };
 

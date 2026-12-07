@@ -58,7 +58,7 @@ std::vector<NetworKit::node> independent_set_solver(const NetworKit::Graph &cc) 
 }
 
 void PlanarSeparatorVertexCover::run() {
-    const auto& G = graph.value();
+    const auto& G = graph;
     std::vector<bool> VC(G.upperNodeIdBound());
     std::vector<bool> U(G.upperNodeIdBound());
     NetworKit::count n = G.numberOfNodes();

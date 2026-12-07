@@ -14,7 +14,7 @@ class BodlaenderPlanarGraphVertexCover final
  public:
     /** Prepare the planar vertex cover approximation for positive finite epsilon. */
     BodlaenderPlanarGraphVertexCover(const NetworKit::Graph &graph, double epsilon)
-        : PlanarVertexCover(graph), BakerPlanarApproximationScheme(graph, epsilon) {}
+        : PlanarVertexCover(graph), BakerPlanarApproximationScheme(this->graph, epsilon) {}
     /** Compute an approximate vertex cover. */
     void run() override;
 };

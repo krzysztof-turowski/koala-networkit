@@ -24,7 +24,7 @@ void RecursiveIndependentSet::run() {
 }
 
 std::vector<NetworKit::node> Mis1IndependentSet::recursive() {
-    if (graph->isEmpty()) {
+    if (graph.isEmpty()) {
         return {};
     }
     int selectedToSet = -1;
@@ -45,12 +45,12 @@ std::vector<NetworKit::node> Mis1IndependentSet::recursive() {
 }
 
 std::vector<NetworKit::node> Mis2IndependentSet::recursive() {
-    if (graph->isEmpty()) {
+    if (graph.isEmpty()) {
         return {};
     }
 
     auto v = getMinimumDegreeNode();
-    switch (graph->degree(v)) {
+    switch (graph.degree(v)) {
     case 0:
     case 1: {
         auto neighborsPlus = getNeighborsPlus(v);
@@ -63,8 +63,8 @@ std::vector<NetworKit::node> Mis2IndependentSet::recursive() {
         return independentSet;
     }
     case 2: {
-        auto u1 = graph->getIthNeighbor(v, 0), u2 = graph->getIthNeighbor(v, 1);
-        if (graph->hasEdge(u1, u2)) {
+        auto u1 = graph.getIthNeighbor(v, 0), u2 = graph.getIthNeighbor(v, 1);
+        if (graph.hasEdge(u1, u2)) {
             auto neighborsPlus = getNeighborsPlus(v);
             EdgeSet connectedEdges = getConnectedEdges(neighborsPlus);
 
@@ -104,10 +104,10 @@ std::vector<NetworKit::node> Mis2IndependentSet::recursive() {
         break;
     }
     case 3: {
-        auto u1 = graph->getIthNeighbor(v, 0);
-        auto u2 = graph->getIthNeighbor(v, 1);
-        auto u3 = graph->getIthNeighbor(v, 2);
-        if (!graph->hasEdge(u1, u2) && !graph->hasEdge(u2, u3) && !graph->hasEdge(u1, u3)) {
+        auto u1 = graph.getIthNeighbor(v, 0);
+        auto u2 = graph.getIthNeighbor(v, 1);
+        auto u3 = graph.getIthNeighbor(v, 2);
+        if (!graph.hasEdge(u1, u2) && !graph.hasEdge(u2, u3) && !graph.hasEdge(u1, u3)) {
             std::vector<NetworKit::node> vMirrors = getMirrors(v);
             if (!vMirrors.empty()) {
                 std::vector<NetworKit::node> neighborsPlus{v, u1, u2, u3};
@@ -127,12 +127,12 @@ std::vector<NetworKit::node> Mis2IndependentSet::recursive() {
                 return setWithV.size() > setWithoutV.size() ? setWithV : setWithoutV;
             } else {
                 std::vector<NetworKit::node> vNeighborsPlus = {v, u1, u2, u3};
-                graph->removeNode(v);
+                graph.removeNode(v);
                 auto u1NeighborsPlus = getNeighborsPlus(u1);  // without v
                 auto u2NeighborsPlus = getNeighborsPlus(u2);  // without v
                 auto u3NeighborsPlus = getNeighborsPlus(u3);  // without v
-                graph->restoreNode(v);
-                graph->addEdge(v, u1), graph->addEdge(v, u2), graph->addEdge(v, u3);
+                graph.restoreNode(v);
+                graph.addEdge(v, u1), graph.addEdge(v, u2), graph.addEdge(v, u3);
 
                 auto delVerticesCase1 = vNeighborsPlus;
                 auto delVerticesCase2 = std::vector<NetworKit::node>{v};
@@ -183,7 +183,7 @@ std::vector<NetworKit::node> Mis2IndependentSet::recursive() {
                     [](std::vector<NetworKit::node> a, std::vector<NetworKit::node> b)
                     {return a.size() < b.size();});
             }
-        } else if (graph->hasEdge(u1, u2) && graph->hasEdge(u2, u3) && graph->hasEdge(u1, u3)) {
+        } else if (graph.hasEdge(u1, u2) && graph.hasEdge(u2, u3) && graph.hasEdge(u1, u3)) {
             auto neighborsPlus = getNeighborsPlus(v);
             EdgeSet connectedEdges = getConnectedEdges(neighborsPlus);
             removeElements(neighborsPlus);
@@ -213,7 +213,7 @@ std::vector<NetworKit::node> Mis2IndependentSet::recursive() {
     }  // no verticle with deg 0,1,2,3 exists after leaving this switch
 
     v = getMaximumDegreeNode();
-    if (graph->degree(v) >= 6) {
+    if (graph.degree(v) >= 6) {
         auto neighborsPlus = getNeighborsPlus(v);
         EdgeSet connectedEdges = getConnectedEdges(neighborsPlus);
         removeElements(neighborsPlus);
@@ -229,12 +229,12 @@ std::vector<NetworKit::node> Mis2IndependentSet::recursive() {
         return setWithV.size() > setWithoutV.size() ? setWithV : setWithoutV;
     }
 
-    std::vector<bool> visited(graph->upperNodeIdBound(), false);
+    std::vector<bool> visited(graph.upperNodeIdBound(), false);
     Koala::Traversal::DFSFrom(
-        *graph, *graph->nodeRange().begin(),
+        graph, *graph.nodeRange().begin(),
         [&](auto v) { visited[v] = true; }, [&](auto) { return true; });
     std::vector<NetworKit::node> component, theRest, allVertices;
-    graph->forNodes([&](NetworKit::node u) {
+    graph.forNodes([&](NetworKit::node u) {
         if (visited[u]) {
             component.push_back(u);
         } else {
@@ -244,7 +244,7 @@ std::vector<NetworKit::node> Mis2IndependentSet::recursive() {
     });
 
     if (component.size() != allVertices.size()) {
-        std::vector<NetworKit::Edge> allEdges(graph->edgeRange().begin(), graph->edgeRange().end());
+        std::vector<NetworKit::Edge> allEdges(graph.edgeRange().begin(), graph.edgeRange().end());
 
         removeElements(theRest);
         auto setComponent = recursive();
@@ -261,8 +261,8 @@ std::vector<NetworKit::node> Mis2IndependentSet::recursive() {
     }
 
     bool hasDegree4 = false, hasDegree5 = false;
-    graph->forNodes([&](NetworKit::node u) {  // all must be 4 or 5
-        if (graph->degree(u) == 4) {
+    graph.forNodes([&](NetworKit::node u) {  // all must be 4 or 5
+        if (graph.degree(u) == 4) {
             hasDegree4 = true;
         } else {
             hasDegree5 = true;
@@ -287,9 +287,9 @@ std::vector<NetworKit::node> Mis2IndependentSet::recursive() {
         return setWithV.size() > setWithoutV.size() ? setWithV : setWithoutV;
     }
     NetworKit::node w;
-    for (const auto &[a, b] : graph->edgeRange()) {
-        if (graph->degree(a) != graph->degree(b)) {
-            if (graph->degree(a) == 5) {
+    for (const auto &[a, b] : graph.edgeRange()) {
+        if (graph.degree(a) != graph.degree(b)) {
+            if (graph.degree(a) == 5) {
                 v = a, w = b;
             } else {
                 v = b, w = a;
@@ -337,16 +337,16 @@ std::vector<NetworKit::node> Mis2IndependentSet::recursive() {
 }
 
 std::vector<NetworKit::node> Mis3IndependentSet::recursive() {
-    if (graph->isEmpty()) {
+    if (graph.isEmpty()) {
         return {};
     }
     auto u = getMinimumDegreeNode();
-    switch (graph->degree(u)) {
+    switch (graph.degree(u)) {
     case 0: {
-        graph->removeNode(u);
+        graph.removeNode(u);
         std::vector<NetworKit::node> independentSet = recursive();
         independentSet.push_back(u);
-        graph->restoreNode(u);
+        graph.restoreNode(u);
         return independentSet;
     }
     case 1: {
@@ -361,7 +361,7 @@ std::vector<NetworKit::node> Mis3IndependentSet::recursive() {
     }
     default:
         auto v = getMaximumDegreeNode();
-        if (graph->degree(v) >= 3) {
+        if (graph.degree(v) >= 3) {
             auto v = getMaximumDegreeNode();
             std::vector<NetworKit::node> neighborsPlus = getNeighborsPlus(v);
             EdgeSet connectedEdges = getConnectedEdges(neighborsPlus);
@@ -384,14 +384,14 @@ std::vector<NetworKit::node> Mis3IndependentSet::recursive() {
 }
 
 std::vector<NetworKit::node> Mis4IndependentSet::recursive() {
-    if (graph->isEmpty()) {
+    if (graph.isEmpty()) {
         return {};
     }
 
     auto v = getMaximumDegreeNode();
-    if (graph->degree(v) >= 3) {
-        graph->forNodes([&](NetworKit::node u) {
-            if (graph->degree(u) >= 3) {
+    if (graph.degree(v) >= 3) {
+        graph.forNodes([&](NetworKit::node u) {
+            if (graph.degree(u) >= 3) {
                 v = u;
             }
         });
@@ -416,12 +416,12 @@ std::vector<NetworKit::node> Mis4IndependentSet::recursive() {
 }
 
 std::vector<NetworKit::node> Mis5IndependentSet::recursive() {
-    if (graph->isEmpty()) {
+    if (graph.isEmpty()) {
         return {};
     }
 
     auto v = getMaximumDegreeNode();
-    if (graph->degree(v) >= 3) {
+    if (graph.degree(v) >= 3) {
         auto neighborsPlus = getNeighborsPlus(v);
         EdgeSet connectedEdges = getConnectedEdges(neighborsPlus);
         removeElements(neighborsPlus);
@@ -441,15 +441,15 @@ std::vector<NetworKit::node> Mis5IndependentSet::recursive() {
 }
 
 std::vector<NetworKit::node> MeasureAndConquerIndependentSet::recursive() {
-    if (graph->isEmpty()) {
+    if (graph.isEmpty()) {
         return {};
     }
-    std::vector<bool> visited(graph->upperNodeIdBound(), false);
+    std::vector<bool> visited(graph.upperNodeIdBound(), false);
     Koala::Traversal::DFSFrom(
-        *graph, *graph->nodeRange().begin(),
+        graph, *graph.nodeRange().begin(),
         [&](auto v) { visited[v] = true; }, [&](auto) { return true; });
     std::vector<NetworKit::node> component, theRest, allVertices;
-    graph->forNodes([&](NetworKit::node u) {
+    graph.forNodes([&](NetworKit::node u) {
         if (visited[u]) {
             component.push_back(u);
         } else {
@@ -459,7 +459,7 @@ std::vector<NetworKit::node> MeasureAndConquerIndependentSet::recursive() {
     });
 
     if (component.size() != allVertices.size()) {
-        std::vector<NetworKit::Edge> allEdges(graph->edgeRange().begin(), graph->edgeRange().end());
+        std::vector<NetworKit::Edge> allEdges(graph.edgeRange().begin(), graph.edgeRange().end());
 
         removeElements(theRest);
         std::vector<NetworKit::node> setComponent = recursive();
@@ -480,7 +480,7 @@ std::vector<NetworKit::node> MeasureAndConquerIndependentSet::recursive() {
         std::set<NetworKit::node> neighbors;
     };
     std::vector<NodeNeighbors> nodeNeighbors;
-    graph->forNodes([&](NetworKit::node v) {
+    graph.forNodes([&](NetworKit::node v) {
         std::vector<NetworKit::node> vec = getNeighborsPlus(v);
         nodeNeighbors.push_back({v, std::set<NetworKit::node>(vec.begin(), vec.end())});
     });
@@ -506,17 +506,17 @@ std::vector<NetworKit::node> MeasureAndConquerIndependentSet::recursive() {
     // If none of the conditions above holds, and (3) there is a foldable node v of degree
     // d(v) <= 3, or a foldable node of degree d(v) = 4 with at most three anti-edges in
     // N(v), the algorithm selects one such node v of minimum degree and folds it
-    for (auto v : graph->nodeRange()) {
-        if (graph->degree(v) <= 4) {
+    for (auto v : graph.nodeRange()) {
+        if (graph.degree(v) <= 4) {
             std::vector<NetworKit::node> vNeighbors = getNeighbors(v);
             EdgeSet inducedEdges = getInducedEdges(vNeighbors);
             bool shallFold = false;
-            switch (graph->degree(v)) {
+            switch (graph.degree(v)) {
             case 0: {
-                graph->removeNode(v);
+                graph.removeNode(v);
                 std::vector<NetworKit::node> setWithV = recursive();
                 setWithV.push_back(v);
-                graph->restoreNode(v);
+                graph.restoreNode(v);
                 return setWithV;
                 break;
             }
@@ -534,9 +534,9 @@ std::vector<NetworKit::node> MeasureAndConquerIndependentSet::recursive() {
                     std::vector<NetworKit::node> neighborsPlus = getNeighborsPlus(v);
                     EdgeSet connectedEdges = getConnectedEdges(neighborsPlus);
                     removeElements(neighborsPlus);
-                    graph->restoreNode(u12);
+                    graph.restoreNode(u12);
                     for (auto u : vNeighbors2) {
-                        graph->addEdge(u12, u);
+                        graph.addEdge(u12, u);
                     }
 
                     std::vector<NetworKit::node> resultSet = recursive();
@@ -552,7 +552,7 @@ std::vector<NetworKit::node> MeasureAndConquerIndependentSet::recursive() {
                         resultSet.push_back(v);
                     }
 
-                    graph->removeNode(u12);
+                    graph.removeNode(u12);
                     restoreElements(neighborsPlus, connectedEdges);
                     return resultSet;
                 } else {
@@ -607,7 +607,7 @@ std::vector<NetworKit::node> MeasureAndConquerIndependentSet::recursive() {
                 };
                 std::vector<FoldingNode> foldingNodes;  // create one for each antiedge
                 std::vector<std::set<NetworKit::node>> vNeighborsNeighbors(
-                    graph->upperNodeIdBound());
+                    graph.upperNodeIdBound());
                 std::set<NetworKit::node> vNeighborsPlusSet(vNeighbors.begin(), vNeighbors.end());
                 vNeighborsPlusSet.insert(v);
 
@@ -624,7 +624,7 @@ std::vector<NetworKit::node> MeasureAndConquerIndependentSet::recursive() {
                 for (auto u : vNeighbors) {
                     for (auto v : vNeighbors) {
                         if (u < v) {
-                            if (!graph->hasEdge(u, v)) {
+                            if (!graph.hasEdge(u, v)) {
                                 foldingNodes.push_back({u, v, NetworKit::none});
                             }
                         }
@@ -639,20 +639,20 @@ std::vector<NetworKit::node> MeasureAndConquerIndependentSet::recursive() {
                 removeElements(neighborsPlus);
 
                 for (auto f : foldingNodes) {
-                    graph->restoreNode(f.u12);
+                    graph.restoreNode(f.u12);
                     for (auto node : vNeighborsNeighbors[f.oldU1]) {
-                        graph->addEdge(f.u12, node);
+                        graph.addEdge(f.u12, node);
                     }
                     for (auto node : vNeighborsNeighbors[f.oldU2]) {
-                        if (!graph->hasEdge(f.u12, node)) {
-                            graph->addEdge(f.u12, node);
+                        if (!graph.hasEdge(f.u12, node)) {
+                            graph.addEdge(f.u12, node);
                         }
                     }
                 }
                 for (auto f : foldingNodes) {
                     for (auto g : foldingNodes) {
                         if (f.u12 < g.u12) {
-                            graph->addEdge(f.u12, g.u12);
+                            graph.addEdge(f.u12, g.u12);
                         }
                     }
                 }
@@ -673,7 +673,7 @@ std::vector<NetworKit::node> MeasureAndConquerIndependentSet::recursive() {
                     resultSet.push_back(v);
                 }
                 for (auto f : foldingNodes) {
-                    graph->removeNode(f.u12);
+                    graph.removeNode(f.u12);
                 }
                 restoreElements(neighborsPlus, connectedEdges);
                 return resultSet;

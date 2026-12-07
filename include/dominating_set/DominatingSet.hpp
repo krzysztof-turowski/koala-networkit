@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <optional>
 #include <set>
 
 #include <networkit/base/Algorithm.hpp>
@@ -23,7 +22,7 @@ namespace Koala {
 class DominatingSet : public NetworKit::Algorithm {
  public:
     /**
-     * Given an input graph, set up the vertex coloring procedure.
+     * Construct the dominating set algorithm with an owned copy of the input graph.
      *
      * @param graph The input graph.
      */
@@ -42,7 +41,7 @@ class DominatingSet : public NetworKit::Algorithm {
     void check() const;
 
  protected:
-    std::optional<NetworKit::Graph> graph;
+    NetworKit::Graph graph;
     std::set<NetworKit::node> dominating_set;
 };
 

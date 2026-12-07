@@ -14,7 +14,7 @@ class BodlaenderPlanarGraphIndependentSet final
  public:
     /** Prepare the planar independent set approximation for positive finite epsilon. */
     BodlaenderPlanarGraphIndependentSet(const NetworKit::Graph &graph, double epsilon)
-        : PlanarIndependentSet(graph), BakerPlanarApproximationScheme(graph, epsilon) {}
+        : PlanarIndependentSet(graph), BakerPlanarApproximationScheme(this->graph, epsilon) {}
     /** Compute an approximate independent set. */
     void run() override;
 };

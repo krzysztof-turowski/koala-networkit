@@ -635,6 +635,7 @@ class BakerSliceProgram {
 };
 /**
  * Exact finite-state optimization on Baker's ordered slices (Sections 3 and 4).
+ * Instances cannot be copied or moved.
  * Accepts undirected planar graphs. Loops constrain the optimization only.
  * Parallel input edges are unsupported. The embedding depth k is measured from
  * one prescribed face per component, or from a longest face by default.
@@ -649,13 +650,13 @@ class BakerKOuterplanarGraphScheme {
  public:
     /** Construct an unbound exact solver. */
     BakerKOuterplanarGraphScheme() = default;
-    /** Bind a graph that must outlive calls to solve(). */
-    explicit BakerKOuterplanarGraphScheme(const NetworKit::Graph &graph) : input(&graph) {}
+    /** Store a snapshot of the graph for subsequent calls to solve(). */
+    explicit BakerKOuterplanarGraphScheme(const NetworKit::Graph &graph) : input(graph) {}
     /** Construct an unbound exact solver with the supplied problem adapter. */
     explicit BakerKOuterplanarGraphScheme(Problem p) : problem(std::move(p)) {}
-    /** Bind a graph that must outlive calls to solve() with the supplied problem adapter. */
+    /** Store a graph snapshot and the supplied problem adapter. */
     BakerKOuterplanarGraphScheme(const NetworKit::Graph &graph, Problem p)
-        : input(&graph), problem(std::move(p)) {}
+        : input(graph), problem(std::move(p)) {}
 
     /** Return an optimal solution for the graph bound at construction. */
     typename Problem::Solution solve() {
@@ -688,7 +689,12 @@ class BakerKOuterplanarGraphScheme {
     const BakerForest& getBakerForest() const { return forest; }
 
  private:
-    const NetworKit::Graph* input = nullptr;
+    BakerKOuterplanarGraphScheme(const BakerKOuterplanarGraphScheme&) = delete;
+    BakerKOuterplanarGraphScheme(BakerKOuterplanarGraphScheme&&) = delete;
+    BakerKOuterplanarGraphScheme& operator=(const BakerKOuterplanarGraphScheme&) = delete;
+    BakerKOuterplanarGraphScheme& operator=(BakerKOuterplanarGraphScheme&&) = delete;
+
+    std::optional<NetworKit::Graph> input;
     Problem problem;
     BakerForest forest;
 

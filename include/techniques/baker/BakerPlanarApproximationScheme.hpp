@@ -31,6 +31,7 @@ struct BakerLayerLayout {
  * Baker's shifted level partitions for unit-cost vertex-set problems (Section 2 and A.1).
  * Each problem supplies its periodic core and halo widths. Strip solves inherit
  * the input rotation and an oriented exterior incidence in each connected component.
+ * Instances have a fixed address so the scheme can refer to a wrapper-owned graph.
  */
 template <template <class> class ExactScheme, class Problem>
 class BakerPlanarApproximationScheme {
@@ -68,6 +69,11 @@ class BakerPlanarApproximationScheme {
     }
 
  private:
+    BakerPlanarApproximationScheme(const BakerPlanarApproximationScheme&) = delete;
+    BakerPlanarApproximationScheme(BakerPlanarApproximationScheme&&) = delete;
+    BakerPlanarApproximationScheme& operator=(const BakerPlanarApproximationScheme&) = delete;
+    BakerPlanarApproximationScheme& operator=(BakerPlanarApproximationScheme&&) = delete;
+
     struct Band {
         NetworKit::count core_first, core_last, low, high;
     };

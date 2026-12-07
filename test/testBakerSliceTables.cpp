@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <type_traits>
 #include <vector>
 
 #include "dominating_set/planar/BakerDominatingSet.hpp"
@@ -158,6 +159,25 @@ static void check_operations(
             }
         }
     }
+}
+
+TEST(BakerExactSchemeTest, ConstructorOwnsSnapshotAcrossExplicitSolves) {
+    NetworKit::Graph graph(2);
+    graph.addEdge(0, 1);
+    BakerKOuterplanarGraphScheme<BakerVertexCover> solver(graph);
+    static_assert(!std::is_copy_constructible_v<decltype(solver)>);
+    static_assert(!std::is_move_constructible_v<decltype(solver)>);
+    static_assert(!std::is_copy_assignable_v<decltype(solver)>);
+    static_assert(!std::is_move_assignable_v<decltype(solver)>);
+
+    graph.removeEdge(0, 1);
+    EXPECT_EQ(solver.solve().size(), 1u);
+    EXPECT_TRUE(solver.solve(graph).empty());
+    EXPECT_EQ(solver.solve().size(), 1u);
+
+    BakerKOuterplanarGraphScheme<BakerIndependentSet> from_temporary(
+        NetworKit::Graph(2), BakerIndependentSet{});
+    EXPECT_EQ(from_temporary.solve().size(), 2u);
 }
 
 TEST(BakerSliceTablesTest, BinaryMembership) {

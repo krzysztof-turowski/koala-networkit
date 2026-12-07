@@ -4,13 +4,17 @@
 
 #include <array>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "dominating_set/planar/BakerPlanarGraphDominatingSet.hpp"
 #include "dominating_set/planar/BodlaenderFixedTreewidthDominatingSet.hpp"
 #include "dominating_set/planar/BodlaenderPlanarGraphDominatingSet.hpp"
+#include "independent_set/planar/BakerPlanarGraphIndependentSet.hpp"
 #include "independent_set/planar/BodlaenderFixedTreewidthIndependentSet.hpp"
 #include "independent_set/planar/BodlaenderPlanarGraphIndependentSet.hpp"
+#include "vertex_cover/planar/BakerPlanarGraphVertexCover.hpp"
 #include "vertex_cover/planar/BodlaenderFixedTreewidthVertexCover.hpp"
 #include "vertex_cover/planar/BodlaenderPlanarGraphVertexCover.hpp"
 
@@ -265,6 +269,38 @@ TEST(Bodlaender, NonplanarInputAndDeepTree) {
     EXPECT_EQ(exact.getIndependentSet().size(), 3u);
     BodlaenderPlanarGraphIndependentSet planar(graph, 1.0);
     EXPECT_THROW(planar.run(), std::invalid_argument);
+}
+
+template <class Algorithm, class Getter>
+static void check_planar_graph_snapshot(Getter get_solution) {
+    static_assert(!std::is_copy_constructible_v<Algorithm>);
+    static_assert(!std::is_move_constructible_v<Algorithm>);
+    static_assert(!std::is_copy_assignable_v<Algorithm>);
+    static_assert(!std::is_move_assignable_v<Algorithm>);
+
+    NetworKit::Graph graph(2);
+    graph.addEdge(0, 1);
+    Algorithm algorithm(graph, 1.0);
+    graph.removeEdge(0, 1);
+    algorithm.run();
+    ASSERT_EQ((algorithm.*get_solution)().size(), 1u);
+    algorithm.check();
+}
+
+TEST(PlanarApproximation, SolveAndCheckUseTheConstructorSnapshot) {
+    check_planar_graph_snapshot<BakerPlanarGraphIndependentSet>(&IndependentSet::getIndependentSet);
+    check_planar_graph_snapshot<BodlaenderPlanarGraphIndependentSet>(
+        &IndependentSet::getIndependentSet);
+    check_planar_graph_snapshot<BakerPlanarGraphDominatingSet>(&DominatingSet::getDominatingSet);
+    check_planar_graph_snapshot<BodlaenderPlanarGraphDominatingSet>(
+        &DominatingSet::getDominatingSet);
+    check_planar_graph_snapshot<BakerPlanarGraphVertexCover>(&VertexCover::getVertexCover);
+    check_planar_graph_snapshot<BodlaenderPlanarGraphVertexCover>(&VertexCover::getVertexCover);
+
+    BodlaenderPlanarGraphIndependentSet from_temporary(NetworKit::Graph(2), 1.0);
+    from_temporary.run();
+    EXPECT_EQ(from_temporary.getIndependentSet().size(), 2u);
+    from_temporary.check();
 }
 
 TEST(Bodlaender, PlanarApproximationGuarantees) {

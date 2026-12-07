@@ -23,7 +23,7 @@ void BodlaenderDominatingSet::prepare(const NetworKit::Graph &graph) {
 void BodlaenderFixedTreewidthDominatingSet::run() {
     hasRun = false;
     BodlaenderFixedTreewidthScheme<BodlaenderDominatingSet> solver;
-    dominating_set = solver.solve(*graph, decomposition);
+    dominating_set = solver.solve(graph, decomposition);
     hasRun = true;
 }
 

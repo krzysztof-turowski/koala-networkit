@@ -18,13 +18,13 @@ ChordalIndependentSet::ChordalIndependentSet(
 
 void ChordalIndependentSet::run() {
     hasRun = true;
-    NetworKit::count n = graph->numberOfNodes();
-    NetworKit::count bound = graph->upperNodeIdBound();
+    NetworKit::count n = graph.numberOfNodes();
+    NetworKit::count bound = graph.upperNodeIdBound();
 
     if (n == 0) return;
 
     if (!peo.has_value()) {
-        MaximumCardinalitySearchChordalGraphRecognition recognizer(*graph);
+        MaximumCardinalitySearchChordalGraphRecognition recognizer(graph);
         recognizer.run();
         peo = recognizer.getPEO();
     }
@@ -39,7 +39,7 @@ void ChordalIndependentSet::run() {
             independentSet.push_back(v);
             covered[v] = true;
 
-            for (auto w : graph->neighborRange(v)) {
+            for (auto w : graph.neighborRange(v)) {
                 if (peo->alpha[w] > i) {
                     covered[w] = true;
                 }

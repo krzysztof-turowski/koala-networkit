@@ -12,7 +12,7 @@
 
 namespace Koala {
 
-DominatingSet::DominatingSet(NetworKit::Graph &graph) : graph(std::make_optional(graph)) { }
+DominatingSet::DominatingSet(NetworKit::Graph &graph) : graph(graph) {}
 
 const std::set<NetworKit::node>& DominatingSet::getDominatingSet() const {
     assureFinished();
@@ -21,14 +21,14 @@ const std::set<NetworKit::node>& DominatingSet::getDominatingSet() const {
 
 void DominatingSet::check() const {
     assureFinished();
-    std::vector<bool> dominated(graph->upperNodeIdBound());
+    std::vector<bool> dominated(graph.upperNodeIdBound());
     for (const auto &u : dominating_set) {
         dominated[u] = true;
-        graph->forNeighborsOf(u, [&dominated](NetworKit::node v) {
+        graph.forNeighborsOf(u, [&dominated](NetworKit::node v) {
             dominated[v] = true;
         });
     }
-    graph->forNodes([&dominated](NetworKit::node u) {
+    graph.forNodes([&dominated](NetworKit::node u) {
         assert(dominated[u]);
     });
 }

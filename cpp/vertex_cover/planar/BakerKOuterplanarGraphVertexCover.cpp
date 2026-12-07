@@ -4,7 +4,7 @@ namespace Koala {
 
 void BakerKOuterplanarGraphVertexCover::run() {
     vertex_cover =
-        BakerKOuterplanarGraphScheme<BakerVertexCover>::solve(*graph);
+        BakerKOuterplanarGraphScheme<BakerVertexCover>::solve(graph);
     hasRun = true;
 }
 

@@ -8,7 +8,7 @@ namespace Koala {
 void BodlaenderFixedTreewidthVertexCover::run() {
     hasRun = false;
     BodlaenderFixedTreewidthScheme<BodlaenderVertexCover> solver;
-    vertex_cover = solver.solve(*graph, decomposition);
+    vertex_cover = solver.solve(graph, decomposition);
     hasRun = true;
 }
 

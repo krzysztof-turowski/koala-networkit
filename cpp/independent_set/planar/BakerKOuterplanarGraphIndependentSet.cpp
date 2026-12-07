@@ -4,7 +4,7 @@ namespace Koala {
 
 void BakerKOuterplanarGraphIndependentSet::run() {
     independentSet =
-        BakerKOuterplanarGraphScheme<BakerIndependentSet>::solve(*graph);
+        BakerKOuterplanarGraphScheme<BakerIndependentSet>::solve(graph);
     hasRun = true;
 }
 

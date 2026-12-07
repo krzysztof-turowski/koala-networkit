@@ -5,7 +5,7 @@
 namespace Koala {
 
 VertexCover::VertexCover(const NetworKit::Graph &graph)
-    : graph(std::make_optional(graph)) { }
+    : graph(graph) {}
 
 const std::set<NetworKit::node> &VertexCover::getVertexCover() const {
     assureFinished();
@@ -14,7 +14,7 @@ const std::set<NetworKit::node> &VertexCover::getVertexCover() const {
 
 void VertexCover::check() const {
     assureFinished();
-    graph->forEdges([this](NetworKit::node u, NetworKit::node v) {
+    graph.forEdges([this](NetworKit::node u, NetworKit::node v) {
         assert(vertex_cover.contains(u) || vertex_cover.contains(v));
     });
 }

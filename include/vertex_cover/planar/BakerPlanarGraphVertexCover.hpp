@@ -21,9 +21,7 @@ class BakerPlanarGraphVertexCover final
     BakerPlanarGraphVertexCover(
         const NetworKit::Graph &graph, double epsilon)
         : PlanarVertexCover(graph),
-          BakerPlanarApproximationScheme<
-              BakerKOuterplanarGraphScheme, BakerVertexCover>(
-                  graph, epsilon) {}
+          BakerPlanarApproximationScheme(this->graph, epsilon) {}
 
     /**
      * Compute a Baker planar approximation.
