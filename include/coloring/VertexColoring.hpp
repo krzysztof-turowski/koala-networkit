@@ -8,7 +8,6 @@
 #pragma once
 
 #include <map>
-#include <optional>
 
 #include <networkit/base/Algorithm.hpp>
 #include <networkit/graph/AdjListGraph.hpp>
@@ -25,9 +24,12 @@ class VertexColoring : public NetworKit::Algorithm {
     /**
      * Given an input graph, set up the vertex coloring procedure.
      *
-     * @param graph The input graph.
+     * @param graph Input graph, which must outlive the algorithm.
      */
     explicit VertexColoring(const NetworKit::Graph &graph);
+
+    /** Prevent borrowing a temporary graph. */
+    explicit VertexColoring(const NetworKit::Graph&&) = delete;
 
     /**
      * Return the coloring found by the algorithm.
@@ -49,7 +51,7 @@ class VertexColoring : public NetworKit::Algorithm {
     void check() const;
 
  protected:
-    std::optional<NetworKit::Graph> graph;
+    const NetworKit::Graph& graph;
     std::map<NetworKit::node, NetworKit::count> colors;
 };
 

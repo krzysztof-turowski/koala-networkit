@@ -1,8 +1,18 @@
 #include "structures/Cotree.hpp"
 
 #include <utility>
+#include <vector>
 
 namespace Koala {
+
+void Cotree::reserve(NetworKit::count n) {
+    nodes.reserve(n);
+}
+
+void Cotree::clear() {
+    nodes.clear();
+    root = NetworKit::none;
+}
 
 NetworKit::node Cotree::getRoot() const {
     return root;
@@ -10,10 +20,6 @@ NetworKit::node Cotree::getRoot() const {
 
 NetworKit::node Cotree::upperNodeIdBound() const {
     return nodes.size();
-}
-
-void Cotree::reserve(NetworKit::count n) {
-    nodes.reserve(n);
 }
 
 NetworKit::node Cotree::add(NodeType type, NetworKit::node number) {
@@ -26,16 +32,6 @@ NetworKit::node Cotree::add(NodeType type, NetworKit::node number) {
     return node;
 }
 
-NetworKit::node Cotree::insert_node(NetworKit::node parent, NodeType type, NetworKit::node number) {
-    auto u = add(type, number);
-    if (parent == NetworKit::none) {
-        setRoot(u);
-    } else {
-        addChild(parent, u);
-    }
-    return u;
-}
-
 NetworKit::node Cotree::addLeaf(NetworKit::node parent, NetworKit::node vertex) {
     return insert_node(parent, NodeType::LEAF, vertex);
 }
@@ -45,46 +41,18 @@ NetworKit::node Cotree::addOperation(NetworKit::node parent, NodeType type) {
 }
 
 NetworKit::node Cotree::ensureOperation(NetworKit::node parent, NodeType type) {
-    return parent != NetworKit::none && nodes[parent].type == type
-        ? parent : addOperation(parent, type);
+    return parent != NetworKit::none && nodes[parent].type == type ? parent
+                                                                   : addOperation(parent, type);
 }
 
-void Cotree::replaceSubtree(NetworKit::node old_node, NetworKit::node replacement) {
-    if (old_node == root) {
-        setRoot(replacement);
+NetworKit::node Cotree::insert_node(NetworKit::node parent, NodeType type, NetworKit::node number) {
+    auto u = add(type, number);
+    if (parent == NetworKit::none) {
+        setRoot(u);
     } else {
-        replaceChild(nodes[old_node].parent, old_node, replacement);
+        addChild(parent, u);
     }
-}
-
-void Cotree::canonicalize() {
-    Cotree result;
-    std::vector<std::pair<NetworKit::node, NetworKit::node>> stack;
-    if (root != NetworKit::none) {
-        stack.emplace_back(root, NetworKit::none);
-    }
-    while (!stack.empty()) {
-        auto [u, parent] = stack.back();
-        stack.pop_back();
-        const auto& node = nodes[u];
-        if (node.type == NodeType::LEAF) {
-            result.addLeaf(parent, node.number);
-        } else {
-            if (node.size != 1) {
-                parent = result.ensureOperation(parent, node.type);
-            }
-            for (auto v : children(u)) {
-                stack.emplace_back(v, parent);
-            }
-        }
-    }
-    nodes.swap(result.nodes);
-    root = result.root;
-}
-
-void Cotree::clear() {
-    nodes.clear();
-    root = NetworKit::none;
+    return u;
 }
 
 void Cotree::setRoot(NetworKit::node node) {
@@ -131,7 +99,7 @@ void Cotree::removeChild(NetworKit::node parent, NetworKit::node child) {
 }
 
 void Cotree::replaceChild(
-        NetworKit::node parent, NetworKit::node old_child, NetworKit::node new_child) {
+    NetworKit::node parent, NetworKit::node old_child, NetworKit::node new_child) {
     if (nodes[old_child].parent != parent || old_child == new_child) {
         return;
     }
@@ -162,6 +130,29 @@ void Cotree::moveChildToFront(NetworKit::node parent, NetworKit::node child) {
     }
     removeChild(parent, child);
     addChild(parent, child);
+}
+
+void Cotree::canonicalize() {
+    Cotree result;
+    std::vector<std::pair<NetworKit::node, NetworKit::node>> stack;
+    if (root != NetworKit::none) {
+        stack.emplace_back(root, NetworKit::none);
+    }
+    while (!stack.empty()) {
+        auto [u, parent] = stack.back();
+        stack.pop_back();
+        const auto& node = nodes[u];
+        if (node.type == NodeType::LEAF) {
+            result.addLeaf(parent, node.number);
+        } else {
+            if (node.size != 1) {
+                parent = result.ensureOperation(parent, node.type);
+            }
+            forChildren(u, [&](auto v) { stack.emplace_back(v, parent); });
+        }
+    }
+    nodes.swap(result.nodes);
+    root = result.root;
 }
 
 } /* namespace Koala */

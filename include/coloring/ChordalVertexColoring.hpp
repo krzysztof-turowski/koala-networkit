@@ -24,11 +24,15 @@ class ChordalVertexColoring final : public VertexColoring {
 
     /**
      * Constructor injecting a pre-calculated PEO.
-     * @param graph The input chordal graph.
+     * @param graph Input chordal graph, which must outlive the algorithm.
      * @param peo A valid perfect elimination ordering.
      */
     ChordalVertexColoring(const NetworKit::Graph &graph, const PerfectEliminationOrdering &peo);
 
+    /** Prevent borrowing a temporary graph. */
+    ChordalVertexColoring(const NetworKit::Graph&&, const PerfectEliminationOrdering&) = delete;
+
+    /** Color the vertices in reverse perfect elimination order. */
     void run() override;
 
  private:

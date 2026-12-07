@@ -37,7 +37,8 @@ class PerfectGraphVertexColoring : public VertexColoring {
  private:
     int omega;
 
-    std::vector<int> get_stable_set_intersecting_all_maximum_cliques();
+    static std::vector<int> get_stable_set_intersecting_all_maximum_cliques(
+        const NetworKit::Graph &G);
 
     static int get_theta(const NetworKit::Graph&, const std::vector<int>&);
     static int get_omega(const NetworKit::Graph&);
@@ -47,4 +48,4 @@ class PerfectGraphVertexColoring : public VertexColoring {
         const NetworKit::Graph&, const std::vector<int>&);
 };
 
-}  /* namespace Koala */
+} /* namespace Koala */

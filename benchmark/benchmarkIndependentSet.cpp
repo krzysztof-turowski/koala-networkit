@@ -1,26 +1,29 @@
 #include <cassert>
+#include <cstdint>
 #include <iostream>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
-#include <benchmark/utils.hpp>
-#include <independent_set/ChordalIndependentSet.hpp>
-#include <independent_set/IndependentSet.hpp>
-#include <independent_set/BakerKOuterplanarGraphIndependentSet.hpp>
-#include <independent_set/BakerPlanarGraphIndependentSet.hpp>
-#include <independent_set/CographIndependentSet.hpp>
-#include <recognition/ChordalGraphRecognition.hpp>
-#include <recognition/CographRecognition.hpp>
+#include "benchmark/utils.hpp"
+#include "independent_set/BakerKOuterplanarGraphIndependentSet.hpp"
+#include "independent_set/BakerPlanarGraphIndependentSet.hpp"
+#include "independent_set/ChordalIndependentSet.hpp"
+#include "independent_set/CographIndependentSet.hpp"
+#include "independent_set/IndependentSet.hpp"
+#include "recognition/ChordalGraphRecognition.hpp"
+#include "recognition/CographRecognition.hpp"
 
-template<typename T>
+template <typename T>
 int run_algorithm(NetworKit::Graph &G) {
     std::vector<NetworKit::node> independent_set;
     if constexpr (std::is_same_v<T, Koala::CographIndependentSet>) {
         auto recognition = Koala::HabibPaulCographRecognition(G);
         recognition.run();
-        auto algorithm = T(G, recognition.cotree);
+        auto algorithm = T(G, recognition.getCotree());
         algorithm.run();
         independent_set = algorithm.getIndependentSet();
     } else if constexpr (std::is_same_v<T, Koala::ChordalIndependentSet>) {
@@ -44,41 +47,47 @@ int run_approximation_algorithm(NetworKit::Graph &graph, double epsilon) {
     auto algorithm = T(graph, epsilon);
     algorithm.run();
     algorithm.check();
-    const auto &independent_set = algorithm.getIndependentSet();
+    const auto& independent_set = algorithm.getIndependentSet();
     std::cout << independent_set.size() << " " << std::flush;
     return independent_set.size();
 }
 
 enum class Algorithm : uint32_t {
-    EXACT, BRUTE_FORCE, MIS1, MIS2, MIS3, MIS4, MIS5,
-    MEASURE_AND_CONQUER, COGRAPH, KOUTERPLANAR, PLANAR, CHORDAL
+    EXACT,
+    BRUTE_FORCE,
+    MIS1,
+    MIS2,
+    MIS3,
+    MIS4,
+    MIS5,
+    MEASURE_AND_CONQUER,
+    COGRAPH,
+    KOUTERPLANAR,
+    PLANAR,
+    CHORDAL
 };
 
 std::map<std::string, Algorithm> ALGORITHM = {
-    { "exact", Algorithm::EXACT },
-    { "bruteforce", Algorithm::BRUTE_FORCE },
-    { "MIS1", Algorithm::MIS1 }, { "MIS2", Algorithm::MIS2 }, { "MIS3", Algorithm::MIS3 },
-    { "MIS4", Algorithm::MIS4 }, { "MIS5", Algorithm::MIS5 },
-    { "MeasureAndConquer", Algorithm::MEASURE_AND_CONQUER },
-    { "cograph", Algorithm::COGRAPH },
-    { "k-outerplanar", Algorithm::KOUTERPLANAR },
-    { "planar", Algorithm::PLANAR },
-    { "Baker", Algorithm::PLANAR },
-    { "chordal", Algorithm::CHORDAL }
-};
+    {"exact", Algorithm::EXACT},     {"bruteforce", Algorithm::BRUTE_FORCE},
+    {"MIS1", Algorithm::MIS1},       {"MIS2", Algorithm::MIS2},
+    {"MIS3", Algorithm::MIS3},       {"MIS4", Algorithm::MIS4},
+    {"MIS5", Algorithm::MIS5},       {"MeasureAndConquer", Algorithm::MEASURE_AND_CONQUER},
+    {"cograph", Algorithm::COGRAPH}, {"k-outerplanar", Algorithm::KOUTERPLANAR},
+    {"planar", Algorithm::PLANAR},   {"Baker", Algorithm::PLANAR},
+    {"chordal", Algorithm::CHORDAL}};
 
 NetworKit::Graph normalize_graph(NetworKit::Graph &G_directed) {
     NetworKit::Graph G = NetworKit::Graph(G_directed.numberOfNodes(), true, false);
-    G_directed.forEdges([&](NetworKit::node u, NetworKit::node v, NetworKit::edgeweight w) {
-        if (!G.hasEdge(u, v) && !G.hasEdge(v, u) && w > 0) {
-            G.addEdge(u, v);
-        }
-    });
+    G_directed.forEdges(
+        [&](NetworKit::node u, NetworKit::node v, NetworKit::edgeweight w) {
+            if (!G.hasEdge(u, v) && !G.hasEdge(v, u) && w > 0) {
+                G.addEdge(u, v);
+            }
+        });
     return G;
 }
 
-void choose_algorithm(
-        NetworKit::Graph &G, Algorithm algorithm, double epsilon) {
+void choose_algorithm(NetworKit::Graph &G, Algorithm algorithm, double epsilon) {
     std::set<int> independent_sets;
     switch (algorithm) {
     case Algorithm::EXACT:
@@ -119,8 +128,7 @@ void choose_algorithm(
         run_algorithm<Koala::BakerKOuterplanarGraphIndependentSet>(G);
         break;
     case Algorithm::PLANAR:
-        run_approximation_algorithm<
-            Koala::BakerPlanarGraphIndependentSet>(G, epsilon);
+        run_approximation_algorithm<Koala::BakerPlanarGraphIndependentSet>(G, epsilon);
         break;
     case Algorithm::CHORDAL:
         run_algorithm<Koala::ChordalIndependentSet>(G);
@@ -132,8 +140,7 @@ void choose_algorithm(
 
 int main(int argc, const char *argv[]) {
     if (argc < 3 || argc > 4) {
-        std::cerr << "Usage: " << argv[0]
-                  << " <algorithm> <file> [epsilon]" << std::endl;
+        std::cerr << "Usage: " << argv[0] << " <algorithm> <file> [epsilon]" << std::endl;
         return 1;
     }
     std::string algorithm_name(argv[1]);
@@ -143,16 +150,15 @@ int main(int argc, const char *argv[]) {
     }
     const bool is_approximation = algorithm->second == Algorithm::PLANAR;
     if (argc != (is_approximation ? 4 : 3)) {
-        throw std::invalid_argument(
-            "The planar Baker algorithm requires an epsilon argument");
+        throw std::invalid_argument("The planar Baker algorithm requires an epsilon argument");
     }
     const double epsilon = is_approximation ? std::stod(argv[3]) : 0.0;
     Koala::Benchmark::executeForEachGraph(
         argv[2], [&](const std::string &label, NetworKit::Graph input_graph) {
-        auto G = normalize_graph(input_graph);
-        std::cout << label << " " << std::flush;
-        choose_algorithm(G, algorithm->second, epsilon);
-        std::cout << std::endl;
-    });
+            auto G = normalize_graph(input_graph);
+            std::cout << label << " " << std::flush;
+            choose_algorithm(G, algorithm->second, epsilon);
+            std::cout << std::endl;
+        });
     return 0;
 }

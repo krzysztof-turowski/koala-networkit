@@ -7,13 +7,13 @@
 
 #pragma once
 
+#include <stdexcept>
 #include <vector>
 
 #include <networkit/base/Algorithm.hpp>
 #include <networkit/graph/AdjListGraph.hpp>
 
 namespace Koala {
-
 
 /**
  * @ingroup recognition
@@ -24,8 +24,10 @@ struct PerfectEliminationOrdering {
     std::vector<NetworKit::index> alpha;     // node -> position in ordering
     std::vector<NetworKit::node> alpha_inv;  // position in ordering -> node
 
+    /** Allocate positions for n vertices with identifiers below bound. */
     explicit PerfectEliminationOrdering(NetworKit::count n = 0, NetworKit::count bound = 0);
 
+    /** Record vertex v at position pos in both directions of the ordering. */
     void set(NetworKit::node v, NetworKit::index pos);
 };
 
@@ -35,18 +37,14 @@ struct PerfectEliminationOrdering {
  */
 class ChordalGraphRecognition : public NetworKit::Algorithm {
  public:
-    enum class State {
-        UNKNOWN,
-        CHORDAL,
-        NOT_CHORDAL
-    };
+    enum class State { UNKNOWN, CHORDAL, NOT_CHORDAL };
 
     /**
      * Given an input graph, set up the chordal graph recognition.
      *
      * @param graph The input graph.
      */
-    explicit ChordalGraphRecognition(const NetworKit::Graph& graph);
+    explicit ChordalGraphRecognition(const NetworKit::Graph &graph);
 
     /**
      * Execute the chordal graph recognition procedure.
@@ -104,7 +102,7 @@ class MaximumCardinalitySearchChordalGraphRecognition : public ChordalGraphRecog
     /**
      * Phase 2: Verify if the generated ordering has zero fill-in.
      */
-    bool isZeroFillIn(const PerfectEliminationOrdering& ordering) const;
+    bool isZeroFillIn(const PerfectEliminationOrdering &ordering) const;
 
     /**
      * Helper structure to maintain the array of sets in O(1) time
@@ -112,7 +110,7 @@ class MaximumCardinalitySearchChordalGraphRecognition : public ChordalGraphRecog
      */
     class SetArray {
      public:
-        explicit SetArray(const NetworKit::Graph& graph);
+        explicit SetArray(const NetworKit::Graph &graph);
         void add(NetworKit::node v, NetworKit::index set);
         void remove(NetworKit::node v, NetworKit::index set);
         NetworKit::node getHead(NetworKit::index set) const;
@@ -122,8 +120,8 @@ class MaximumCardinalitySearchChordalGraphRecognition : public ChordalGraphRecog
 
      private:
         struct VertexNode {
-            NetworKit::node prev{ NetworKit::none };
-            NetworKit::node next{ NetworKit::none };
+            NetworKit::node prev{NetworKit::none};
+            NetworKit::node next{NetworKit::none};
         };
 
         std::vector<NetworKit::node> head;
@@ -131,14 +129,13 @@ class MaximumCardinalitySearchChordalGraphRecognition : public ChordalGraphRecog
     };
 };
 
-
 /**
  * @ingroup recognition
  * The class for recognition of chordal graphs procedure from
  * Rose, Tarjan, Lueker, "Algorithmic Aspects of Vertex Elimination on Graphs"
  * using Lexicographic Breadth-First Search.
  */
-class LexBFSChordalGraphRecognition : public ChordalGraphRecognition {
+class LexBFSChordalGraphRecognition final : public ChordalGraphRecognition {
  public:
     using ChordalGraphRecognition::ChordalGraphRecognition;
 
@@ -151,13 +148,12 @@ class LexBFSChordalGraphRecognition : public ChordalGraphRecognition {
     /**
      * Phase 1: Construct an ordering using LexBFS.
      */
-    PerfectEliminationOrdering getLexBFSOrdering() const;
+    PerfectEliminationOrdering get_lex_bfs_ordering() const;
 
     /**
      * Phase 2: Verify if the generated ordering has zero fill-in
      */
-    bool isZeroFillIn(const PerfectEliminationOrdering& ordering) const;
+    bool is_zero_fill_in(const PerfectEliminationOrdering &ordering) const;
 };
-
 
 } /* namespace Koala */

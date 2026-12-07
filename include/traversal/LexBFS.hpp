@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <stdexcept>
 #include <vector>
 
 #include <networkit/graph/AdjListGraph.hpp>
@@ -20,14 +21,16 @@ namespace Traversal {
  * @throws std::invalid_argument if the graph or tie order violates these requirements.
  */
 std::vector<NetworKit::node> LexBFS(
-    const NetworKit::Graph& G, const std::vector<NetworKit::node>& ties, bool complement = false);
+    const NetworKit::Graph &G, const std::vector<NetworKit::node> &ties, bool complement = false);
 
 /** A LexBFS order and the nonneighbor cells of each pivot's slice in the searched graph. */
 struct LexBFSSliceOrder {
     /** Original vertex IDs in visitation order. */
     std::vector<NetworKit::node> vertices;
+
     /** Zero-based visitation rank indexed by live vertex ID. */
     std::vector<std::size_t> rank;
+
     /** For pivot rank i, the first rank of each nonneighbor cell, in order, frozen
      * immediately after the adjacent vertices of that pivot's slice have been visited. */
     std::vector<std::vector<std::size_t>> nonneighbor_cells;
@@ -35,7 +38,7 @@ struct LexBFSSliceOrder {
 
 /** Run LexBFS with the same inputs and bounds, also recording ranks and slice boundaries. */
 LexBFSSliceOrder LexBFSWithSlices(
-    const NetworKit::Graph& G, const std::vector<NetworKit::node>& ties, bool complement = false);
+    const NetworKit::Graph &G, const std::vector<NetworKit::node> &ties, bool complement = false);
 
 }  // namespace Traversal
 }  // namespace Koala

@@ -7,24 +7,26 @@
 
 #include "independent_set/ChordalIndependentSet.hpp"
 
+#include <cstdint>
 #include <vector>
 
 namespace Koala {
 
 ChordalIndependentSet::ChordalIndependentSet(
     const NetworKit::Graph &graph, const PerfectEliminationOrdering &peo)
-    : IndependentSet(graph), peo(peo) {
-}
+    : IndependentSet(graph), peo(peo) {}
 
 void ChordalIndependentSet::run() {
     hasRun = true;
-    NetworKit::count n = graph->numberOfNodes();
-    NetworKit::count bound = graph->upperNodeIdBound();
+    NetworKit::count n = graph.numberOfNodes();
+    NetworKit::count bound = graph.upperNodeIdBound();
 
-    if (n == 0) return;
+    if (n == 0) {
+        return;
+    }
 
     if (!peo.has_value()) {
-        MaximumCardinalitySearchChordalGraphRecognition recognizer(*graph);
+        MaximumCardinalitySearchChordalGraphRecognition recognizer(graph);
         recognizer.run();
         peo = recognizer.getPEO();
     }
@@ -39,7 +41,7 @@ void ChordalIndependentSet::run() {
             independentSet.push_back(v);
             covered[v] = true;
 
-            for (auto w : graph->neighborRange(v)) {
+            for (auto w : graph.neighborRange(v)) {
                 if (peo->alpha[w] > i) {
                     covered[w] = true;
                 }

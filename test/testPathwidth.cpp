@@ -1,13 +1,14 @@
+#include "pathwidth/CographPathwidth.hpp"
+
 #include <gtest/gtest.h>
 
-#include "pathwidth/CographPathwidth.hpp"
 #include "recognition/CographRecognition.hpp"
 
-static void verify_pathwidth(NetworKit::Graph& G, NetworKit::count expected) {
+static void verify_pathwidth(NetworKit::Graph &G, NetworKit::count expected) {
     Koala::HabibPaulCographRecognition recognition(G);
     recognition.run();
     ASSERT_TRUE(recognition.isCograph());
-    Koala::CographPathwidth algorithm(G, recognition.cotree);
+    Koala::CographPathwidth algorithm(G, recognition.getCotree());
     algorithm.run();
     EXPECT_EQ(algorithm.getPathwidthSize(), expected);
     algorithm.run();
@@ -38,11 +39,10 @@ TEST(CographPathwidthTest, empty_graph_and_singleton_have_width_zero) {
 }
 
 TEST(CographPathwidthTest, complete_bipartite_two_by_four_has_width_two) {
-    NetworKit::Graph G(6, false, true);
+    NetworKit::Graph G(6);
     for (auto u : {0, 5}) {
         for (auto v : {1, 2, 3, 4}) {
             G.addEdge(u, v);
-            G.addEdge(v, u);
         }
     }
     verify_pathwidth(G, 2);

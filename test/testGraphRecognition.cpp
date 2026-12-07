@@ -1,15 +1,16 @@
-#include <gtest/gtest.h>
-
-#include <bit>
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <list>
 #include <numeric>
 #include <random>
-#include <utility>
 #include <stdexcept>
+#include <type_traits>
 #include <typeinfo>
+#include <utility>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 #include "clique/CographClique.hpp"
 #include "coloring/CographVertexColoring.hpp"
@@ -18,7 +19,6 @@
 #include "recognition/ChordalGraphRecognition.hpp"
 #include "recognition/CographRecognition.hpp"
 #include "recognition/PerfectGraphRecognition.hpp"
-
 #include "test/helpers.hpp"
 
 struct GraphRecognitionParameters {
@@ -28,8 +28,7 @@ struct GraphRecognitionParameters {
 };
 
 auto perfect_graphs = testing::Values(
-    GraphRecognitionParameters{0, {}, true},
-    GraphRecognitionParameters{1, {}, true},
+    GraphRecognitionParameters{0, {}, true}, GraphRecognitionParameters{1, {}, true},
     GraphRecognitionParameters{4, {}, true},
     GraphRecognitionParameters{4, {{0, 1}, {0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 3}}, true},
     GraphRecognitionParameters{4, {{0, 1}, {0, 2}, {1, 3}, {2, 3}}, true},
@@ -38,11 +37,9 @@ auto perfect_graphs = testing::Values(
     GraphRecognitionParameters{6, {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 0}}, false},
     GraphRecognitionParameters{5, {{0, 1}, {0, 2}, {0, 3}, {3, 1}, {4, 3}}, true},
     GraphRecognitionParameters{
-        7, {{0, 1}, {1, 2}, {2, 4}, {4, 5}, {5, 6}, {2, 6}, {2, 3}, {3, 4},
-            {0, 2}, {1, 4}}, true});
+        7, {{0, 1}, {1, 2}, {2, 4}, {4, 5}, {5, 6}, {2, 6}, {2, 3}, {3, 4}, {0, 2}, {1, 4}}, true});
 
-class PerfectGraphRecognitionTest
-    : public testing::TestWithParam<GraphRecognitionParameters> { };
+class PerfectGraphRecognitionTest : public testing::TestWithParam<GraphRecognitionParameters> {};
 
 TEST_P(PerfectGraphRecognitionTest, test_perfect_graphs) {
     auto parameters = GetParam();
@@ -54,12 +51,10 @@ TEST_P(PerfectGraphRecognitionTest, test_perfect_graphs) {
     EXPECT_EQ(is_perfect, parameters.is_recognized);
 }
 
-INSTANTIATE_TEST_SUITE_P(
-    test_perfect_graphs_example, PerfectGraphRecognitionTest, perfect_graphs);
+INSTANTIATE_TEST_SUITE_P(test_perfect_graphs_example, PerfectGraphRecognitionTest, perfect_graphs);
 
 auto cographs = testing::Values(
-    GraphRecognitionParameters{0, {}, true},
-    GraphRecognitionParameters{1, {}, true},
+    GraphRecognitionParameters{0, {}, true}, GraphRecognitionParameters{1, {}, true},
     GraphRecognitionParameters{4, {}, true},
     GraphRecognitionParameters{4, {{0, 1}, {0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 3}}, true},
     GraphRecognitionParameters{4, {{0, 2}, {0, 3}, {1, 3}, {2, 3}}, true},
@@ -71,14 +66,12 @@ auto cographs = testing::Values(
     GraphRecognitionParameters{5, {{0, 1}, {0, 2}, {0, 3}, {1, 3}, {3, 4}}, false},
     GraphRecognitionParameters{5, {{0, 1}, {1, 2}, {2, 3}, {1, 4}, {2, 4}}, false},
     GraphRecognitionParameters{
-        7, {{0, 1}, {1, 2}, {0, 2}, {1, 4}, {2, 4}, {3, 2}, {3, 4},
-            {4, 5}, {5, 6}, {2, 6}}, false},
+        7, {{0, 1}, {1, 2}, {0, 2}, {1, 4}, {2, 4}, {3, 2}, {3, 4}, {4, 5}, {5, 6}, {2, 6}}, false},
     GraphRecognitionParameters{
-        7, {{0, 1}, {1, 2}, {0, 2}, {1, 4}, {2, 4}, {3, 2}, {3, 4},
-            {4, 5}, {5, 6}}, false});
+        7, {{0, 1}, {1, 2}, {0, 2}, {1, 4}, {2, 4}, {3, 2}, {3, 4}, {4, 5}, {5, 6}}, false});
 
 template <typename Algorithm>
-void CographRecognitionTest(GraphRecognitionParameters parameters) {
+void verify_cograph_recognition(GraphRecognitionParameters parameters) {
     NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
     auto algorithm = Algorithm(G);
     algorithm.run();
@@ -87,27 +80,26 @@ void CographRecognitionTest(GraphRecognitionParameters parameters) {
     EXPECT_EQ(is_cograph, parameters.is_recognized);
 }
 
-class CographBCHPRecognitionTest : public testing::TestWithParam<GraphRecognitionParameters> { };
-class CographCPSRecognitionTest : public testing::TestWithParam<GraphRecognitionParameters> { };
-class CographDahlhausRecognitionTest
-    : public testing::TestWithParam<GraphRecognitionParameters> { };
-class CographHabibPaulRecognitionTest
-    : public testing::TestWithParam<GraphRecognitionParameters> { };
+class CographBCHPRecognitionTest : public testing::TestWithParam<GraphRecognitionParameters> {};
+class CographCPSRecognitionTest : public testing::TestWithParam<GraphRecognitionParameters> {};
+class CographDahlhausRecognitionTest : public testing::TestWithParam<GraphRecognitionParameters> {};
+class CographHabibPaulRecognitionTest : public testing::TestWithParam<GraphRecognitionParameters> {
+};
 
 TEST_P(CographBCHPRecognitionTest, test_cographs) {
-    CographRecognitionTest<Koala::BretscherCorneilHabibPaulCographRecognition>(GetParam());
+    verify_cograph_recognition<Koala::BretscherCorneilHabibPaulCographRecognition>(GetParam());
 }
 
 TEST_P(CographCPSRecognitionTest, test_cographs) {
-    CographRecognitionTest<Koala::CorneilPerlStewartCographRecognition>(GetParam());
+    verify_cograph_recognition<Koala::CorneilPerlStewartCographRecognition>(GetParam());
 }
 
 TEST_P(CographDahlhausRecognitionTest, test_cographs) {
-    CographRecognitionTest<Koala::DahlhausCographRecognition>(GetParam());
+    verify_cograph_recognition<Koala::DahlhausCographRecognition>(GetParam());
 }
 
 TEST_P(CographHabibPaulRecognitionTest, test_cographs) {
-    CographRecognitionTest<Koala::HabibPaulCographRecognition>(GetParam());
+    verify_cograph_recognition<Koala::HabibPaulCographRecognition>(GetParam());
 }
 
 INSTANTIATE_TEST_SUITE_P(test_cographs_bchp_example, CographBCHPRecognitionTest, cographs);
@@ -117,7 +109,7 @@ INSTANTIATE_TEST_SUITE_P(
     test_cographs_habib_paul_example, CographHabibPaulRecognitionTest, cographs);
 
 // A simple graph on four vertices is a path iff its degrees are 1, 1, 2, 2.
-static bool contains_induced_path(const NetworKit::Graph& G) {
+static bool contains_induced_path(const NetworKit::Graph &G) {
     for (auto a : G.nodeRange()) {
         for (auto b : G.nodeRange()) {
             if (a >= b) {
@@ -152,8 +144,7 @@ static bool contains_induced_path(const NetworKit::Graph& G) {
     return false;
 }
 
-static void verify_cograph_cotree(
-    const NetworKit::Graph& G, const Koala::Cotree& tree, bool unary_join_root = false) {
+static void verify_cograph_cotree(const NetworKit::Graph &G, const Koala::Cotree &tree) {
     if (!G.numberOfNodes()) {
         EXPECT_EQ(tree.getRoot(), NetworKit::none);
         EXPECT_EQ(tree.upperNodeIdBound(), 0);
@@ -182,14 +173,10 @@ static void verify_cograph_cotree(
             ASSERT_EQ(leaves[node.number], NetworKit::none);
             leaves[node.number] = i;
         } else {
-            ASSERT_TRUE(node.type == Koala::NodeType::UNION_NODE
-                || node.type == Koala::NodeType::COMPLEMENT_NODE);
-            if (unary_join_root && i == tree.getRoot()) {
-                ASSERT_EQ(node.type, Koala::NodeType::COMPLEMENT_NODE);
-                ASSERT_GE(node.size, 1);
-            } else {
-                ASSERT_GE(node.size, 2);
-            }
+            ASSERT_TRUE(
+                node.type == Koala::NodeType::UNION_NODE ||
+                node.type == Koala::NodeType::COMPLEMENT_NODE);
+            ASSERT_GE(node.size, 2);
         }
         if (i == tree.getRoot()) {
             EXPECT_EQ(node.parent, NetworKit::none);
@@ -221,7 +208,7 @@ static void verify_cograph_cotree(
     }
 }
 
-static void verify_path(const NetworKit::Graph& G, const std::array<NetworKit::node, 4>& path) {
+static void verify_path(const NetworKit::Graph &G, const std::array<NetworKit::node, 4> &path) {
     for (size_t j = 0; j < path.size(); ++j) {
         ASSERT_TRUE(G.hasNode(path[j]));
         for (size_t i = 0; i < j; ++i) {
@@ -234,7 +221,7 @@ static void verify_path(const NetworKit::Graph& G, const std::array<NetworKit::n
 // Enumerate modules by the definition in section 2 of Habib-Paul. A strong
 // module overlaps no other module and must be an interval of a factorizing order.
 static void verify_factorizing_order(
-    const NetworKit::Graph& G, const std::vector<NetworKit::node>& order) {
+    const NetworKit::Graph &G, const std::vector<NetworKit::node> &order) {
     std::vector<unsigned> neighbors(order.size());
     for (size_t i = 0; i < order.size(); ++i) {
         for (size_t j = 0; j < order.size(); ++j) {
@@ -258,17 +245,19 @@ static void verify_factorizing_order(
         }
     }
     for (auto set : modules) {
-        bool strong = std::none_of(modules.begin(), modules.end(), [set](unsigned other) {
-            return (set & other) && (set & ~other) && (other & ~set);
-        });
+        bool strong = std::none_of(
+            modules.begin(), modules.end(), [set](unsigned other) {
+                return (set & other) && (set & ~other) && (other & ~set);
+            });
         if (strong) {
-            ASSERT_EQ(std::bit_width(set) - std::countr_zero(set),
+            ASSERT_EQ(
+                std::bit_width(set) - std::countr_zero(set),
                 static_cast<unsigned>(std::popcount(set)));
         }
     }
 }
 
-static void verify_recognizers(const NetworKit::Graph& G, bool expected, bool repeat = false) {
+static void verify_recognizers(const NetworKit::Graph &G, bool expected, bool repeat = false) {
     Koala::BretscherCorneilHabibPaulCographRecognition bchp(G);
     Koala::CorneilPerlStewartCographRecognition cps(G);
     Koala::DahlhausCographRecognition dahlhaus(G);
@@ -309,12 +298,6 @@ static void verify_recognizers(const NetworKit::Graph& G, bool expected, bool re
             EXPECT_THROW(hp.getResidualVertices(), std::logic_error);
         }
     } else {
-        NetworKit::Graph prefix(G);
-        while (contains_induced_path(prefix)) {
-            prefix.removeNode(ids.back());
-            ids.pop_back();
-        }
-        verify_cograph_cotree(prefix, cps.cotree, true);
         auto& residual = hp.getResidualVertices();
         NetworKit::Graph obstruction(residual.size());
         for (size_t j = 0; j < residual.size(); ++j) {
@@ -330,8 +313,8 @@ static void verify_recognizers(const NetworKit::Graph& G, bool expected, bool re
         for (size_t j = 1; j < residual.size(); ++j) {
             bool distinguished = false;
             for (size_t k = 0; k < residual.size(); ++k) {
-                if (k != j && k != j - 1
-                    && obstruction.hasEdge(k, j) != obstruction.hasEdge(k, j - 1)) {
+                if (k != j && k != j - 1 &&
+                    obstruction.hasEdge(k, j) != obstruction.hasEdge(k, j - 1)) {
                     distinguished = true;
                     break;
                 }
@@ -370,9 +353,9 @@ TEST(CographRecognition, all_labeled_graphs_through_six_vertices) {
 // The leaf sets of the known construction tree are strong modules when adjacent
 // operation types alternate and each internal node has at least two children.
 static void join_or_union(
-    const std::vector<NetworKit::node>& vertices, NetworKit::index begin, NetworKit::index end,
-    bool join, std::mt19937& rng, std::vector<std::pair<NetworKit::node, NetworKit::node>>& edges,
-    std::vector<std::pair<NetworKit::index, NetworKit::index>>& modules) {
+    const std::vector<NetworKit::node> &vertices, NetworKit::index begin, NetworKit::index end,
+    bool join, std::mt19937 &rng, std::vector<std::pair<NetworKit::node, NetworKit::node>> &edges,
+    std::vector<std::pair<NetworKit::index, NetworKit::index>> &modules) {
     if (end - begin < 2) {
         return;
     }
@@ -440,24 +423,16 @@ TEST(CographRecognition, generated_graphs_with_shuffled_adjacency) {
     }
 }
 
-TEST(CographRecognition, weighted_sparse_ids_and_reciprocal_arcs) {
-    for (bool directed : {false, true}) {
-        NetworKit::Graph G(21, true, directed, true);
-        for (auto v : {0, 1, 4, 7, 9, 10, 12, 14, 17, 18, 19, 20}) {
-            G.removeNode(v);
-        }
-        auto edge = [&](auto u, auto v) {
-            G.addEdge(u, v, 3.5);
-            if (directed) {
-                G.addEdge(v, u, -1.0);
-            }
-        };
-        edge(2, 3);
-        edge(3, 5);
-        verify_recognizers(G, true, true);
-        edge(5, 6);
-        verify_recognizers(G, false, true);
+TEST(CographRecognition, weighted_indexed_edges_and_sparse_vertex_ids) {
+    NetworKit::Graph G(21, true, false, true);
+    for (auto v : {0, 1, 4, 7, 9, 10, 12, 14, 17, 18, 19, 20}) {
+        G.removeNode(v);
     }
+    G.addEdge(2, 3, 3.5);
+    G.addEdge(3, 5, -1.0);
+    verify_recognizers(G, true, true);
+    G.addEdge(5, 6, 3.5);
+    verify_recognizers(G, false, true);
 }
 
 TEST(CographRecognition, frozen_nonneighbor_cell_split_by_a_later_pivot) {
@@ -477,8 +452,8 @@ TEST(CographRecognition, frozen_nonneighbor_cell_split_by_a_later_pivot) {
 
 TEST(CographRecognition, incremental_insertion_figures_one_to_three) {
     // Corneil-Perl-Stewart figures 1-3, a,...,f,x,z in insertion order.
-    auto G = build_graph(6, {{0, 1}, {0, 3}, {0, 4}, {0, 5}, {1, 3}, {1, 4},
-        {1, 5}, {2, 3}, {2, 4}, {2, 5}}, false);
+    auto G = build_graph(
+        6, {{0, 1}, {0, 3}, {0, 4}, {0, 5}, {1, 3}, {1, 4}, {1, 5}, {2, 3}, {2, 4}, {2, 5}}, false);
     verify_recognizers(G, true);
     auto x = G.addNode();
     for (auto v : {0, 3, 4, 5}) {
@@ -548,14 +523,36 @@ TEST(CographRecognition, dahlhaus_verifies_adjacency_after_the_edge_count_matche
 }
 
 TEST(CographRecognition, empty_cotree_consumers) {
-    NetworKit::Graph G;
+    static_assert(!std::is_constructible_v<
+                  Koala::CographMaxClique, const NetworKit::Graph&, Koala::Cotree&&>);
+    static_assert(!std::is_constructible_v<
+                  Koala::CographIndependentSet, const NetworKit::Graph&, Koala::Cotree&&>);
+    static_assert(!std::is_constructible_v<
+                  Koala::CographVertexColoring, const NetworKit::Graph&, Koala::Cotree&&>);
+    static_assert(!std::is_constructible_v<
+                  Koala::CographPathwidth, const NetworKit::Graph&, Koala::Cotree&&>);
+    static_assert(!std::is_constructible_v<
+                  Koala::CographPathwidth, NetworKit::Graph&&, const Koala::Cotree&>);
+    static_assert(!std::is_constructible_v<
+                  Koala::CographMaxClique, NetworKit::Graph&&, const Koala::Cotree&>);
+    static_assert(!std::is_constructible_v<
+                  Koala::CographIndependentSet, NetworKit::Graph&&, const Koala::Cotree&>);
+    static_assert(!std::is_constructible_v<
+                  Koala::CographVertexColoring, NetworKit::Graph&&, const Koala::Cotree&>);
+    static_assert(!std::is_constructible_v<
+                  Koala::BretscherCorneilHabibPaulCographRecognition, NetworKit::Graph&&>);
+    static_assert(
+        !std::is_constructible_v<Koala::CorneilPerlStewartCographRecognition, NetworKit::Graph&&>);
+    static_assert(!std::is_constructible_v<Koala::DahlhausCographRecognition, NetworKit::Graph&&>);
+    static_assert(!std::is_constructible_v<Koala::HabibPaulCographRecognition, NetworKit::Graph&&>);
+    const NetworKit::Graph G;
     Koala::HabibPaulCographRecognition hp(G);
     hp.run();
     ASSERT_TRUE(hp.isCograph());
-    Koala::CographMaxClique clique(G, hp.cotree);
-    Koala::CographVertexColoring coloring(G, hp.cotree);
-    Koala::CographIndependentSet independent(G, hp.cotree);
-    Koala::CographPathwidth pathwidth(G, hp.cotree);
+    Koala::CographMaxClique clique(G, hp.getCotree());
+    Koala::CographVertexColoring coloring(G, hp.getCotree());
+    Koala::CographIndependentSet independent(G, hp.getCotree());
+    Koala::CographPathwidth pathwidth(G, hp.getCotree());
     clique.run();
     coloring.run();
     independent.run();
@@ -566,17 +563,65 @@ TEST(CographRecognition, empty_cotree_consumers) {
     EXPECT_EQ(pathwidth.getPathwidthSize(), 0);
 }
 
-TEST(CographRecognition, requires_simple_symmetric_adjacency) {
-    NetworKit::Graph asymmetric(2, false, true);
-    asymmetric.addEdge(0, 1);
-    EXPECT_THROW(Koala::HabibPaulCographRecognition{asymmetric}, std::runtime_error);
+TEST(CographRecognition, recognizers_and_cotree_consumers_borrow_their_inputs) {
+    NetworKit::Graph G;
+    Koala::BretscherCorneilHabibPaulCographRecognition bchp(G);
+    Koala::CorneilPerlStewartCographRecognition cps(G);
+    Koala::DahlhausCographRecognition dahlhaus(G);
+    Koala::HabibPaulCographRecognition hp(G);
+    std::array<Koala::CographRecognition*, 4> recognizers{&bchp, &cps, &dahlhaus, &hp};
+    hp.run();
+    const auto& tree = hp.getCotree();
+    Koala::CographMaxClique clique(G, tree);
+    Koala::CographIndependentSet independent(G, tree);
+    Koala::CographVertexColoring coloring(G, tree);
+    Koala::CographPathwidth pathwidth(G, tree);
+
+    G.addNodes(4);
+    G.addEdge(0, 1);
+    G.addEdge(2, 3);
+    for (auto recognizer : recognizers) {
+        recognizer->run();
+        ASSERT_TRUE(recognizer->isCograph());
+        verify_cograph_cotree(G, recognizer->getCotree());
+    }
+    clique.run();
+    independent.run();
+    coloring.run();
+    pathwidth.run();
+    EXPECT_EQ(clique.getMaxClique().size(), 2);
+    EXPECT_EQ(independent.getIndependentSet().size(), 2);
+    EXPECT_EQ(coloring.getColoring().size(), 4);
+    EXPECT_EQ(pathwidth.getPathwidthSize(), 1);
+    coloring.check();
+
+    G.addEdge(1, 2);
+    for (auto recognizer : recognizers) {
+        recognizer->run();
+        EXPECT_FALSE(recognizer->isCograph());
+    }
+}
+
+TEST(CographRecognition, constructor_requires_simple_undirected_storage) {
+    auto verify_invalid_input = [](const NetworKit::Graph &G) {
+        EXPECT_THROW(Koala::BretscherCorneilHabibPaulCographRecognition{G}, std::runtime_error);
+        EXPECT_THROW(Koala::CorneilPerlStewartCographRecognition{G}, std::runtime_error);
+        EXPECT_THROW(Koala::DahlhausCographRecognition{G}, std::runtime_error);
+        EXPECT_THROW(Koala::HabibPaulCographRecognition{G}, std::runtime_error);
+    };
+    verify_invalid_input(NetworKit::Graph(0, false, true));
+    NetworKit::Graph directed(2, false, true);
+    directed.addEdge(0, 1);
+    verify_invalid_input(directed);
+    directed.addEdge(1, 0);
+    verify_invalid_input(directed);
     NetworKit::Graph loop(1);
     loop.addEdge(0, 0);
-    EXPECT_THROW(Koala::HabibPaulCographRecognition{loop}, std::runtime_error);
+    verify_invalid_input(loop);
     NetworKit::Graph parallel(2);
     parallel.addEdge(0, 1);
     parallel.addEdge(0, 1);
-    EXPECT_THROW(Koala::HabibPaulCographRecognition{parallel}, std::runtime_error);
+    verify_invalid_input(parallel);
 }
 
 TEST(CographRecognition, high_degree_and_oversized_complement_branches) {
@@ -598,8 +643,7 @@ TEST(CographRecognition, high_degree_and_oversized_complement_branches) {
 }
 
 auto chordal_graphs = testing::Values(
-    GraphRecognitionParameters{0, {}, true},
-    GraphRecognitionParameters{1, {}, true},
+    GraphRecognitionParameters{0, {}, true}, GraphRecognitionParameters{1, {}, true},
     GraphRecognitionParameters{4, {}, true},
     GraphRecognitionParameters{4, {{0, 1}, {0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 3}}, true},
     GraphRecognitionParameters{4, {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {0, 2}}, true},
@@ -607,18 +651,14 @@ auto chordal_graphs = testing::Values(
     GraphRecognitionParameters{5, {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 0}}, false},
     GraphRecognitionParameters{4, {{0, 1}, {0, 2}, {0, 3}}, true},
     GraphRecognitionParameters{
-        5, {{0, 1}, {0, 2}, {0, 3}, {0, 4},
-            {1, 2}, {1, 3}, {1, 4},
-            {2, 3}, {2, 4},
-            {3, 4}}, true},
+        5, {{0, 1}, {0, 2}, {0, 3}, {0, 4}, {1, 2}, {1, 3}, {1, 4}, {2, 3}, {2, 4}, {3, 4}}, true},
     GraphRecognitionParameters{5, {{0, 1}, {1, 2}, {2, 0}, {3, 4}}, true},
     GraphRecognitionParameters{
-        6, {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 0},
-            {1, 4}, {1, 5}, {2, 4}}, true},
+        6, {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 0}, {1, 4}, {1, 5}, {2, 4}}, true},
     GraphRecognitionParameters{5, {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {0, 4}}, false});
 
 template <typename Algorithm>
-void ChordalRecognitionTest(GraphRecognitionParameters parameters) {
+void verify_chordal_recognition(GraphRecognitionParameters parameters) {
     NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
     auto algorithm = Algorithm(G);
     algorithm.run();
@@ -627,17 +667,16 @@ void ChordalRecognitionTest(GraphRecognitionParameters parameters) {
     EXPECT_EQ(is_chordal, parameters.is_recognized);
 }
 
-class ChordalGraphMCSRecognitionTest
-    : public testing::TestWithParam<GraphRecognitionParameters> { };
+class ChordalGraphMCSRecognitionTest : public testing::TestWithParam<GraphRecognitionParameters> {};
 class ChordalGraphLexBFSRecognitionTest
-    : public testing::TestWithParam<GraphRecognitionParameters> { };
+    : public testing::TestWithParam<GraphRecognitionParameters> {};
 
 TEST_P(ChordalGraphMCSRecognitionTest, test_chordal_graphs) {
-    ChordalRecognitionTest<Koala::MaximumCardinalitySearchChordalGraphRecognition>(GetParam());
+    verify_chordal_recognition<Koala::MaximumCardinalitySearchChordalGraphRecognition>(GetParam());
 }
 
 TEST_P(ChordalGraphLexBFSRecognitionTest, test_chordal_graphs) {
-    ChordalRecognitionTest<Koala::LexBFSChordalGraphRecognition>(GetParam());
+    verify_chordal_recognition<Koala::LexBFSChordalGraphRecognition>(GetParam());
 }
 
 TEST(ChordalRecognition, lexbfs_reverses_visit_order_for_sparse_vertex_ids) {

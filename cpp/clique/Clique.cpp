@@ -1,11 +1,13 @@
-#include <graph/GraphTools.hpp>
-
 #include "clique/Clique.hpp"
+
+#include <cassert>
+#include <vector>
+
+#include "graph/GraphTools.hpp"
 
 namespace Koala {
 
-MaxClique::MaxClique(const NetworKit::Graph &graph)
-        : graph(std::make_optional(graph)) {}
+MaxClique::MaxClique(const NetworKit::Graph &graph) : graph(graph) {}
 
 std::vector<NetworKit::node>& MaxClique::getMaxClique() {
     assureFinished();
@@ -16,7 +18,7 @@ void MaxClique::check() const {
     assureFinished();
     for (auto x : max_clique) {
         for (auto y : max_clique) {
-            assert(x == y || graph->hasEdge(x, y));
+            assert(x == y || graph.hasEdge(x, y));
         }
     }
 }

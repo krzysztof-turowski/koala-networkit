@@ -8,11 +8,12 @@
 #include "recognition/CographRecognition.hpp"
 
 #include <stdexcept>
+
 #include "graph/GraphTools.hpp"
 
 namespace Koala {
 
-CographRecognition::CographRecognition(const NetworKit::Graph& graph) : graph(graph) {
+CographRecognition::CographRecognition(const NetworKit::Graph &graph) : graph(graph) {
     GraphTools::ensureSimpleUndirectedGraph(graph);
 }
 

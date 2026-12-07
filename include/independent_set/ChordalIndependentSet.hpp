@@ -24,11 +24,15 @@ class ChordalIndependentSet final : public IndependentSet {
 
     /**
      * Constructor injecting a pre-calculated PEO.
-     * @param graph The input chordal graph.
+     * @param graph Input chordal graph, which must outlive the algorithm.
      * @param peo A valid perfect elimination ordering.
      */
     ChordalIndependentSet(const NetworKit::Graph &graph, const PerfectEliminationOrdering &peo);
 
+    /** Prevent borrowing a temporary graph. */
+    ChordalIndependentSet(const NetworKit::Graph&&, const PerfectEliminationOrdering&) = delete;
+
+    /** Find a maximum independent set using a perfect elimination ordering. */
     void run() override;
 
  private:

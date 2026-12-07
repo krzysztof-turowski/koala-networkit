@@ -5,15 +5,24 @@
  *      Author: Mateusz Przebieracz
  */
 
+#include "recognition/ChordalGraphRecognition.hpp"
+
 #include <algorithm>
+#include <cstdint>
 #include <vector>
 
-#include "recognition/ChordalGraphRecognition.hpp"
 #include "traversal/LexBFS.hpp"
 
 namespace Koala {
 
-PerfectEliminationOrdering LexBFSChordalGraphRecognition::getLexBFSOrdering() const {
+void LexBFSChordalGraphRecognition::run() {
+    hasRun = false;
+    peo = get_lex_bfs_ordering();
+    is_chordal = is_zero_fill_in(peo) ? State::CHORDAL : State::NOT_CHORDAL;
+    hasRun = true;
+}
+
+PerfectEliminationOrdering LexBFSChordalGraphRecognition::get_lex_bfs_ordering() const {
     auto nodes = graph.nodeRange();
     const std::vector<NetworKit::node> ties(nodes.begin(), nodes.end());
     auto visit = Traversal::LexBFS(graph, ties);
@@ -25,7 +34,8 @@ PerfectEliminationOrdering LexBFSChordalGraphRecognition::getLexBFSOrdering() co
     return ordering;
 }
 
-bool LexBFSChordalGraphRecognition::isZeroFillIn(const PerfectEliminationOrdering& ordering) const {
+bool LexBFSChordalGraphRecognition::is_zero_fill_in(
+    const PerfectEliminationOrdering &ordering) const {
     NetworKit::count n = graph.numberOfNodes();
     NetworKit::count bound = graph.upperNodeIdBound();
 
@@ -63,24 +73,21 @@ bool LexBFSChordalGraphRecognition::isZeroFillIn(const PerfectEliminationOrderin
 
         g_star_edges += unique_A.size();
 
-        if (g_star_edges > original_edges) return false;
+        if (g_star_edges > original_edges) {
+            return false;
+        }
 
         NetworKit::node m_v = ordering.alpha_inv[k];
 
         for (NetworKit::node w : unique_A) {
             test[ordering.alpha[w]] = false;
-            if (w != m_v) A[m_v].push_back(w);
+            if (w != m_v) {
+                A[m_v].push_back(w);
+            }
         }
     }
 
     return g_star_edges == original_edges;
-}
-
-void LexBFSChordalGraphRecognition::run() {
-    hasRun = false;
-    peo = getLexBFSOrdering();
-    is_chordal = isZeroFillIn(peo) ? State::CHORDAL : State::NOT_CHORDAL;
-    hasRun = true;
 }
 
 } /* namespace Koala */

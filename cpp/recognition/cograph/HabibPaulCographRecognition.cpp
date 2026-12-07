@@ -1,11 +1,11 @@
+#include "recognition/CographRecognition.hpp"
+
 #include <iterator>
 #include <list>
 #include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
-
-#include "recognition/CographRecognition.hpp"
 
 namespace Koala {
 namespace {
@@ -21,7 +21,7 @@ class FactorizingPartition {
     };
 
  public:
-    explicit FactorizingPartition(const NetworKit::Graph& G)
+    explicit FactorizingPartition(const NetworKit::Graph &G)
         : G(G), position(G.upperNodeIdBound()), owner(G.upperNodeIdBound(), 0) {
         for (auto v : G.nodeRange()) {
             position[v] = order.size();
@@ -55,6 +55,38 @@ class FactorizingPartition {
     std::vector<Part> parts;
     std::vector<NetworKit::index> unused;
 
+    void initialize(NetworKit::node x) {
+        auto i = owner[x];
+        parts[i].pivot = x;
+        // Procedure 3 orders nonneighbors, x, then neighbors within the origin's part.
+        for (auto v : G.neighborRange(x)) {
+            if (owner[v] == i) {
+                mark(v);
+            }
+        }
+        split_and_schedule(i);
+        mark(x);
+        split_and_schedule(i);
+    }
+
+    void refine(NetworKit::node pivot) {
+        std::vector<NetworKit::index> touched;
+        auto home = owner[pivot];
+        for (auto v : G.neighborRange(pivot)) {
+            auto i = owner[v];
+            if (i == home || singleton(i)) {
+                continue;
+            }
+            if (parts[i].marked == 0) {
+                touched.push_back(i);
+            }
+            mark(v);
+        }
+        for (auto i : touched) {
+            split_and_schedule(i);
+        }
+    }
+
     NetworKit::node choose_next_origin(NetworKit::node origin) {
         auto at = parts[owner[origin]].active;
         while (at != active.begin() && singleton(*std::prev(at))) {
@@ -79,9 +111,7 @@ class FactorizingPartition {
         return origin;
     }
 
-    bool singleton(NetworKit::index i) const {
-        return parts[i].end - parts[i].begin == 1;
-    }
+    bool singleton(NetworKit::index i) const { return parts[i].end - parts[i].begin == 1; }
 
     void mark(NetworKit::node v) {
         auto& part = parts[owner[v]];
@@ -115,38 +145,6 @@ class FactorizingPartition {
             unused.push_back(right);
         }
     }
-
-    void refine(NetworKit::node pivot) {
-        std::vector<NetworKit::index> touched;
-        auto home = owner[pivot];
-        for (auto v : G.neighborRange(pivot)) {
-            auto i = owner[v];
-            if (i == home || singleton(i)) {
-                continue;
-            }
-            if (parts[i].marked == 0) {
-                touched.push_back(i);
-            }
-            mark(v);
-        }
-        for (auto i : touched) {
-            split_and_schedule(i);
-        }
-    }
-
-    void initialize(NetworKit::node x) {
-        auto i = owner[x];
-        parts[i].pivot = x;
-        // Procedure 3 orders nonneighbors, x, then neighbors within the origin's part.
-        for (auto v : G.neighborRange(x)) {
-            if (owner[v] == i) {
-                mark(v);
-            }
-        }
-        split_and_schedule(i);
-        mark(x);
-        split_and_schedule(i);
-    }
 };
 
 // Algorithm 5 needs sorted neighborhoods in the surviving induced graph.
@@ -158,7 +156,7 @@ struct TwinIncidence {
 
 class TwinReduction {
  public:
-    explicit TwinReduction(const NetworKit::Graph& G) : adj(G.upperNodeIdBound()) {
+    explicit TwinReduction(const NetworKit::Graph &G) : adj(G.upperNodeIdBound()) {
         // Larger endpoints arrive in ascending order. Prepend the reverse
         // incidences in descending order of the smaller endpoint.
         for (auto v : G.nodeRange()) {
@@ -211,8 +209,8 @@ class TwinReduction {
 
 // Algorithm 5. On rejection, residual contains the surviving vertices in permutation order.
 std::optional<Cotree> twin_elimination(
-    const NetworKit::Graph& G, const std::vector<NetworKit::node>& permutation,
-    std::vector<NetworKit::node>& residual) {
+    const NetworKit::Graph &G, const std::vector<NetworKit::node> &permutation,
+    std::vector<NetworKit::node> &residual) {
     residual.clear();
     if (permutation.empty()) {
         return Cotree{};
@@ -251,13 +249,6 @@ std::optional<Cotree> twin_elimination(
 
 }  // namespace
 
-std::vector<NetworKit::node> HabibPaulCographRecognition::factorizing_permutation() const {
-    if (graph.numberOfNodes() == 0) {
-        return {};
-    }
-    return FactorizingPartition(graph).compute();
-}
-
 void HabibPaulCographRecognition::run() {
     hasRun = false;
     permutation = factorizing_permutation();
@@ -270,6 +261,13 @@ void HabibPaulCographRecognition::run() {
         is_cograph = State::NOT_COGRAPH;
     }
     hasRun = true;
+}
+
+std::vector<NetworKit::node> HabibPaulCographRecognition::factorizing_permutation() const {
+    if (graph.numberOfNodes() == 0) {
+        return {};
+    }
+    return FactorizingPartition(graph).compute();
 }
 
 const std::vector<NetworKit::node>& HabibPaulCographRecognition::getPermutation() const {

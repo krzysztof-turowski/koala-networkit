@@ -5,10 +5,11 @@
  *      Author: fixikmila
  */
 
+#include "recognition/CographRecognition.hpp"
+
 #include <utility>
 #include <vector>
 
-#include "recognition/CographRecognition.hpp"
 #include "traversal/LexBFS.hpp"
 
 namespace Koala {
@@ -17,7 +18,7 @@ namespace {
 // Section 3.2, neighborhood subset property. Each cell starts a distinct
 // child slice, so scanning the original lists of its representatives costs O(m).
 bool check_neighborhoods(
-    const NetworKit::Graph& G, const Traversal::LexBFSSliceOrder& order, bool complement) {
+    const NetworKit::Graph &G, const Traversal::LexBFSSliceOrder &order, bool complement) {
     std::vector<NetworKit::index> last_seen(order.rank.size(), order.vertices.size());
     for (NetworKit::index i = 0; i < order.vertices.size(); ++i) {
         const auto& cells = order.nonneighbor_cells[i];
@@ -55,8 +56,8 @@ bool check_neighborhoods(
 // of each pivot. The first representatives determine its parent's label when
 // the lengths tie. Build from the root down, flattening like operations.
 void build_cotree(
-    const NetworKit::Graph& G, const Traversal::LexBFSSliceOrder& sigma_2,
-    const Traversal::LexBFSSliceOrder& sigma_1, Cotree& tree) {
+    const NetworKit::Graph &G, const Traversal::LexBFSSliceOrder &sigma_2,
+    const Traversal::LexBFSSliceOrder &sigma_1, Cotree &tree) {
     std::vector<std::pair<NetworKit::node, NetworKit::node>> stack;
     if (!sigma_2.vertices.empty()) {
         stack.emplace_back(sigma_2.vertices.front(), NetworKit::none);
@@ -67,14 +68,13 @@ void build_cotree(
         const auto& zeros = sigma_2.nonneighbor_cells[sigma_2.rank[v]];
         const auto& ones = sigma_1.nonneighbor_cells[sigma_1.rank[v]];
         NetworKit::count z = zeros.size(), o = ones.size();
-        bool join = o > z || (o == z && z != 0
-            && G.hasEdge(
-                sigma_2.vertices[zeros.front()], sigma_1.vertices[ones.front()]));
+        bool join = o > z ||
+            (o == z && z != 0 &&
+             G.hasEdge(sigma_2.vertices[zeros.front()], sigma_1.vertices[ones.front()]));
         while (z + o != 0) {
             auto type = join ? NodeType::JOIN_NODE : NodeType::UNION_NODE;
             parent = tree.ensureOperation(parent, type);
-            auto representative = join ? sigma_1.vertices[ones[--o]]
-                                       : sigma_2.vertices[zeros[--z]];
+            auto representative = join ? sigma_1.vertices[ones[--o]] : sigma_2.vertices[zeros[--z]];
             stack.emplace_back(representative, parent);
             join = !join;
         }

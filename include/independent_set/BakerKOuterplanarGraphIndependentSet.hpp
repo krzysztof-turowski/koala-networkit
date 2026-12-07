@@ -18,9 +18,12 @@ class BakerKOuterplanarGraphIndependentSet final
     : public IndependentSet,
       public BakerKOuterplanarGraphScheme<BakerIndependentSet> {
  public:
+    /** Borrow the input graph for the exact independent-set computation. */
     explicit BakerKOuterplanarGraphIndependentSet(const NetworKit::Graph &graph)
-        : IndependentSet(graph),
-          BakerKOuterplanarGraphScheme<BakerIndependentSet>() { }
+        : IndependentSet(graph), BakerKOuterplanarGraphScheme<BakerIndependentSet>() {}
+
+    /** Prevent borrowing a temporary graph. */
+    BakerKOuterplanarGraphIndependentSet(const NetworKit::Graph&&) = delete;
 
     /**
      * Compute a maximum independent set.

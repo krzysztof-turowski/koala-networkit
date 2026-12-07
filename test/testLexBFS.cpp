@@ -1,21 +1,22 @@
-#include <gtest/gtest.h>
+#include "traversal/LexBFS.hpp"
 
 #include <algorithm>
 #include <numeric>
 #include <stdexcept>
 #include <vector>
 
-#include "traversal/LexBFS.hpp"
+#include <gtest/gtest.h>
 
 // Direct LexBFS labels: the most significant entry describes adjacency to the first pivot.
 static std::vector<NetworKit::node> label_order(
-    const NetworKit::Graph& G, std::vector<NetworKit::node> remaining) {
+    const NetworKit::Graph &G, std::vector<NetworKit::node> remaining) {
     std::vector<std::vector<int>> label(G.upperNodeIdBound());
     std::vector<NetworKit::node> order;
     while (!remaining.empty()) {
-        auto best = std::max_element(remaining.begin(), remaining.end(), [&](auto u, auto v) {
-            return label[u] < label[v];
-        });
+        auto best = std::max_element(
+            remaining.begin(), remaining.end(), [&](auto u, auto v) {
+                return label[u] < label[v];
+            });
         auto pivot = *best;
         order.push_back(pivot);
         remaining.erase(best);

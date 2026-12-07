@@ -5,12 +5,50 @@
  *      Author: fixikmila
  */
 
+#include "recognition/CographRecognition.hpp"
+
 #include <utility>
 #include <vector>
 
-#include "recognition/CographRecognition.hpp"
-
 namespace Koala {
+
+void CorneilPerlStewartCographRecognition::run() {
+    hasRun = false;
+    cotree.clear();
+    bool accepted = true;
+    if (graph.numberOfNodes() == 1) {
+        cotree.addLeaf(NetworKit::none, *graph.nodeRange().begin());
+    } else if (graph.numberOfNodes() >= 2) {
+        // Materialize the live order and earlier neighbors in preprocessing.
+        // Each insertion then costs O(1 + deg_prefix(x)), even with gaps in IDs.
+        std::vector<NetworKit::node> order;
+        order.reserve(graph.numberOfNodes());
+        std::vector<std::vector<NetworKit::node>> earlier(graph.upperNodeIdBound());
+        for (auto v : graph.nodeRange()) {
+            order.push_back(v);
+            for (auto u : graph.neighborRange(v)) {
+                if (u < v) {
+                    earlier[v].push_back(u);
+                }
+            }
+        }
+        initialize_cotree(order[0], order[1], !earlier[order[1]].empty());
+        for (NetworKit::index i = 2; i < order.size(); ++i) {
+            auto x = order[i];
+            if (!insert(x, earlier[x])) {
+                accepted = false;
+                break;
+            }
+        }
+    }
+    // The insertion procedure can leave a unary join root above a disconnected graph.
+    auto root = cotree.getRoot();
+    if (accepted && root != NetworKit::none && cotree.getNode(root).size == 1) {
+        cotree.canonicalize();
+    }
+    is_cograph = accepted ? State::COGRAPH : State::NOT_COGRAPH;
+    hasRun = true;
+}
 
 void CorneilPerlStewartCographRecognition::initialize_cotree(
     NetworKit::node v_1, NetworKit::node v_2, bool adjacent) {
@@ -29,7 +67,7 @@ void CorneilPerlStewartCographRecognition::initialize_cotree(
 }
 
 bool CorneilPerlStewartCographRecognition::insert(
-    NetworKit::node x, const std::vector<NetworKit::node>& neighbors) {
+    NetworKit::node x, const std::vector<NetworKit::node> &neighbors) {
     auto R = cotree.getRoot();
     if (neighbors.empty()) {
         auto leaf = add_leaf(x);
@@ -60,13 +98,8 @@ bool CorneilPerlStewartCographRecognition::insert(
     return true;
 }
 
-NetworKit::node CorneilPerlStewartCographRecognition::add_leaf(NetworKit::node x) {
-    leaves[x] = cotree.add(NodeType::LEAF, x);
-    return leaves[x];
-}
-
 std::vector<NetworKit::node> CorneilPerlStewartCographRecognition::mark(
-    const std::vector<NetworKit::node>& neighbors) {
+    const std::vector<NetworKit::node> &neighbors) {
     auto R = cotree.getRoot();
     // MARK, section 3.1. Completed children occupy a prefix of each
     // sibling list. Percolate a node exactly when its last child completes.
@@ -89,7 +122,7 @@ std::vector<NetworKit::node> CorneilPerlStewartCographRecognition::mark(
 }
 
 NetworKit::node CorneilPerlStewartCographRecognition::find_lowest(
-    const std::vector<NetworKit::node>& touched) {
+    const std::vector<NetworKit::node> &touched) {
     // FIND-LOWEST, pp. 931-932. Retain md after unmarking so step 2.5 can
     // locate the boundary between A and B in the lowest marked node's child list.
     auto R = cotree.getRoot();
@@ -140,8 +173,7 @@ NetworKit::node CorneilPerlStewartCographRecognition::find_lowest(
     return w;
 }
 
-void CorneilPerlStewartCographRecognition::attach(
-    NetworKit::node u, NetworKit::node leaf) {
+void CorneilPerlStewartCographRecognition::attach(NetworKit::node u, NetworKit::node leaf) {
     // Step 2.5. At a union group A (the completed prefix), at a join
     // group B (the rest). Only A may be walked, including when B is large.
     bool join = cotree.getNode(u).type == NodeType::JOIN_NODE;
@@ -157,7 +189,7 @@ void CorneilPerlStewartCographRecognition::attach(
         }
         if (cotree.getNode(child).type == NodeType::LEAF) {
             auto group = cotree.add(opposite);
-            cotree.replaceSubtree(child, group);
+            cotree.replaceChild(u, child, group);
             cotree.addChild(group, child);
             child = group;
         }
@@ -169,7 +201,11 @@ void CorneilPerlStewartCographRecognition::attach(
         cotree.addChild(group, cotree.getNode(u).first_child);
     }
     if (join) {
-        cotree.replaceSubtree(u, group);
+        if (u == cotree.getRoot()) {
+            cotree.setRoot(group);
+        } else {
+            cotree.replaceChild(cotree.getNode(u).parent, u, group);
+        }
         std::swap(u, group);
     }
     auto middle = cotree.addOperation(u, opposite);
@@ -177,42 +213,9 @@ void CorneilPerlStewartCographRecognition::attach(
     cotree.addChild(middle, leaf);
 }
 
-void CorneilPerlStewartCographRecognition::run() {
-    hasRun = false;
-    cotree.clear();
-    bool accepted = true;
-    if (graph.numberOfNodes() == 1) {
-        cotree.addLeaf(NetworKit::none, *graph.nodeRange().begin());
-    } else if (graph.numberOfNodes() >= 2) {
-        // Materialize the live order and earlier neighbors in preprocessing.
-        // Each insertion then costs O(1 + deg_prefix(x)), even with gaps in IDs.
-        std::vector<NetworKit::node> order;
-        order.reserve(graph.numberOfNodes());
-        std::vector<std::vector<NetworKit::node>> earlier(graph.upperNodeIdBound());
-        for (auto v : graph.nodeRange()) {
-            order.push_back(v);
-            for (auto u : graph.neighborRange(v)) {
-                if (u < v) {
-                    earlier[v].push_back(u);
-                }
-            }
-        }
-        initialize_cotree(order[0], order[1], !earlier[order[1]].empty());
-        for (NetworKit::index i = 2; i < order.size(); ++i) {
-            auto x = order[i];
-            if (!insert(x, earlier[x])) {
-                accepted = false;
-                break;
-            }
-        }
-    }
-    // The insertion procedure can leave a unary join root above a disconnected graph.
-    auto root = cotree.getRoot();
-    if (accepted && root != NetworKit::none && cotree.getNode(root).size == 1) {
-        cotree.canonicalize();
-    }
-    is_cograph = accepted ? State::COGRAPH : State::NOT_COGRAPH;
-    hasRun = true;
+NetworKit::node CorneilPerlStewartCographRecognition::add_leaf(NetworKit::node x) {
+    leaves[x] = cotree.add(NodeType::LEAF, x);
+    return leaves[x];
 }
 
 } /* namespace Koala */

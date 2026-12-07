@@ -1,22 +1,13 @@
 #pragma once
 
-#include <ranges>
-
-#include <cstddef>
-#include <iterator>
 #include <vector>
 
 #include <networkit/graph/AdjListGraph.hpp>
 
 namespace Koala {
-enum class NodeType {
-    UNKNOWN,
-    LEAF,
-    UNION_NODE,
-    JOIN_NODE,
-    COMPLEMENT_NODE = JOIN_NODE
-};
+enum class NodeType { UNKNOWN, LEAF, UNION_NODE, JOIN_NODE, COMPLEMENT_NODE = JOIN_NODE };
 
+/** Store the operation or vertex label and sibling links of one cotree node. */
 class Conode {
  public:
     NetworKit::node first_child = NetworKit::none, next_sibling = NetworKit::none;
@@ -25,70 +16,57 @@ class Conode {
     NodeType type = NodeType::UNKNOWN;
     NetworKit::node number = NetworKit::none;
 
+    /** Create an unlinked, unlabeled node. */
     Conode() = default;
+
+    /** Initialize the first-child, next-sibling and parent links. */
     Conode(NetworKit::node child, NetworKit::node sibling, NetworKit::node p) noexcept
-        : first_child(child), next_sibling(sibling), parent(p) { }
+        : first_child(child), next_sibling(sibling), parent(p) {}
 };
 
+/** Represent a rooted cograph decomposition with union and join nodes and labeled leaves. */
 class Cotree {
- private:
-    std::vector<Conode> nodes;
-    NetworKit::node root = NetworKit::none;
-
-    class ChildIterator {
-     public:
-        using value_type = NetworKit::node;
-        using difference_type = std::ptrdiff_t;
-        using iterator_concept = std::forward_iterator_tag;
-        using iterator_category = std::input_iterator_tag;
-
-        ChildIterator() = default;
-        NetworKit::node operator*() const { return child; }
-        ChildIterator& operator++() {
-            child = nodes[child].next_sibling;
-            return *this;
-        }
-        ChildIterator operator++(int) {
-            auto previous = *this;
-            ++*this;
-            return previous;
-        }
-        bool operator==(const ChildIterator&) const = default;
-
-     private:
-        friend class Cotree;
-        ChildIterator(std::vector<Conode>::const_iterator nodes, NetworKit::node child)
-            : nodes(nodes), child(child) { }
-        std::vector<Conode>::const_iterator nodes{};
-        NetworKit::node child = NetworKit::none;
-    };
-
-    NetworKit::node insert_node(NetworKit::node parent, NodeType type, NetworKit::node number);
-
  public:
+    /** Reserve storage for n cotree nodes. */
     void reserve(NetworKit::count n);
 
+    /** Remove all nodes and clear the root. */
+    void clear();
+
+    /** Return the root identifier or NetworKit::none when no root is selected. */
+    NetworKit::node getRoot() const;
+
+    /** Return the exclusive upper bound on allocated cotree node identifiers. */
+    NetworKit::node upperNodeIdBound() const;
+
+    /** Return the node record for the allocated identifier i. */
+    Conode& getNode(NetworKit::node i) { return nodes[i]; }
+
+    /** Return the node record for the allocated identifier i. */
+    const Conode& getNode(NetworKit::node i) const { return nodes[i]; }
+
+    /**
+     * Call handle once per child of u, in sibling order.
+     * The handler must preserve the visited ID and the sibling chain being traversed.
+     */
+    template <typename F>
+    void forChildren(NetworKit::node u, F &&handle) const {
+        for (auto v = nodes[u].first_child; v != NetworKit::none; v = nodes[v].next_sibling) {
+            handle(v);
+        }
+    }
+
+    /** Return the ID of a new unattached node. For leaves, number labels the vertex. */
     NetworKit::node add(NodeType type, NetworKit::node number = NetworKit::none);
 
     /** Insert a leaf under parent, or as the root when parent is none. */
     NetworKit::node addLeaf(NetworKit::node parent, NetworKit::node vertex);
+
     /** Insert a union or join under parent, or as the root when parent is none. */
     NetworKit::node addOperation(NetworKit::node parent, NodeType type);
+
     /** Reuse a parent of the same operation type, otherwise insert the operation. */
     NetworKit::node ensureOperation(NetworKit::node parent, NodeType type);
-    /** Replace an attached subtree or the root, detaching the replacement if necessary. */
-    void replaceSubtree(NetworKit::node old_node, NetworKit::node replacement);
-    /** Borrow the children in sibling order. Clearing, replacing, reallocating or destroying
-     * the nodes invalidates the range, as does changing a traversed sibling link. */
-    auto children(NetworKit::node u) const {
-        return std::ranges::subrange(
-            ChildIterator(nodes.begin(), nodes[u].first_child),
-            ChildIterator(nodes.begin(), NetworKit::none));
-    }
-    /** Suppress unary nodes and merge like operations. Node identifiers may change. */
-    void canonicalize();
-
-    void clear();
 
     /**
      * Select the subtree rooted at node, detaching it from its parent if necessary.
@@ -103,6 +81,7 @@ class Cotree {
      */
     void addChild(NetworKit::node parent, NetworKit::node child);
 
+    /** Detach child if it belongs to parent. */
     void removeChild(NetworKit::node parent, NetworKit::node child);
 
     /**
@@ -112,20 +91,18 @@ class Cotree {
      * For a move, new_child must differ from the designated root and the resulting
      * parent links must be acyclic.
      */
-    void replaceChild(
-            NetworKit::node parent, NetworKit::node old_child, NetworKit::node new_child);
+    void replaceChild(NetworKit::node parent, NetworKit::node old_child, NetworKit::node new_child);
 
+    /** Move an existing child of parent to the head of its sibling list. */
     void moveChildToFront(NetworKit::node parent, NetworKit::node child);
 
-    Conode& getNode(NetworKit::node i) {
-        return nodes[i];
-    }
+    /** Suppress unary nodes and merge like operations. Node identifiers may change. */
+    void canonicalize();
 
-    const Conode& getNode(NetworKit::node i) const {
-        return nodes[i];
-    }
+ private:
+    std::vector<Conode> nodes;
+    NetworKit::node root = NetworKit::none;
 
-    NetworKit::node getRoot() const;
-    NetworKit::node upperNodeIdBound() const;
+    NetworKit::node insert_node(NetworKit::node parent, NodeType type, NetworKit::node number);
 };
 } /* namespace Koala */
