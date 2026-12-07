@@ -573,7 +573,8 @@ PathExpansionResult convertToMaxDegree3ByPaths(
 EmbeddedSubgraph restrictEmbedding(
     const NetworKit::Graph &graph, const PlanarLayers &layers, std::vector<NetworKit::node> global,
     std::vector<NetworKit::node> &local) {
-    EmbeddedSubgraph result{NetworKit::Graph(global.size()), {}, std::move(global)};
+    EmbeddedSubgraph result{NetworKit::Graph(global.size(), graph.isWeighted()),
+                            {}, std::move(global)};
     result.embedding.rotation.resize(result.global.size());
     for (NetworKit::node a = 0; a < result.global.size(); ++a) local[result.global[a]] = a;
     for (auto u : result.global) {
@@ -582,10 +583,12 @@ EmbeddedSubgraph restrictEmbedding(
             auto b = local[v];
             if (b == NetworKit::none) continue;
             result.embedding.rotation[a].push_back(b);
-            if (a < b) result.graph.addEdge(a, b);
         }
-        for (auto v : graph.neighborRange(u))
-            if (u == v) result.graph.addEdge(a, a);
+        graph.forNeighborsOf(
+            u, [&](NetworKit::node v, NetworKit::edgeweight weight) {
+                auto b = local[v];
+                if (b != NetworKit::none && a <= b) result.graph.addEdge(a, b, weight);
+            });
     }
     // The first vertex of each component has minimum layer. Its exposing face
     // leads to the exterior through lower levels. When incidences disappear,

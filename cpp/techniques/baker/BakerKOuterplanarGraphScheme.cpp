@@ -8,22 +8,19 @@
 
 namespace Koala {
 
-// One append-only arena per construction. Published paths own the arena and
-// store indices, so they survive vector growth, forest copies, and moves.
-class BakerBoundaryPath::Builder {
-    std::shared_ptr<std::vector<Link>> storage = std::make_shared<std::vector<Link>>();
+BakerBoundaryPath BakerBoundaryPath::sharedRoot() {
+    BakerBoundaryPath path;
+    path.storage = std::make_shared<std::vector<Link>>();
+    return path;
+}
 
- public:
-    /** Return a path starting with vertex and sharing the suffix of tail. */
-    BakerBoundaryPath prepend(NetworKit::node vertex, const BakerBoundaryPath &tail) {
-        BakerBoundaryPath path;
-        path.storage = storage;
-        path.head = storage->size();
-        path.length = tail.size() + 1;
-        storage->push_back({vertex, tail.head});
-        return path;
-    }
-};
+BakerBoundaryPath BakerBoundaryPath::prepend(NetworKit::node vertex) const {
+    auto path = storage ? *this : sharedRoot();
+    path.storage->push_back({vertex, path.head});
+    path.head = path.storage->size() - 1;
+    ++path.length;
+    return path;
+}
 
 constexpr auto nil = NetworKit::none;
 
@@ -130,7 +127,7 @@ struct BakerTreeBuilder {
     std::vector<NetworKit::index> component, face_vertex, position;
     PlanarGraphTools::Walk base;
     std::vector<PlanarGraphTools::Walk> leaf_darts;
-    BakerBoundaryPath::Builder paths;
+    const BakerBoundaryPath empty_boundary = BakerBoundaryPath::sharedRoot();
     PlanarGraphTools::Walk attachment;
     std::vector<bool> visited_face;
 
@@ -363,12 +360,12 @@ struct BakerTreeBuilder {
         auto& t = f.trees[id];
         for (std::size_t i = t.vertices.size(); i-- > 0;) {
             auto& v = t.vertices[i];
-            auto cut = [&](NetworKit::index j) {
+            auto cut = [&](NetworKit::index j) -> const BakerBoundaryPath& {
                 return t.enclosingTree ? f.trees[*t.enclosingTree].cut(*t.enclosingVertex, j)
-                                       : BakerBoundaryPath{};
+                                       : empty_boundary;
             };
-            v.boundary = {paths.prepend(v.labelLeft, cut(v.leftBoundaryIndex)),
-                          paths.prepend(v.labelRight, cut(v.rightBoundaryIndex))};
+            v.boundary = {cut(v.leftBoundaryIndex).prepend(v.labelLeft),
+                          cut(v.rightBoundaryIndex).prepend(v.labelRight)};
         }
     }
 };

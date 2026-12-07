@@ -16,11 +16,8 @@ namespace Koala {
 
 /**
  * Problem adapter for minimum vertex cover in the Baker scheme.
- *
- * State 0 excludes a vertex and state 1 includes it. Every original edge must
- * have at least one included endpoint. Table values are minimized.
  */
-class BakerVertexCover {
+class BakerVertexCover final {
  public:
     using Value = std::int64_t;
     using Table = BakerSliceTable<Value>;
@@ -317,22 +314,6 @@ class BakerVertexCover {
     bool isSelectedState(std::size_t state) const {
         return state == INCLUDED;
     }
-
-    /** Add the vertex to the reconstructed solution if its state selects it. */
-    void appendToSolution(
-        NetworKit::node vertex, std::size_t state, Solution &solution) const {
-        if (state == INCLUDED) {
-            solution.insert(vertex);
-        }
-    }
-
-    /** Finish reconstruction. The solution set already stores each vertex once. */
-    void finalizeSolution(Solution&) const {}
 };
-
-/** Return the table operations for this problem. */
-inline const BakerVertexCover& bakerSliceOperations(const BakerVertexCover &problem) {
-    return problem;
-}
 
 }  // namespace Koala

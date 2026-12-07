@@ -92,7 +92,8 @@ struct EmbeddedSubgraph {
     std::vector<NetworKit::node> global;
 };
 /**
- * Restrict the rotation to the vertices in global, in nondecreasing level order.
+ * Build the induced subgraph and restrict its rotation, preserving retained edge weights.
+ * The vertices in global must be in nondecreasing level order.
  * Before the first call, local must contain graph.upperNodeIdBound() entries set to
  * NetworKit::none. A successful call restores the scratch entries for reuse.
  */

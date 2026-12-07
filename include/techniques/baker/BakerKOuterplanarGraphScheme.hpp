@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -23,13 +24,18 @@ class BakerBoundaryPath {
         NetworKit::node vertex;
         NetworKit::index next;
     };
-    std::shared_ptr<const std::vector<Link>> storage;
+    std::shared_ptr<std::vector<Link>> storage;
     NetworKit::index head = end_index;
     NetworKit::count length = 0;
 
  public:
-    /** Constructs boundary paths that share their lower-level suffixes. */
-    class Builder;
+    /** Create an empty suffix whose descendants share one append-only array of links. */
+    static BakerBoundaryPath sharedRoot();
+    /**
+     * Return a path headed by vertex, sharing this suffix. Takes amortized constant time.
+     * Synchronize concurrent access to the shared links while prepending.
+     */
+    BakerBoundaryPath prepend(NetworKit::node vertex) const;
 
     /** Forward iterator over boundary occurrences from the innermost level outwards. */
     class Iterator {
@@ -297,7 +303,10 @@ class BakerSliceOperations {
                 auto value = in.entries[key].value;
                 if (problem.isInfeasible(value)) continue;
                 value = problem.adjustValue(value, x, y, states);
-                if (problem.better(value, out.entries[i].value)) out.entries[i] = {value, key};
+                if (problem.isInfeasible(value)) continue;
+                auto& entry = out.entries[i];
+                if (problem.isInfeasible(entry.value) || problem.better(value, entry.value))
+                    entry = {value, key};
             }
         }
     }
@@ -317,44 +326,36 @@ class BakerSliceOperations {
             auto value = in.entries[key].value;
             if (problem.isInfeasible(value)) continue;
             value = problem.extendValue(value, z, states.front());
-            if (problem.better(value, out.entries[i].value)) out.entries[i] = {value, key};
+            if (problem.isInfeasible(value)) continue;
+            auto& entry = out.entries[i];
+            if (problem.isInfeasible(entry.value) || problem.better(value, entry.value))
+                entry = {value, key};
         }
     }
 };
 
 /**
- * Return the table operations for this problem. The built-in adapters overload this function to
- * supply their own slice operations.
+ * Evaluate the ordered face trees with the objective and solution types supplied by Problem.
  */
-template <class Problem>
-BakerSliceOperations<Problem> bakerSliceOperations(const Problem &problem) {
-    return BakerSliceOperations<Problem>(problem);
-}
-
-/** Evaluate the ordered face trees and reconstruct an optimal solution from their tables. */
 template <class Problem>
 class BakerSliceProgram {
  public:
     /** Bind the graph, problem, and forest for the duration of table evaluation. */
     BakerSliceProgram(const NetworKit::Graph &graph, const Problem &p, const BakerForest &f)
-        : G(graph), original_edges(graph), problem(p), operations(bakerSliceOperations(p)),
-          forest(f), radix(p.stateCount()) {}
+        : G(graph), original_edges(graph), problem(p), operations(p), forest(f),
+          radix(p.stateCount()) {}
 
     /** Evaluate each component root and return the combined solution. */
     typename Problem::Solution run() {
-        typename Problem::Solution solution;
         std::vector<bool> selected(G.upperNodeIdBound());
         for (auto root : forest.roots) {
             auto a = table(root);
-            reconstruct_solution(a, find_optimal_entry(tables[a]), selected, solution);
+            reconstruct_solution(a, find_optimal_entry(tables[a]), selected);
             tables.clear();
         }
-        if constexpr (requires { problem.isSelectedState(std::size_t{}); }) {
-            for (auto u : G.nodeRange())
-                if (selected[u]) solution.insert(solution.end(), u);
-        } else {
-            problem.finalizeSolution(solution);
-        }
+        typename Problem::Solution solution;
+        for (auto u : G.nodeRange())
+            if (selected[u]) solution.insert(solution.end(), u);
         return solution;
     }
 
@@ -364,7 +365,16 @@ class BakerSliceProgram {
     const NetworKit::Graph& G;
     PlanarGraphTools::PlanarEdgeIndex original_edges;
     const Problem& problem;
-    decltype(bakerSliceOperations(problem)) operations;
+    // Use the adapter's table operations when supplied as a set.
+    std::conditional_t<
+        requires(
+            const Problem &p, const PlanarGraphTools::PlanarEdgeIndex &edges,
+            const BakerSliceTable<typename Problem::Value> &in,
+            BakerSliceTable<typename Problem::Value> &out) {
+            p.create(edges, out);
+            p.adjust(edges, in, out);
+            p.extend(edges, in, out);
+        }, const Problem&, BakerSliceOperations<Problem>> operations;
     const BakerForest& forest;
     std::vector<BakerSliceTable<typename Problem::Value>> tables;
     const std::size_t radix;
@@ -482,12 +492,6 @@ class BakerSliceProgram {
         return tables.size() - 1;
     }
 
-    void offer(
-        typename BakerSliceTable<typename Problem::Value>::Entry &entry,
-        typename Problem::Value value, std::size_t a, std::size_t b = 0) {
-        if (problem.better(value, entry.value)) entry = {value, a, b};
-    }
-
     std::size_t create(
         NetworKit::node x, NetworKit::node y, const std::vector<NetworKit::node> &cut) {
         BakerSliceBoundary boundary{{x}, {y}};
@@ -518,14 +522,15 @@ class BakerSliceProgram {
         auto id = allocate_table(std::move(b), t_id);
         const auto& in = tables[t_id];
         for (std::size_t i = 0; i < in.entries.size(); ++i) {
-            if (problem.isInfeasible(in.entries[i].value)) continue;
+            const auto& value = in.entries[i].value;
+            if (problem.isInfeasible(value)) continue;
             auto left = i / side, right = i % side;
             auto state = left / tails;
             if (state != right / tails || !problem.canContract(in.boundary.left.front(), state))
                 continue;
-            offer(
-                tables[id].entries[(left % tails) * tails + right % tails],
-                in.entries[i].value, i);
+            auto& entry = tables[id].entries[(left % tails) * tails + right % tails];
+            if (problem.isInfeasible(entry.value) || problem.better(value, entry.value))
+                entry = {value, i};
         }
         return id;
     }
@@ -567,7 +572,10 @@ class BakerSliceProgram {
                     value = problem.mergeCorrectedValues(l, r, corrections[mid]);
                 else
                     value = problem.mergeValue(l, r, middle, shared);
-                offer(out.entries[dst], value, i1, i2);
+                if (problem.isInfeasible(value)) return;
+                auto& entry = out.entries[dst];
+                if (problem.isInfeasible(entry.value) || problem.better(value, entry.value))
+                    entry = {value, i1, i2};
                 return;
             }
             auto x = out.boundary.left[j], y = out.boundary.right[j];
@@ -608,24 +616,18 @@ class BakerSliceProgram {
     }
 
     void reconstruct_solution(
-        std::size_t root, std::size_t best, std::vector<bool> &selected,
-        typename Problem::Solution &solution) const {
-        auto record = [&](NetworKit::node u, std::size_t state) {
-            if constexpr (requires { problem.isSelectedState(state); }) {
-                if (problem.isSelectedState(state)) selected[u] = true;
-            } else {
-                problem.appendToSolution(u, state, solution);
-            }
-        };
+        std::size_t root, std::size_t best, std::vector<bool> &selected) const {
         std::vector<std::pair<std::size_t, std::size_t>> work{{root, best}};
         while (!work.empty()) {
             auto [id, key] = work.back();
             work.pop_back();
             const auto& current = tables[id];
             auto s = decodeBakerStates(key, radix, current.boundary.size());
-            for (std::size_t i = 0; i < current.boundary.left.size(); ++i) {
-                record(current.boundary.left[i], s[i]);
-                record(current.boundary.right[i], s[i + current.boundary.left.size()]);
+            const auto side = current.boundary.left.size();
+            for (std::size_t i = 0; i < side; ++i) {
+                if (problem.isSelectedState(s[i])) selected[current.boundary.left[i]] = true;
+                if (problem.isSelectedState(s[side + i]))
+                    selected[current.boundary.right[i]] = true;
             }
             const auto& decision = current.entries[key];
             if (current.first != none) work.emplace_back(current.first, decision.first);
@@ -635,6 +637,10 @@ class BakerSliceProgram {
 };
 /**
  * Exact finite-state optimization on Baker's ordered slices (Sections 3 and 4).
+ * Problem::isSelectedState(state) must identify selected vertices. Reconstruction inserts
+ * each selected vertex once into Problem::Solution, in graph node order.
+ * An adapter can implement create, adjust and extend as table operations or supply
+ * the full-boundary transitions used by BakerSliceOperations.
  * Instances cannot be copied or moved.
  * Accepts undirected planar graphs. Loops constrain the optimization only.
  * Parallel input edges are unsupported. The embedding depth k is measured from

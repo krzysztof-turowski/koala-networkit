@@ -62,8 +62,8 @@ class BakerPlanarApproximationScheme {
             if (offset == 0 || (maximize ? candidate.size() > best.size()
                                          : candidate.size() < best.size()))
                 best = std::move(candidate);
-            // At the vertex-count cap the first core contains the entire graph.
-            if (layout.coreWidth == G.numberOfNodes()) break;
+            // Shift zero is exact when every layer belongs to its first core.
+            if (layout.coreWidth >= depth) break;
         }
         return best;
     }

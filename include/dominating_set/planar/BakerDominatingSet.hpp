@@ -28,7 +28,7 @@ namespace Koala {
  * If a cutpoint occurs on both surviving boundaries, a certificate carried
  * by either occurrence certifies the physical vertex on both occurrences.
  */
-class BakerDominatingSet {
+class BakerDominatingSet final {
  public:
     using Value = std::int64_t;
     using Table = BakerSliceTable<Value>;
@@ -403,18 +403,6 @@ class BakerDominatingSet {
         return state == SELECTED;
     }
 
-    /** Add the vertex to the reconstructed solution if its state selects it. */
-    void appendToSolution(
-        NetworKit::node vertex, std::size_t state,
-        Solution &solution) const {
-        if (state == SELECTED) {
-            solution.insert(vertex);
-        }
-    }
-
-    /** Finish reconstruction. The solution set already stores each vertex once. */
-    void finalizeSolution(Solution&) const {}
-
  private:
     // An empty mask denotes the ordinary exact problem. A halo vertex can be
     // selected to dominate the core, and its own obligation is vacuous.
@@ -646,10 +634,5 @@ class BakerDominatingSet {
         return output_state;
     }
 };
-
-/** Return the table operations for this problem. */
-inline const BakerDominatingSet& bakerSliceOperations(const BakerDominatingSet &problem) {
-    return problem;
-}
 
 }  // namespace Koala

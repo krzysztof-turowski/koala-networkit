@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <type_traits>
 #include <vector>
 
@@ -63,7 +62,9 @@ static BakerSliceTable<std::int64_t> enumerate(
         std::size_t key = 0;
         for (std::size_t i = 0; i < boundary.size(); ++i) key = radix * key + state[boundary[i]];
         auto& best = table.entries[key].value;
-        best = objective == Objective::independent ? std::max(best, value) : std::min(best, value);
+        if (best == infeasible
+            || (objective == Objective::independent ? value > best : value < best))
+            best = value;
     }
     return table;
 }
@@ -75,11 +76,9 @@ static void expect_values(
         ASSERT_EQ(actual.entries[i].value, expected.entries[i].value) << "entry " << i;
 }
 
-template <class Problem>
 static void check_operations(
-    const Problem &problem, Objective objective,
+    const auto &problem, const auto &ops, Objective objective,
     const std::vector<bool> &required = {}) {
-    const auto& ops = bakerSliceOperations(problem);
     const auto undef = problem.infeasibleValue();
     const auto radix = problem.stateCount();
     for (bool same : {false, true}) {
@@ -161,6 +160,23 @@ static void check_operations(
     }
 }
 
+TEST(BakerBoundaryPathTest, PrependingPreservesTheSharedSuffix) {
+    for (const auto& root : {BakerBoundaryPath{}, BakerBoundaryPath::sharedRoot()}) {
+        const auto suffix = root.prepend(3);
+        const auto it = suffix.begin();
+        const auto left = suffix.prepend(1);
+        const auto right = suffix.prepend(2);
+
+        EXPECT_TRUE(root.empty());
+        EXPECT_TRUE(suffix.hasTail(root));
+        EXPECT_TRUE(left.hasTail(suffix));
+        EXPECT_TRUE(right.hasTail(suffix));
+        EXPECT_EQ(*it, 3u);
+        EXPECT_EQ(left.nodes(), (std::vector<NetworKit::node>{1, 3}));
+        EXPECT_EQ(right.nodes(), (std::vector<NetworKit::node>{2, 3}));
+    }
+}
+
 TEST(BakerExactSchemeTest, ConstructorOwnsSnapshotAcrossExplicitSolves) {
     NetworKit::Graph graph(2);
     graph.addEdge(0, 1);
@@ -181,16 +197,105 @@ TEST(BakerExactSchemeTest, ConstructorOwnsSnapshotAcrossExplicitSolves) {
 }
 
 TEST(BakerSliceTablesTest, BinaryMembership) {
-    check_operations(BakerIndependentSet{}, Objective::independent);
-    check_operations(BakerVertexCover{}, Objective::cover);
+    const BakerIndependentSet independent_set;
+    const BakerVertexCover cover;
+    check_operations(independent_set, independent_set, Objective::independent);
+    check_operations(cover, cover, Objective::cover);
+}
+
+// Exercise the generic full-boundary operations with the binary problem transitions.
+template <class Problem>
+struct FullBoundaryProblem {
+    using Value = typename Problem::Value;
+    using Solution = typename Problem::Solution;
+
+    NetworKit::count& evaluations;
+    Problem problem{};
+
+    NetworKit::count stateCount() const { return problem.stateCount(); }
+    Value infeasibleValue() const { return -1; }
+    bool isInfeasible(Value value) const { return value == infeasibleValue(); }
+    bool better(Value candidate, Value current) const {
+        EXPECT_FALSE(isInfeasible(candidate));
+        EXPECT_FALSE(isInfeasible(current));
+        return problem.better(candidate, current);
+    }
+    bool isSelectedState(std::size_t state) const { return problem.isSelectedState(state); }
+    auto directValue(
+        const auto &edges, const BakerSliceBoundary &boundary, const auto &states) const {
+        ++evaluations;
+        return problem.directValue(edges, boundary, states);
+    }
+    NetworKit::count adjustmentCount() const { return problem.adjustmentCount(); }
+    bool adjustInputStates(
+        const auto &edges, const BakerSliceBoundary &boundary, NetworKit::node x, NetworKit::node y,
+        const auto &states, std::size_t transition, auto &source) const {
+        return problem.adjustInputStates(edges, boundary, x, y, states, transition, source);
+    }
+    auto adjustValue(
+        Value value, NetworKit::node x, NetworKit::node y, const auto &states) const {
+        return problem.adjustValue(value, x, y, states);
+    }
+    bool extendInputStates(
+        const auto &edges, NetworKit::node z, const BakerSliceBoundary &boundary,
+        const auto &states, auto &source) const {
+        return problem.extendInputStates(edges, z, boundary, states, source);
+    }
+    auto extendValue(Value value, NetworKit::node z, std::size_t state) const {
+        return problem.extendValue(value, z, state);
+    }
+    bool canContract(NetworKit::node v, std::size_t state) const {
+        return problem.canContract(v, state);
+    }
+    bool mergeInputStates(
+        NetworKit::node x, NetworKit::node y, NetworKit::node z, std::size_t left,
+        std::size_t middle, std::size_t right, std::size_t &ll, std::size_t &lm,
+        std::size_t &rm, std::size_t &rr) const {
+        return problem.mergeInputStates(x, y, z, left, middle, right, ll, lm, rm, rr);
+    }
+    bool canonicalMergeOutputStates(
+        NetworKit::node x, NetworKit::node y, std::size_t l, std::size_t r,
+        std::size_t &left, std::size_t &right) const {
+        return problem.canonicalMergeOutputStates(x, y, l, r, left, right);
+    }
+    auto mergeValue(
+        Value left, Value right, const auto &middle, const auto &states) const {
+        return problem.mergeValue(left, right, middle, states);
+    }
+    bool isFinalAssignment(const BakerSliceBoundary &boundary, const auto &states) const {
+        return problem.isFinalAssignment(boundary, states);
+    }
+};
+
+TEST(BakerSliceTablesTest, MinimizationWithNegativeInfeasibleValue) {
+    NetworKit::count evaluations = 0;
+    FullBoundaryProblem<BakerVertexCover> problem{evaluations};
+    check_operations(problem, BakerSliceOperations(problem), Objective::cover);
+
+    NetworKit::Graph triangle(3);
+    triangle.addEdge(0, 1);
+    triangle.addEdge(1, 2);
+    triangle.addEdge(2, 0);
+    evaluations = 0;
+    BakerKOuterplanarGraphScheme<decltype(problem)> solver(problem);
+    const auto solution = solver.solve(triangle);
+    EXPECT_EQ(solution.size(), 2u);
+    EXPECT_GT(evaluations, 0u);
+}
+
+TEST(BakerSliceTablesTest, CustomFullBoundaryAdapter) {
+    NetworKit::count evaluations = 0;
+    FullBoundaryProblem<BakerIndependentSet> problem{evaluations};
+    check_operations(problem, BakerSliceOperations(problem), Objective::independent);
+    EXPECT_GT(evaluations, 0u);
 }
 
 TEST(BakerSliceTablesTest, DominationCertificates) {
     BakerDominatingSet problem;
-    check_operations(problem, Objective::dominating);
+    check_operations(problem, problem, Objective::dominating);
     std::vector<bool> required{false, false, true, true, true, false};
     problem.setRequiredVertices(required);
-    check_operations(problem, Objective::dominating, required);
+    check_operations(problem, problem, Objective::dominating, required);
 }
 
 TEST(BakerSliceTablesTest, ExtensionCanCertifyEitherOccurrenceOfAnOldHead) {
@@ -198,11 +303,10 @@ TEST(BakerSliceTablesTest, ExtensionCanCertifyEitherOccurrenceOfAnOldHead) {
     graph.addEdge(0, 1);
     PlanarGraphTools::PlanarEdgeIndex original_edges(graph);
     BakerDominatingSet problem;
-    const auto& ops = bakerSliceOperations(problem);
     BakerSliceTable<std::int64_t> child({{0}, {0}}, 3, problem.infeasibleValue(), 0, 0);
-    ops.create(original_edges, child);
+    problem.create(original_edges, child);
     BakerSliceTable<std::int64_t> extended({{1, 0}, {1, 0}}, 9, child.infeasible, 0, 0);
-    ops.extend(original_edges, child, extended);
+    problem.extend(original_edges, child, extended);
 
     // Selecting 1 supplies a witness for either occurrence of 0. Both
     // occurrences were pending in the child, where 0 had no neighbor.
@@ -215,20 +319,4 @@ TEST(BakerSliceTablesTest, ExtensionCanCertifyEitherOccurrenceOfAnOldHead) {
     }
 }
 
-// A separately defined adapter still receives the full boundary at each operation.
-TEST(BakerSliceTablesTest, CustomFullBoundaryAdapter) {
-    struct CustomProblem : BakerIndependentSet {
-        mutable NetworKit::count evaluations = 0;
-        std::optional<Value> directValue(
-            const PlanarGraphTools::PlanarEdgeIndex &original_edges,
-            const BakerSliceBoundary &boundary,
-            const std::vector<std::size_t> &states) const {
-            ++evaluations;
-            return BakerIndependentSet::directValue(original_edges, boundary, states);
-        }
-    };
-    CustomProblem problem;
-    check_operations(problem, Objective::independent);
-    EXPECT_GT(problem.evaluations, 0u);
-}
 }  // namespace Koala

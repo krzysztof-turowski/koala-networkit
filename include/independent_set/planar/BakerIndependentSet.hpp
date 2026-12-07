@@ -19,7 +19,7 @@ namespace Koala {
  * State 0 excludes a vertex and state 1 includes it. Table values are
  * maximized, and an original edge forbids assigning state 1 to both endpoints.
  */
-class BakerIndependentSet {
+class BakerIndependentSet final {
  public:
     using Value = std::int64_t;
     using Table = BakerSliceTable<Value>;
@@ -313,25 +313,6 @@ class BakerIndependentSet {
     bool isSelectedState(std::size_t state) const {
         return state == 1;
     }
-
-    /** Add the vertex to the reconstructed solution if its state selects it. */
-    void appendToSolution(
-        NetworKit::node vertex, std::size_t state, Solution &solution) const {
-        if (state == 1) {
-            solution.push_back(vertex);
-        }
-    }
-
-    /** Sort the selected vertices and remove duplicate occurrences. */
-    void finalizeSolution(Solution &solution) const {
-        std::sort(solution.begin(), solution.end());
-        solution.erase(std::unique(solution.begin(), solution.end()), solution.end());
-    }
 };
-
-/** Return the table operations for this problem. */
-inline const BakerIndependentSet& bakerSliceOperations(const BakerIndependentSet &problem) {
-    return problem;
-}
 
 }  // namespace Koala

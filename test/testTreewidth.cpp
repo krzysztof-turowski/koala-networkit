@@ -14,8 +14,10 @@ struct SelectAll {
 };
 template <class Problem>
 struct SelectAllExact {
+    inline static NetworKit::count calls = 0;
     typename Problem::Solution solve(
         const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding) {
+        ++calls;
         auto layers = PlanarGraphTools::computeLayers(graph, embedding);
         h = layers.depth;
         typename Problem::Solution result;
@@ -29,17 +31,50 @@ class SelectAllApproximation : public BakerPlanarApproximationScheme<SelectAllEx
  public:
     explicit SelectAllApproximation(const NetworKit::Graph &graph)
         : BakerPlanarApproximationScheme(graph, 1) {}
-    auto run() { return solve({2, 1, 0, 0}); }
+    auto run(const BakerLayerLayout &layout) { return solve(layout); }
 };
 
 TEST(Treewidth, IndependentPlanarSolverContract) {
     NetworKit::Graph graph(33);
     graph.removeNode(7);
     SelectAllApproximation algorithm(graph);
-    auto result = algorithm.run();
+    auto result = algorithm.run({2, 1, 0, 0});
     ASSERT_EQ(result.size(), 32u);
     EXPECT_EQ(result.back(), 32u);
     EXPECT_EQ(std::count(result.begin(), result.end(), 7u), 0);
+}
+
+TEST(Treewidth, FirstCoreSpanningAllLayersNeedsOneExactSolve) {
+    NetworKit::Graph octahedron(6);
+    for (NetworKit::node u = 0; u < 6; ++u)
+        for (NetworKit::node v = u + 1; v < 6; ++v)
+            if (u / 2 != v / 2) octahedron.addEdge(u, v);
+    ASSERT_EQ(PlanarGraphTools::computeLayers(octahedron).depth, 2u);
+    SelectAllApproximation algorithm(octahedron);
+    for (NetworKit::count width : {2u, 4u}) {
+        SelectAllExact<SelectAll>::calls = 0;
+        EXPECT_EQ(algorithm.run({width, width, 0, 1}).size(), octahedron.numberOfNodes());
+        EXPECT_EQ(SelectAllExact<SelectAll>::calls, 1u);
+    }
+}
+
+TEST(Treewidth, RestrictedEmbeddingPreservesWeightsAndLoops) {
+    NetworKit::Graph graph(5, true);
+    graph.removeNode(1);
+    graph.addEdge(0, 2, 7.5);
+    graph.addEdge(2, 3, 4);
+    graph.addEdge(2, 2, -1.25);
+    auto layers = PlanarGraphTools::computeLayers(graph);
+    std::vector<NetworKit::node> local(graph.upperNodeIdBound(), NetworKit::none);
+    auto band = PlanarGraphTools::restrictEmbedding(graph, layers, {2, 0, 4}, local);
+
+    ASSERT_TRUE(band.graph.isWeighted());
+    ASSERT_EQ(band.graph.numberOfEdges(), 2u);
+    EXPECT_EQ(band.graph.weight(0, 1), 7.5);
+    EXPECT_EQ(band.graph.weight(0, 0), -1.25);
+    EXPECT_EQ(band.graph.degree(2), 0u);
+    EXPECT_EQ(band.embedding.rotation[0], (std::vector<NetworKit::node>{1}));
+    EXPECT_EQ(band.embedding.rotation[1], (std::vector<NetworKit::node>{0}));
 }
 
 TEST(Treewidth, ValidationAndOwnership) {
