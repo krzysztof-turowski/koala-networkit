@@ -8,30 +8,12 @@
 #include "recognition/CographRecognition.hpp"
 
 #include <stdexcept>
-#include <vector>
+#include "graph/GraphTools.hpp"
 
 namespace Koala {
 
 CographRecognition::CographRecognition(const NetworKit::Graph &graph) : graph(graph) {
-    if (graph.numberOfSelfLoops() != 0) {
-        throw std::runtime_error("Cograph recognition requires a simple undirected graph");
-    }
-    std::vector<NetworKit::node> seen(graph.upperNodeIdBound(), NetworKit::none);
-    for (auto u : graph.nodeRange()) {
-        for (auto v : graph.neighborRange(u)) {
-            if (seen[v] == u) {
-                throw std::runtime_error("Cograph recognition requires distinct edges");
-            }
-            seen[v] = u;
-        }
-        if (graph.isDirected()) {
-            for (auto v : graph.inNeighborRange(u)) {
-                if (seen[v] != u) {
-                    throw std::runtime_error("Cograph recognition requires reciprocal adjacency");
-                }
-            }
-        }
-    }
+    GraphTools::ensureSimpleUndirectedGraph(graph);
 }
 
 bool CographRecognition::isCograph() const {

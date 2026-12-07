@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <array>
 #include <list>
+#include <numeric>
+#include <random>
+#include <utility>
 #include <stdexcept>
 #include <typeinfo>
 #include <vector>
@@ -150,9 +153,7 @@ static bool contains_induced_path(const NetworKit::Graph &G) {
 }
 
 static void verify_cograph_cotree(
-    const NetworKit::Graph &G, const Koala::Cotree &tree, bool binary = false,
-    bool unary_join_root = false) {
-    ASSERT_TRUE(tree.prepared);
+    const NetworKit::Graph &G, const Koala::Cotree &tree, bool unary_join_root = false) {
     if (!G.numberOfNodes()) {
         EXPECT_EQ(tree.getRoot(), NetworKit::none);
         EXPECT_EQ(tree.upperNodeIdBound(), 0);
@@ -183,9 +184,7 @@ static void verify_cograph_cotree(
         } else {
             ASSERT_TRUE(node.type == Koala::NodeType::UNION_NODE
                 || node.type == Koala::NodeType::COMPLEMENT_NODE);
-            if (binary) {
-                ASSERT_EQ(node.size, 2);
-            } else if (unary_join_root && i == tree.getRoot()) {
+            if (unary_join_root && i == tree.getRoot()) {
                 ASSERT_EQ(node.type, Koala::NodeType::COMPLEMENT_NODE);
                 ASSERT_GE(node.size, 1);
             } else {
@@ -196,9 +195,7 @@ static void verify_cograph_cotree(
             EXPECT_EQ(node.parent, NetworKit::none);
         } else {
             ASSERT_LT(node.parent, tree.upperNodeIdBound());
-            if (!binary) {
-                ASSERT_NE(tree.getNode(node.parent).type, node.type);
-            }
+            ASSERT_NE(tree.getNode(node.parent).type, node.type);
         }
     }
     ASSERT_FALSE(linked[tree.getRoot()]);
@@ -278,11 +275,8 @@ static void verify_recognizers(const NetworKit::Graph &G, bool expected, bool re
     Koala::HabibPaulCographRecognition hp(G);
     std::array<Koala::CographRecognition *, 4> recognizers{&bchp, &cps, &dahlhaus, &hp};
     if (repeat) {
-        EXPECT_THROW(bchp.getInducedP4(), std::runtime_error);
-        EXPECT_THROW(cps.getAcceptedPrefixCotree(), std::runtime_error);
         EXPECT_THROW(hp.getPermutation(), std::runtime_error);
         EXPECT_THROW(hp.getResidualVertices(), std::runtime_error);
-        EXPECT_THROW(hp.getCanonicalCotree(), std::runtime_error);
     }
     for (auto algorithm : recognizers) {
         if (repeat) {
@@ -305,26 +299,22 @@ static void verify_recognizers(const NetworKit::Graph &G, bool expected, bool re
     auto range = G.nodeRange();
     ASSERT_TRUE(std::equal(ids.begin(), ids.end(), range.begin(), range.end()));
     if (expected) {
-        verify_cograph_cotree(G, bchp.getCotree());
-        verify_cograph_cotree(G, dahlhaus.getCotree());
-        verify_cograph_cotree(G, cps.getCotree(), false, true);
-        verify_cograph_cotree(G, hp.cotree, true);
-        verify_cograph_cotree(G, hp.getCanonicalCotree());
+        for (auto algorithm : recognizers) {
+            verify_cograph_cotree(G, algorithm->getCotree());
+        }
         if (ids.size() <= 6) {
             verify_factorizing_order(G, order);
         }
         if (repeat) {
-            EXPECT_THROW(bchp.getInducedP4(), std::logic_error);
             EXPECT_THROW(hp.getResidualVertices(), std::logic_error);
         }
     } else {
-        verify_path(G, bchp.getInducedP4());
         NetworKit::Graph prefix(G);
         while (contains_induced_path(prefix)) {
             prefix.removeNode(ids.back());
             ids.pop_back();
         }
-        verify_cograph_cotree(prefix, cps.getAcceptedPrefixCotree(), false, true);
+        verify_cograph_cotree(prefix, cps.cotree, true);
         auto &residual = hp.getResidualVertices();
         NetworKit::Graph obstruction(residual.size());
         for (size_t j = 0; j < residual.size(); ++j) {
@@ -352,9 +342,8 @@ static void verify_recognizers(const NetworKit::Graph &G, bool expected, bool re
             for (auto algorithm : recognizers) {
                 EXPECT_THROW(algorithm->getCotree(), std::logic_error);
             }
-            EXPECT_THROW(hp.getCanonicalCotree(), std::logic_error);
         }
-        EXPECT_FALSE(hp.cotree.prepared);
+        EXPECT_EQ(hp.cotree.upperNodeIdBound(), 0);
         EXPECT_EQ(hp.cotree.getRoot(), NetworKit::none);
     }
 }
@@ -374,6 +363,79 @@ TEST(CographRecognition, all_labeled_graphs_through_six_vertices) {
             }
             SCOPED_TRACE(testing::Message() << "n=" << n << " mask=" << mask);
             ASSERT_NO_FATAL_FAILURE(verify_recognizers(G, !contains_induced_path(G)));
+        }
+    }
+}
+
+// The leaf sets of the known construction tree are strong modules when adjacent
+// operation types alternate and each internal node has at least two children.
+static void join_or_union(
+    const std::vector<NetworKit::node> &vertices, NetworKit::index begin, NetworKit::index end,
+    bool join, std::mt19937 &rng, std::vector<std::pair<NetworKit::node, NetworKit::node>> &edges,
+    std::vector<std::pair<NetworKit::index, NetworKit::index>> &modules) {
+    if (end - begin < 2) {
+        return;
+    }
+    modules.emplace_back(begin, end);
+    auto mid = std::uniform_int_distribution<NetworKit::index>(begin + 1, end - 1)(rng);
+    if (join) {
+        for (auto i = begin; i < mid; ++i) {
+            for (auto j = mid; j < end; ++j) {
+                edges.emplace_back(vertices[i], vertices[j]);
+            }
+        }
+    }
+    join_or_union(vertices, begin, mid, !join, rng, edges, modules);
+    join_or_union(vertices, mid, end, !join, rng, edges, modules);
+}
+
+TEST(CographRecognition, generated_graphs_with_shuffled_adjacency) {
+    std::mt19937 rng(1985);
+    constexpr NetworKit::count n = 32;
+    std::vector<NetworKit::node> vertices(n);
+    std::iota(vertices.begin(), vertices.end(), NetworKit::node{0});
+    for (int trial = 0; trial < 12; ++trial) {
+        SCOPED_TRACE(trial);
+        std::shuffle(vertices.begin(), vertices.end(), rng);
+        std::vector<std::pair<NetworKit::node, NetworKit::node>> edges;
+        std::vector<std::pair<NetworKit::index, NetworKit::index>> modules;
+        if (trial % 3 == 0) {
+            for (auto v : vertices) {
+                for (auto u : vertices) {
+                    if (u < v && std::bernoulli_distribution(0.35)(rng)) {
+                        edges.emplace_back(u, v);
+                    }
+                }
+            }
+        } else {
+            join_or_union(vertices, 0, n, trial % 2, rng, edges, modules);
+        }
+        for (int pass = 0; pass < 2; ++pass) {
+            std::shuffle(edges.begin(), edges.end(), rng);
+            NetworKit::Graph G(n);
+            for (auto [u, v] : edges) {
+                G.addEdge(u, v);
+            }
+            bool accepted = !contains_induced_path(G);
+            ASSERT_NO_FATAL_FAILURE(verify_recognizers(G, accepted));
+            if (!modules.empty()) {
+                ASSERT_TRUE(accepted);
+                Koala::HabibPaulCographRecognition hp(G);
+                hp.run();
+                const auto &order = hp.getPermutation();
+                std::vector<NetworKit::index> rank(n);
+                for (NetworKit::index i = 0; i < n; ++i) {
+                    rank[order[i]] = i;
+                }
+                for (auto [begin, end] : modules) {
+                    auto low = rank[vertices[begin]], high = low;
+                    for (auto i = begin + 1; i < end; ++i) {
+                        low = std::min(low, rank[vertices[i]]);
+                        high = std::max(high, rank[vertices[i]]);
+                    }
+                    EXPECT_EQ(high - low + 1, end - begin);
+                }
+            }
         }
     }
 }
@@ -451,8 +513,7 @@ TEST(CographRecognition, habib_paul_appendix_figure_seven) {
     hp.run();
     ASSERT_TRUE(hp.isCograph());
     verify_factorizing_order(G, hp.getPermutation());
-    verify_cograph_cotree(G, hp.getCotree(), true);
-    verify_cograph_cotree(G, hp.getCanonicalCotree());
+    verify_cograph_cotree(G, hp.getCotree());
 }
 
 TEST(CographRecognition, residual_may_contain_nonconsecutive_twins) {

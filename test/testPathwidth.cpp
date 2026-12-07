@@ -7,14 +7,27 @@ static void verify_pathwidth(NetworKit::Graph &G, NetworKit::count expected) {
     Koala::HabibPaulCographRecognition recognition(G);
     recognition.run();
     ASSERT_TRUE(recognition.isCograph());
-    auto canonical = recognition.getCanonicalCotree();
-    for (auto *tree : {&recognition.cotree, &canonical}) {
-        Koala::CographPathwidth algorithm(G, *tree);
-        algorithm.run();
-        EXPECT_EQ(algorithm.getPathwidthSize(), expected);
-        algorithm.run();
-        EXPECT_EQ(algorithm.getPathwidthSize(), expected);
-    }
+    Koala::CographPathwidth algorithm(G, recognition.cotree);
+    algorithm.run();
+    EXPECT_EQ(algorithm.getPathwidthSize(), expected);
+    algorithm.run();
+    EXPECT_EQ(algorithm.getPathwidthSize(), expected);
+}
+
+TEST(CographPathwidthTest, accepts_a_binary_cotree_with_adjacent_joins) {
+    NetworKit::Graph G(3);
+    G.addEdge(0, 1);
+    G.addEdge(0, 2);
+    G.addEdge(1, 2);
+    Koala::Cotree tree;
+    auto root = tree.addOperation(NetworKit::none, Koala::NodeType::JOIN_NODE);
+    auto pair = tree.addOperation(root, Koala::NodeType::JOIN_NODE);
+    tree.addLeaf(pair, 0);
+    tree.addLeaf(pair, 1);
+    tree.addLeaf(root, 2);
+    Koala::CographPathwidth algorithm(G, tree);
+    algorithm.run();
+    EXPECT_EQ(algorithm.getPathwidthSize(), 2);
 }
 
 TEST(CographPathwidthTest, empty_graph_and_singleton_have_width_zero) {

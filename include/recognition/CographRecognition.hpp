@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <vector>
 
@@ -37,10 +36,10 @@ class CographRecognition : public NetworKit::Algorithm {
     /** Return the classification after run(). */
     virtual State getState() const;
 
-    /** Return the cotree of the input after successful recognition. */
+    /** Return the canonical cotree of the input after successful recognition. */
     const Cotree &getCotree() const;
 
-    /** Cotree result. Habib-Paul retains the binary form used by existing callers. */
+    /** Canonical cotree after successful recognition. */
     Cotree cotree;
 
     /** Independently verify the result by enumerating candidate induced four-vertex paths. */
@@ -56,29 +55,20 @@ class BretscherCorneilHabibPaulCographRecognition : public CographRecognition {
  public:
     using CographRecognition::CographRecognition;
     void run() override;
-
-    /** Four original vertices in induced path order after rejection. */
-    const std::array<NetworKit::node, 4> &getInducedP4() const;
-
- private:
-    std::array<NetworKit::node, 4> path{};
 };
 
 /** Corneil, Perl and Stewart (1985), incremental cotree construction. */
 class CorneilPerlStewartCographRecognition : public CographRecognition {
  public:
     using CographRecognition::CographRecognition;
-    /** Insert vertices in order, stopping at the first rejected insertion. */
+    /** Insert vertices in order. On rejection, cotree represents the preceding prefix. */
     void run() override;
-
-    /** Cotree of the prefix preceding the first failed insertion, or of the whole graph. */
-    const Cotree &getAcceptedPrefixCotree() const;
 
  private:
     std::vector<NetworKit::node> leaves;
     std::vector<bool> marked;
-    std::vector<NetworKit::count> full;
-    std::vector<NetworKit::node> last_full;
+    // md[w] counts children of w that completed marking for the current insertion.
+    std::vector<NetworKit::count> md;
 
     void initialize_cotree(NetworKit::node v_1, NetworKit::node v_2, bool adjacent);
     bool insert(NetworKit::node x, const std::vector<NetworKit::node> &neighbors);
@@ -100,19 +90,35 @@ class DahlhausCographRecognition : public CographRecognition {
     std::vector<bool> member, neighbor;
     std::vector<NetworKit::count> degree;
     std::vector<NetworKit::node> index;
-    std::vector<NetworKit::index> level;
+    std::vector<NetworKit::index> join_bucket;
 
     bool build_cotree();
     bool verify_cotree(std::vector<NetworKit::node> &leaf) const;
     bool decompose(const Branch &branch);
-    bool large_component(const Branch &branch, std::size_t bound);
+    bool large_component(const Branch &branch, NetworKit::count bound);
     std::vector<Branch> pivot_branches(const Branch &branch, NetworKit::node v);
     NetworKit::node choose_pivot(
-        const std::vector<NetworKit::node> &vertices, std::size_t low, std::size_t high);
-    std::vector<std::vector<NetworKit::node>> components(
+        const std::vector<NetworKit::node> &vertices, NetworKit::count low, NetworKit::count high);
+    std::vector<std::vector<NetworKit::node>> induced_components(
         const std::vector<NetworKit::node> &vertices, bool complement);
-    NetworKit::node attach(
-        NodeType type, NetworKit::node parent, NetworKit::node number = NetworKit::none);
+    std::vector<std::vector<NetworKit::node>> nonneighbor_components(
+        const std::vector<NetworKit::node> &vertices, NetworKit::node v);
+    std::vector<std::vector<NetworKit::index>> order_by_gamma_size(
+        const std::vector<std::vector<NetworKit::node>> &groups, NetworKit::count n);
+    std::vector<std::vector<NetworKit::node>> neighborhood_differences(
+        const std::vector<NetworKit::node> &vertices,
+        const std::vector<std::vector<NetworKit::node>> &groups,
+        const std::vector<std::vector<NetworKit::index>> &by_size);
+    std::vector<Branch> construct_spine(
+        NetworKit::node parent, NetworKit::node v,
+        std::vector<std::vector<NetworKit::node>> &groups,
+        const std::vector<std::vector<NetworKit::index>> &by_size,
+        std::vector<std::vector<NetworKit::node>> &joins);
+    bool represented_edge_count_matches(
+        const std::vector<NetworKit::node> &order, std::vector<NetworKit::node> &heavy) const;
+    bool every_edge_has_join_lca(
+        const std::vector<NetworKit::node> &order, const std::vector<NetworKit::node> &heavy,
+        const std::vector<NetworKit::node> &leaf) const;
 };
 
 /** Habib and Paul (2005), factorizing permutation and twin elimination. */
@@ -125,11 +131,10 @@ class HabibPaulCographRecognition : public CographRecognition {
     const std::vector<NetworKit::node> &getPermutation() const;
     /** Surviving original vertices after rejection. Their induced subgraph contains a P4. */
     const std::vector<NetworKit::node> &getResidualVertices() const;
-    /** Merge adjacent equal operations of the binary cotree after successful recognition. */
-    Cotree getCanonicalCotree() const;
 
  private:
     std::vector<NetworKit::node> permutation, residual;
+    std::vector<NetworKit::node> factorizing_permutation() const;
 };
 
 } /* namespace Koala */

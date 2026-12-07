@@ -83,6 +83,28 @@ void ensureDirectedGraph(NetworKit::Graph &G) {
     }
 }
 
+void ensureSimpleUndirectedGraph(const NetworKit::Graph &G) {
+    if (G.numberOfSelfLoops() != 0) {
+        throw std::runtime_error("Self-loops are not supported");
+    }
+    std::vector<NetworKit::node> seen(G.upperNodeIdBound(), NetworKit::none);
+    for (auto u : G.nodeRange()) {
+        for (auto v : G.neighborRange(u)) {
+            if (v == u || seen[v] == u) {
+                throw std::runtime_error("Simple graphs require distinct, loop-free edges");
+            }
+            seen[v] = u;
+        }
+        if (G.isDirected()) {
+            for (auto v : G.inNeighborRange(u)) {
+                if (seen[v] != u) {
+                    throw std::runtime_error("Directed storage requires reciprocal adjacency");
+                }
+            }
+        }
+    }
+}
+
 bool isConnected(const NetworKit::Graph &G) {
     NetworKit::Graph Gout(G);
     auto connected_components = NetworKit::ConnectedComponents(Gout);

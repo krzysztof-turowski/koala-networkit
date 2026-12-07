@@ -1,5 +1,6 @@
 #include <iterator>
 #include <list>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -7,15 +8,16 @@
 #include "recognition/CographRecognition.hpp"
 
 namespace Koala {
+namespace {
 
 // Habib-Paul, algorithm 2. Each part occupies a fixed interval until a split.
 // The active list skips exhausted singleton parts but retains the current origin.
 class FactorizingPartition {
     struct Part {
-        size_t begin, end;
-        size_t marked = 0;
+        NetworKit::index begin, end;
+        NetworKit::count marked = 0;
         NetworKit::node pivot = NetworKit::none;
-        std::list<size_t>::iterator active;
+        std::list<NetworKit::index>::iterator active;
     };
 
  public:
@@ -31,47 +33,53 @@ class FactorizingPartition {
 
     std::vector<NetworKit::node> compute() {
         auto origin = order.front();
-        while (true) {
+        while (origin != NetworKit::none) {
             initialize(origin);
             while (!unused.empty()) {
                 auto i = unused.back();
                 unused.pop_back();
                 auto y = order[parts[i].begin];
                 parts[i].pivot = y;
-                refine(y, false);
+                refine(y);
             }
-            auto at = parts[owner[origin]].active;
-            while (at != active.begin() && singleton(*std::prev(at))) {
-                active.erase(std::prev(at));
-            }
-            while (std::next(at) != active.end() && singleton(*std::next(at))) {
-                active.erase(std::next(at));
-            }
-            if (active.size() == 1) {
-                return std::move(order);
-            }
-            if (at == active.begin()) {
-                origin = parts[*std::next(at)].pivot;
-            } else if (std::next(at) == active.end()) {
-                origin = parts[*std::prev(at)].pivot;
-            } else {
-                auto z_l = parts[*std::prev(at)].pivot;
-                auto z_r = parts[*std::next(at)].pivot;
-                origin = G.hasEdge(z_l, z_r) ? z_l : z_r;
-            }
-            active.erase(at);
+            origin = choose_next_origin(origin);
         }
+        return std::move(order);
     }
 
  private:
     const NetworKit::Graph &G;
     std::vector<NetworKit::node> order;
-    std::vector<size_t> position, owner;
-    std::list<size_t> active;
+    std::vector<NetworKit::index> position, owner;
+    std::list<NetworKit::index> active;
     std::vector<Part> parts;
-    std::vector<size_t> unused;
+    std::vector<NetworKit::index> unused;
 
-    bool singleton(size_t i) const {
+    NetworKit::node choose_next_origin(NetworKit::node origin) {
+        auto at = parts[owner[origin]].active;
+        while (at != active.begin() && singleton(*std::prev(at))) {
+            active.erase(std::prev(at));
+        }
+        while (std::next(at) != active.end() && singleton(*std::next(at))) {
+            active.erase(std::next(at));
+        }
+        if (active.size() == 1) {
+            return NetworKit::none;
+        }
+        if (at == active.begin()) {
+            origin = parts[*std::next(at)].pivot;
+        } else if (std::next(at) == active.end()) {
+            origin = parts[*std::prev(at)].pivot;
+        } else {
+            auto z_l = parts[*std::prev(at)].pivot;
+            auto z_r = parts[*std::next(at)].pivot;
+            origin = G.hasEdge(z_l, z_r) ? z_l : z_r;
+        }
+        active.erase(at);
+        return origin;
+    }
+
+    bool singleton(NetworKit::index i) const {
         return parts[i].end - parts[i].begin == 1;
     }
 
@@ -83,12 +91,12 @@ class FactorizingPartition {
         position[v] = last;
     }
 
-    size_t split(size_t i) {
+    void split_and_schedule(NetworKit::index i) {
         auto end = parts[i].end;
         auto cut = end - parts[i].marked;
         parts[i].marked = 0;
         if (cut == parts[i].begin || cut == end) {
-            return i;
+            return;
         }
         auto right = parts.size();
         auto it = active.insert(std::next(parts[i].active), right);
@@ -97,15 +105,23 @@ class FactorizingPartition {
         for (auto j = cut; j < end; ++j) {
             owner[order[j]] = right;
         }
-        return right;
+        // An unused left half already has one stack entry. A used half keeps its pivot.
+        auto pivot = parts[i].pivot;
+        if (pivot != NetworKit::none && owner[pivot] == right) {
+            parts[right].pivot = pivot;
+            parts[i].pivot = NetworKit::none;
+            unused.push_back(i);
+        } else {
+            unused.push_back(right);
+        }
     }
 
-    void refine(NetworKit::node pivot, bool own_part) {
-        std::vector<size_t> touched;
+    void refine(NetworKit::node pivot) {
+        std::vector<NetworKit::index> touched;
         auto home = owner[pivot];
         for (auto v : G.neighborRange(pivot)) {
             auto i = owner[v];
-            if ((i == home) != own_part || singleton(i)) {
+            if (i == home || singleton(i)) {
                 continue;
             }
             if (parts[i].marked == 0) {
@@ -114,35 +130,22 @@ class FactorizingPartition {
             mark(v);
         }
         for (auto i : touched) {
-            auto right = split(i);
-            if (i == right) {
-                continue;
-            }
-            // Procedure 4. A used pivot stays with its half. The old
-            // unused half already has one entry on the stack.
-            auto previous = parts[i].pivot;
-            if (previous != NetworKit::none && owner[previous] == right) {
-                parts[right].pivot = previous;
-                parts[i].pivot = NetworKit::none;
-                unused.push_back(i);
-            } else {
-                unused.push_back(right);
-            }
+            split_and_schedule(i);
         }
     }
 
     void initialize(NetworKit::node x) {
         auto i = owner[x];
         parts[i].pivot = x;
-        refine(x, true);
-        // Procedure 3 orders nonneighbors, origin, then neighbors.
-        mark(x);
-        auto middle = split(i);
-        if (middle != i) {
-            parts[middle].pivot = x;
-            parts[i].pivot = NetworKit::none;
-            unused.push_back(i);
+        // Procedure 3 orders nonneighbors, x, then neighbors within the origin's part.
+        for (auto v : G.neighborRange(x)) {
+            if (owner[v] == i) {
+                mark(v);
+            }
         }
+        split_and_schedule(i);
+        mark(x);
+        split_and_schedule(i);
     }
 };
 
@@ -165,7 +168,7 @@ class TwinReduction {
                 }
             }
         }
-        for (size_t u = adj.size(); u-- > 0;) {
+        for (NetworKit::node u = adj.size(); u-- > 0;) {
             for (auto arc = adj[u].begin(); arc != adj[u].end(); ++arc) {
                 arc->reverse = adj[arc->vertex].insert(adj[arc->vertex].begin(), {u, arc});
             }
@@ -192,7 +195,7 @@ class TwinReduction {
                 ++b;
             }
         }
-        return adjacent ? NodeType::COMPLEMENT_NODE : NodeType::UNION_NODE;
+        return adjacent ? NodeType::JOIN_NODE : NodeType::UNION_NODE;
     }
 
     void erase(NetworKit::node u) {
@@ -206,48 +209,66 @@ class TwinReduction {
     std::vector<std::list<TwinIncidence>> adj;
 };
 
+// Algorithm 5. On rejection, residual contains the surviving vertices in permutation order.
+std::optional<Cotree> twin_elimination(
+    const NetworKit::Graph &G, const std::vector<NetworKit::node> &permutation,
+    std::vector<NetworKit::node> &residual) {
+    residual.clear();
+    if (permutation.empty()) {
+        return Cotree{};
+    }
+    TwinReduction reduction(G);
+    Cotree binary;
+    std::vector<std::pair<NetworKit::node, NetworKit::node>> reduced_prefix;
+    // The processed prefix has no consecutive twins. A contraction can
+    // expose a new pair only at its right boundary (theorem 26).
+    for (auto z : permutation) {
+        auto root = binary.add(NodeType::LEAF, z);
+        while (!reduced_prefix.empty()) {
+            auto [prec_z, other] = reduced_prefix.back();
+            auto type = reduction.twins(prec_z, z);
+            if (type == NodeType::UNKNOWN) {
+                break;
+            }
+            reduction.erase(prec_z);
+            auto parent = binary.add(type);
+            binary.addChild(parent, other);
+            binary.addChild(parent, root);
+            root = parent;
+            reduced_prefix.pop_back();
+        }
+        reduced_prefix.emplace_back(z, root);
+    }
+    if (reduced_prefix.size() == 1) {
+        binary.setRoot(reduced_prefix.back().second);
+        return binary;
+    }
+    for (const auto &entry : reduced_prefix) {
+        residual.push_back(entry.first);
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+std::vector<NetworKit::node> HabibPaulCographRecognition::factorizing_permutation() const {
+    if (graph.numberOfNodes() == 0) {
+        return {};
+    }
+    return FactorizingPartition(graph).compute();
+}
+
 void HabibPaulCographRecognition::run() {
     hasRun = false;
-    cotree.clear();
-    permutation.clear();
-    residual.clear();
-    if (graph.numberOfNodes() != 0) {
-        permutation = FactorizingPartition(graph).compute();
-        TwinReduction reduction(graph);
-        Cotree binary;
-        std::vector<std::pair<NetworKit::node, NetworKit::node>> prefix;
-        // The processed prefix has no consecutive twins. A contraction can
-        // expose a new pair only at its right boundary (theorem 26).
-        for (auto z : permutation) {
-            auto root = binary.add(NodeType::LEAF, z);
-            while (!prefix.empty()) {
-                auto [prec_z, other] = prefix.back();
-                auto type = reduction.twins(prec_z, z);
-                if (type == NodeType::UNKNOWN) {
-                    break;
-                }
-                reduction.erase(prec_z);
-                auto parent = binary.add(type);
-                binary.addChild(parent, other);
-                binary.addChild(parent, root);
-                root = parent;
-                prefix.pop_back();
-            }
-            prefix.emplace_back(z, root);
-        }
-        if (prefix.size() == 1) {
-            // Section 5's binary series-parallel tree records one internal
-            // node per contraction. Library consumers use this binary form.
-            binary.setRoot(prefix.back().second);
-            cotree = std::move(binary);
-        } else {
-            for (const auto &entry : prefix) {
-                residual.push_back(entry.first);
-            }
-        }
+    permutation = factorizing_permutation();
+    if (auto binary = twin_elimination(graph, permutation, residual)) {
+        cotree = std::move(*binary);
+        cotree.canonicalize();
+        is_cograph = State::COGRAPH;
+    } else {
+        cotree.clear();
+        is_cograph = State::NOT_COGRAPH;
     }
-    cotree.prepared = graph.numberOfNodes() == 0 || cotree.getRoot() != NetworKit::none;
-    is_cograph = cotree.prepared ? State::COGRAPH : State::NOT_COGRAPH;
     hasRun = true;
 }
 
@@ -261,34 +282,6 @@ const std::vector<NetworKit::node> &HabibPaulCographRecognition::getResidualVert
         throw std::logic_error("A residual obstruction is available after rejection");
     }
     return residual;
-}
-
-Cotree HabibPaulCographRecognition::getCanonicalCotree() const {
-    const auto &binary = getCotree();
-    Cotree result;
-    std::vector<std::pair<NetworKit::node, NetworKit::node>> stack;
-    if (binary.getRoot() != NetworKit::none) {
-        stack.emplace_back(binary.getRoot(), NetworKit::none);
-    }
-    while (!stack.empty()) {
-        auto [v, parent] = stack.back();
-        stack.pop_back();
-        const auto &node = binary.getNode(v);
-        if (parent == NetworKit::none || result.getNode(parent).type != node.type) {
-            auto child = result.add(node.type, node.number);
-            if (parent == NetworKit::none) {
-                result.setRoot(child);
-            } else {
-                result.addChild(parent, child);
-            }
-            parent = child;
-        }
-        for (auto w = node.first_child; w != NetworKit::none; w = binary.getNode(w).next_sibling) {
-            stack.emplace_back(w, parent);
-        }
-    }
-    result.prepared = true;
-    return result;
 }
 
 } /* namespace Koala */
