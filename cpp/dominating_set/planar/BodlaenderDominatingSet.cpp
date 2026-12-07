@@ -11,7 +11,7 @@ void BodlaenderDominatingSet::prepare(const NetworKit::Graph &graph) {
     cardinality.prepare(graph);
     domains.assign(graph.upperNodeIdBound(), {});
     for (auto v : graph.nodeRange()) {
-        auto &labels = domains[v];
+        auto& labels = domains[v];
         bool optional = !required.empty() && !required[v];
         if (!optional || !cardinality.isolated(v)) labels.push_back(v);
         for (auto u : graph.neighborRange(v))

@@ -38,7 +38,7 @@ void BakerVertexCover::adjust(
         if (value == in.infeasible) continue;
         auto left = (key / in.side) / head, right = (key % in.side) / head;
         if (x == y && left != right) continue;
-        if (edge && left == EXCLUDED && right == EXCLUDED) continue;
+        if (edge && left == EXCLUDED&& right == EXCLUDED) continue;
         out.entries[key] = {value - (x == y && left == INCLUDED), key};
     }
 }

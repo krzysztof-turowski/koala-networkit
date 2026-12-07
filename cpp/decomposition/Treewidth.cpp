@@ -4,7 +4,7 @@
 
 namespace Koala {
 Treewidth::Treewidth(const NetworKit::Graph &graph) : graph(graph) {}
-const TreeDecomposition &Treewidth::getTreeDecomposition() const {
+const TreeDecomposition& Treewidth::getTreeDecomposition() const {
     assureFinished();
     return decomposition;
 }

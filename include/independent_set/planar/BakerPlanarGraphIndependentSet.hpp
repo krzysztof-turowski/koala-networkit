@@ -17,12 +17,13 @@ class BakerPlanarGraphIndependentSet final
       public BakerPlanarApproximationScheme<
           BakerKOuterplanarGraphScheme, BakerIndependentSet> {
  public:
+    /** Prepare the planar independent set approximation for positive finite epsilon. */
     BakerPlanarGraphIndependentSet(
-            const NetworKit::Graph &graph, double epsilon)
+        const NetworKit::Graph &graph, double epsilon)
         : PlanarIndependentSet(graph),
           BakerPlanarApproximationScheme<
               BakerKOuterplanarGraphScheme, BakerIndependentSet>(
-                  graph, epsilon) { }
+                  graph, epsilon) {}
 
     /**
      * Compute a Baker planar approximation.

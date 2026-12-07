@@ -30,14 +30,15 @@ struct ColoredEdges {
     using ObjectiveMonoid = CardinalityMonoid<true>;
     using Solution = std::vector<NetworKit::node>;
 
-    void prepare(const NetworKit::Graph &) {}
+    void prepare(const NetworKit::Graph&) {}
     std::array<int, 2> vertexLabels(NetworKit::node) const { return {0, 1}; }
     std::array<int, 2> edgeLabels(NetworKit::node, NetworKit::node) const { return {0, 1}; }
     ConstraintValues evaluateConstraints(
         NetworKit::node, NetworKit::node, int x, int y, int z) const {
         return {x != y || !z, z};
     }
-    unsigned evaluateObjective(NetworKit::node u, NetworKit::node v, int, int, int z) const {
+    NetworKit::count evaluateObjective(
+        NetworKit::node u, NetworKit::node v, int, int, int z) const {
         return z * (1 + u + v);
     }
     bool accepts(const ConstraintValues &c) const { return c == ConstraintValues{true, true}; }
@@ -63,13 +64,13 @@ TEST(Bodlaender, ImmutableEdgeLabelsAndMultipleConstraintValues) {
     TreeDecomposition td({{0, 1}, {0, 1, 2}, {0, 1, 3}, {0, 1, 4}}, {0, 0, 0, 0});
     BodlaenderFixedTreewidthScheme<ColoredEdges> solver;
     auto result = solver.solveECC(graph, td);
-    unsigned best = 0;
+    NetworKit::count best = 0;
     for (unsigned vertices = 0; vertices < 32; ++vertices) {
         for (unsigned edges = 0; edges < (1u << result.edges.size()); ++edges) {
             if (!(std::popcount(edges) % 2)) continue;
-            unsigned sum = 0;
+            NetworKit::count sum = 0;
             bool valid = true;
-            for (std::size_t e = 0; e < result.edges.size(); ++e) {
+            for (NetworKit::edgeid e = 0; e < result.edges.size(); ++e) {
                 if (!(edges & (1u << e))) continue;
                 auto [u, v] = result.edges[e];
                 valid &= ((vertices >> u) ^ (vertices >> v)) & 1;
@@ -81,14 +82,14 @@ TEST(Bodlaender, ImmutableEdgeLabelsAndMultipleConstraintValues) {
     // Re-number the star of bags to change both the root and the child order.
     for (auto order : {std::array{3, 0, 2, 1}, std::array{1, 2, 3, 0}}) {
         std::vector<TreeDecomposition::Bag> bags;
-        std::array<std::size_t, 4> newId{};
+        std::array<TreeDecomposition::BagId, 4> new_id{};
         for (auto old : order) {
-            newId[old] = bags.size();
+            new_id[old] = bags.size();
             bags.push_back(td.getBag(old));
         }
-        auto root = newId[1];
-        std::vector<TreeDecomposition::BagId> parents(bags.size(), newId[0]);
-        parents[newId[0]] = parents[root] = root;
+        auto root = new_id[1];
+        std::vector<TreeDecomposition::BagId> parents(bags.size(), new_id[0]);
+        parents[new_id[0]] = parents[root] = root;
         TreeDecomposition rerooted(std::move(bags), std::move(parents));
         auto other = solver.solveECC(graph, rerooted);
         EXPECT_EQ(other.objective, best);
@@ -96,8 +97,8 @@ TEST(Bodlaender, ImmutableEdgeLabelsAndMultipleConstraintValues) {
     }
     EXPECT_EQ(result.objective, best);
     EXPECT_EQ(result.constraints, (ColoredEdges::ConstraintValues{true, true}));
-    unsigned sum = 0, count = 0;
-    for (std::size_t e = 0; e < result.edges.size(); ++e) {
+    NetworKit::count sum = 0, count = 0;
+    for (NetworKit::edgeid e = 0; e < result.edges.size(); ++e) {
         if (!*result.edgeLabels[e]) continue;
         auto [u, v] = result.edges[e];
         EXPECT_NE(result.vertexLabels[u], result.vertexLabels[v]);
@@ -108,23 +109,23 @@ TEST(Bodlaender, ImmutableEdgeLabelsAndMultipleConstraintValues) {
     EXPECT_EQ(count % 2, 1u);
     EXPECT_THROW(solver.getOuterplanarity(), std::runtime_error);
     NetworKit::Graph empty;
-    TreeDecomposition emptyTD;
-    EXPECT_THROW(solver.solveECC(empty, emptyTD), std::runtime_error);
+    TreeDecomposition empty_td;
+    EXPECT_THROW(solver.solveECC(empty, empty_td), std::runtime_error);
     EXPECT_THROW(solver.getTreeDecomposition(), std::runtime_error);
     BodlaenderFixedTreewidthScheme<NoConstraints> unconstrained;
-    EXPECT_EQ(unconstrained.solveECC(empty, emptyTD).objective, 0u);
+    EXPECT_EQ(unconstrained.solveECC(empty, empty_td).objective, 0u);
     auto all = unconstrained.solveECC(graph, td);
     for (auto z : all.edgeLabels) EXPECT_EQ(z, 1);
     EXPECT_THROW(
         checkedECCProduct(std::numeric_limits<std::size_t>::max(), 2), std::length_error);
 }
 
-struct Optima { unsigned independent, cover, dominating; };
+struct Optima { NetworKit::count independent, cover, dominating; };
 
-static Optima bruteForce(const NetworKit::Graph &graph, const std::vector<bool> &required = {}) {
-    Optima optimum{0, unsigned(graph.numberOfNodes()), unsigned(graph.numberOfNodes())};
+static Optima brute_force(const NetworKit::Graph &graph, const std::vector<bool> &required = {}) {
+    Optima optimum{0, graph.numberOfNodes(), graph.numberOfNodes()};
     for (unsigned mask = 0; mask < (1u << graph.upperNodeIdBound()); ++mask) {
-        unsigned size = 0;
+        NetworKit::count size = 0;
         bool independent = true, cover = true, dominating = true;
         auto selected = [&](NetworKit::node v) { return (mask >> v) & 1; };
         for (auto v : graph.nodeRange()) {
@@ -153,7 +154,7 @@ TEST(Bodlaender, ExactPublicAlgorithmsAgainstEveryFourVertexSimpleGraph) {
             for (NetworKit::node v = u + 1; v < 4; ++v)
                 if (edges & (1u << i++)) graph.addEdge(u, v);
         if (edges & 1) graph.addEdge(2, 2);
-        auto opt = bruteForce(graph);
+        auto opt = brute_force(graph);
         BodlaenderFixedTreewidthIndependentSet independent(graph, td);
         BodlaenderFixedTreewidthVertexCover cover(graph, td);
         BodlaenderFixedTreewidthDominatingSet dom(graph, td);
@@ -213,7 +214,7 @@ TEST(Bodlaender, EveryCoreMaskOnSparseGraphWithLoops) {
         problem.setRequiredVertices(required);
         BodlaenderFixedTreewidthScheme solver(problem);
         auto result = solver.solveECC(graph, td);
-        unsigned size = 0;
+        NetworKit::count size = 0;
         for (auto u : graph.nodeRange()) {
             auto x = *result.vertexLabels[u];
             if (x == u) {
@@ -226,7 +227,7 @@ TEST(Bodlaender, EveryCoreMaskOnSparseGraphWithLoops) {
             }
         }
         EXPECT_EQ(size, result.objective + required[6]);
-        EXPECT_EQ(size, bruteForce(graph, required).dominating);
+        EXPECT_EQ(size, brute_force(graph, required).dominating);
     }
 }
 
@@ -254,7 +255,7 @@ TEST(Bodlaender, NonplanarInputAndDeepTree) {
         for (NetworKit::node v = 3; v < 6; ++v) graph.addEdge(u, v);
     std::vector<TreeDecomposition::Bag> bags{{0, 1, 2, 3}, {0, 1, 2, 4}, {0, 1, 2, 5}};
     std::vector<TreeDecomposition::BagId> parents{0, 0, 0};
-    for (std::size_t i = 2; i < 2048; ++i) {
+    for (TreeDecomposition::BagId i = 2; i < 2048; ++i) {
         parents.push_back(i);
         bags.emplace_back();
     }
@@ -274,7 +275,7 @@ TEST(Bodlaender, PlanarApproximationGuarantees) {
     }
     graph.addEdge(8, 8);
     graph.removeNode(7);
-    auto opt = bruteForce(graph);
+    auto opt = brute_force(graph);
     for (double epsilon : {0.01, 0.8, 1.0, 1.5, 2.0}) {
         BodlaenderPlanarGraphIndependentSet independent(graph, epsilon);
         BodlaenderPlanarGraphVertexCover cover(graph, epsilon);

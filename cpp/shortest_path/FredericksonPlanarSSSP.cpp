@@ -21,8 +21,9 @@
 #include "shortest_path/planar/TopologyBasedHeap.hpp"
 
 namespace Koala {
-pair_distance_t get_distance_between_boundary_nodes_level_2(NetworKit::Graph& graph,
-    node_subsets_t& division, const std::unordered_set<NetworKit::node>& extra_boundary_nodes) {
+pair_distance_t get_distance_between_boundary_nodes_level_2(
+    NetworKit::Graph &graph,
+    node_subsets_t &division, const std::unordered_set<NetworKit::node> &extra_boundary_nodes) {
     std::vector<pair_distance_t> result_per_region(division.size());
     pair_distance_t result;
 
@@ -34,7 +35,7 @@ pair_distance_t get_distance_between_boundary_nodes_level_2(NetworKit::Graph& gr
             region_count[node]++;
         }
     }
-    for (NetworKit::index i = 0; i < graph.numberOfNodes(); i++) {
+    for (NetworKit::node i = 0; i < graph.numberOfNodes(); i++) {
         if (region_count[i] > 1) {
             is_boundary[i] = true;
         }
@@ -85,8 +86,8 @@ pair_distance_t get_distance_between_boundary_nodes_level_2(NetworKit::Graph& gr
 }
 
 void mop_up(
-        std::vector<NetworKit::edgeweight>& shortest_distance, node_subsets_t& regions,
-        NetworKit::Graph& graph) {
+    std::vector<NetworKit::edgeweight> &shortest_distance, node_subsets_t &regions,
+    NetworKit::Graph &graph) {
     for (auto& region : regions) {
         std::unordered_set<NetworKit::node> subgraph_nodes(region.begin(), region.end());
         NetworKit::Graph subgraph = NetworKit::GraphTools::subgraphFromNodes(graph, subgraph_nodes);
@@ -109,12 +110,12 @@ void mop_up(
 }
 
 std::vector<NetworKit::edgeweight> main_thrust(
-        NetworKit::Graph& graph, node_subsets_t& regions,
-        pair_distance_t& distances, NetworKit::node s,
-        const std::unordered_set<NetworKit::node>& extra_boudary_nodes) {
+    NetworKit::Graph &graph, node_subsets_t &regions,
+    pair_distance_t &distances, NetworKit::node s,
+    const std::unordered_set<NetworKit::node> &extra_boundary_nodes) {
     std::vector<NetworKit::edgeweight> shortest_distance(graph.numberOfNodes(), -1);
 
-    TopologyHeap heap(graph, regions, distances, s, extra_boudary_nodes);
+    TopologyHeap heap(graph, regions, distances, s, extra_boundary_nodes);
 
     while (!heap.empty()) {
         auto [distance, node] = heap.top();
@@ -127,8 +128,8 @@ std::vector<NetworKit::edgeweight> main_thrust(
 }
 
 pair_distance_t get_distance_in_region_level_1(
-        NetworKit::Graph& graph, std::vector<NetworKit::node>& level_1_boundary_nodes,
-        NetworKit::count r2, NetworKit::count c) {
+    NetworKit::Graph &graph, std::vector<NetworKit::node> &level_1_boundary_nodes,
+    NetworKit::count r2, NetworKit::count c) {
     pair_distance_t result;
 
     NetworKit::ConnectedComponents cc(graph);
@@ -142,7 +143,7 @@ pair_distance_t get_distance_in_region_level_1(
         std::unordered_map<NetworKit::node, NetworKit::node> map_of_nodes;
 
         for (auto node : connected_subgraph.nodeRange()) nodes.push_back(node);
-        for (NetworKit::index i = 0; i < nodes.size(); i++) map_of_nodes[nodes[i]] = i;
+        for (NetworKit::node i = 0; i < nodes.size(); i++) map_of_nodes[nodes[i]] = i;
 
         NetworKit::Graph subgraph_from_0(nodes.size(), true);
         for (auto e : connected_subgraph.edgeWeightRange()) {
@@ -166,17 +167,18 @@ pair_distance_t get_distance_in_region_level_1(
             }
         }
         PlanarGraphTools::assertDivision(level_2_division, subgraph_from_0);
-        auto distancesLevel2 = get_distance_between_boundary_nodes_level_2(
+        auto distances_level2 = get_distance_between_boundary_nodes_level_2(
             subgraph_from_0, level_2_division, boundary_nodes_of_component);
 
-        for (auto boundaryNode : boundary_nodes_of_component) {
-            auto shortest_distances = main_thrust(subgraph_from_0, level_2_division,
-                distancesLevel2, boundaryNode, boundary_nodes_of_component);
+        for (auto boundary_node : boundary_nodes_of_component) {
+            auto shortest_distances = main_thrust(
+                subgraph_from_0, level_2_division,
+                distances_level2, boundary_node, boundary_nodes_of_component);
 
             for (NetworKit::index i = 0; i < shortest_distances.size(); i++) {
                 if (shortest_distances[i] != -1) {
-                    result[std::make_pair(nodes[i], nodes[boundaryNode])] = shortest_distances[i];
-                    result[std::make_pair(nodes[boundaryNode], nodes[i])] = shortest_distances[i];
+                    result[std::make_pair(nodes[i], nodes[boundary_node])] = shortest_distances[i];
+                    result[std::make_pair(nodes[boundary_node], nodes[i])] = shortest_distances[i];
                 }
             }
         }
@@ -184,9 +186,9 @@ pair_distance_t get_distance_in_region_level_1(
     return result;
 }
 
-pair_distance_t get_distance_between_boundary_nodes_Level_1(
-        NetworKit::Graph& graph, node_subsets_t& division,
-        NetworKit::count r2, NetworKit::count c) {
+pair_distance_t get_distance_between_boundary_nodes_level_1(
+    NetworKit::Graph &graph, node_subsets_t &division,
+    NetworKit::count r2, NetworKit::count c) {
     std::vector<pair_distance_t> result_per_region(division.size());
     pair_distance_t result;
 
@@ -198,7 +200,7 @@ pair_distance_t get_distance_between_boundary_nodes_Level_1(
             region_count[node]++;
         }
     }
-    for (NetworKit::index i = 0; i < graph.numberOfNodes(); i++) {
+    for (NetworKit::node i = 0; i < graph.numberOfNodes(); i++) {
         if (region_count[i] > 1) {
             is_level_1_boundary[i] = true;
         }
@@ -231,7 +233,7 @@ pair_distance_t get_distance_between_boundary_nodes_Level_1(
 }
 
 void FredericksonPlanarSSSP::setDivisionParameters(
-        NetworKit::count level_1, NetworKit::count level_2) {
+    NetworKit::count level_1, NetworKit::count level_2) {
     r1 = level_1;
     r2 = level_2;
 }
@@ -270,7 +272,7 @@ void FredericksonPlanarSSSP::run() {
         }
     }
     auto distances_level_1 =
-        get_distance_between_boundary_nodes_Level_1(normal_graph, division_level_1, r2, c);
+        get_distance_between_boundary_nodes_level_1(normal_graph, division_level_1, r2, c);
 
     auto shortest_distances =
         main_thrust(normal_graph, division_level_1, distances_level_1, source, {});

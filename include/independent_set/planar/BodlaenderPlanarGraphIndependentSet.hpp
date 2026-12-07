@@ -12,8 +12,10 @@ class BodlaenderPlanarGraphIndependentSet final
       public BakerPlanarApproximationScheme<
           BodlaenderFixedTreewidthScheme, BodlaenderIndependentSet> {
  public:
+    /** Prepare the planar independent set approximation for positive finite epsilon. */
     BodlaenderPlanarGraphIndependentSet(const NetworKit::Graph &graph, double epsilon)
         : PlanarIndependentSet(graph), BakerPlanarApproximationScheme(graph, epsilon) {}
+    /** Compute an approximate independent set. */
     void run() override;
 };
 }  // namespace Koala

@@ -9,9 +9,9 @@ namespace Koala {
 constexpr auto none = PlanarGraphTools::noDart;
 
 // A single component already has a root. Otherwise join the roots below one empty bag.
-static TreeDecomposition joinComponents(
-    std::vector<TreeDecomposition::Bag> bags, std::vector<std::size_t> parents,
-    const PlanarGraphTools::Walk &roots) {
+static TreeDecomposition join_components(
+    std::vector<TreeDecomposition::Bag> bags, std::vector<TreeDecomposition::BagId> parents,
+    const std::vector<TreeDecomposition::BagId> &roots) {
     if (roots.size() != 1) {
         auto connector = bags.size();
         bags.emplace_back();
@@ -22,15 +22,17 @@ static TreeDecomposition joinComponents(
 }
 
 // Step i. Splicing the two darts at the surviving ends preserves their cyclic positions.
-static TreeDecomposition decomposeOuterplanar(
+static TreeDecomposition decompose_outerplanar(
     const NetworKit::Graph &graph, const PlanarGraphTools::PlaneMap &map) {
     const auto U = graph.upperNodeIdBound();
     PlanarGraphTools::Walk next(map.tail.size()), prev(next.size()), inverse(next.size());
-    PlanarGraphTools::Walk head(U, none), degree(U);
-    PlanarGraphTools::Walk ready, order, roots;
+    PlanarGraphTools::Walk head(U, none);
+    std::vector<NetworKit::count> degree(U);
+    std::vector<NetworKit::node> ready, order;
+    std::vector<TreeDecomposition::BagId> roots;
     std::vector<TreeDecomposition::Bag> later(U);
     for (auto u : graph.nodeRange()) {
-        const auto &row = map.rotation[u];
+        const auto& row = map.rotation[u];
         degree[u] = row.size();
         if (row.size() <= 2) ready.push_back(u);
         if (!row.empty()) head[u] = row.front();
@@ -73,42 +75,42 @@ static TreeDecomposition decomposeOuterplanar(
     if (order.size() != graph.numberOfNodes())
         throw std::logic_error("Outerplane elimination stalled");
     std::vector<TreeDecomposition::Bag> bags;
-    std::vector<std::size_t> parents;
-    PlanarGraphTools::Walk bagOf(U);
+    std::vector<TreeDecomposition::BagId> parents;
+    std::vector<TreeDecomposition::BagId> bag_of(U);
     for (auto it = order.rbegin(); it != order.rend(); ++it) {
         auto v = *it;
-        auto &row = later[v];
-        auto id = bags.size();
-        bagOf[v] = id;
+        auto& row = later[v];
+        TreeDecomposition::BagId id = bags.size();
+        bag_of[v] = id;
         // The first neighbor eliminated after v has the largest bag ID among the survivors.
         auto parent = id;
         if (row.empty()) {
             roots.push_back(id);
         } else {
-            parent = bagOf[row.front()];
-            for (auto u : row) parent = std::max(parent, bagOf[u]);
+            parent = bag_of[row.front()];
+            for (auto u : row) parent = std::max(parent, bag_of[u]);
         }
         parents.push_back(parent);
         row.push_back(v);
         bags.push_back(std::move(row));
     }
-    return joinComponents(std::move(bags), std::move(parents), roots);
+    return join_components(std::move(bags), std::move(parents), roots);
 }
 
 // Step iii. An edge first meets the exterior one round after its nearer incident face.
 struct KatsikarelisStripping {
-    std::vector<PlanarGraphTools::Walk> rounds;
-    std::vector<bool> openFace, residual;
+    std::vector<std::vector<NetworKit::edgeid>> rounds;
+    std::vector<bool> open_face, residual;
 };
 
-static KatsikarelisStripping stripExteriorEdges(
-    const PlanarGraphTools::PlaneMap &map, std::size_t k) {
+static KatsikarelisStripping strip_exterior_edges(
+    const PlanarGraphTools::PlaneMap &map, NetworKit::count k) {
     PlanarGraphTools::Faces faces(map.next);
     auto distance = PlanarGraphTools::computeFaceStrippingNumbers(map);
     const auto m = map.next.size() / 2;
     KatsikarelisStripping strip{
-        std::vector<PlanarGraphTools::Walk>(k), std::vector<bool>(m), std::vector<bool>(m)};
-    for (std::size_t e = 0; e < m; ++e) {
+        std::vector<std::vector<NetworKit::edgeid>>(k), std::vector<bool>(m), std::vector<bool>(m)};
+    for (NetworKit::edgeid e = 0; e < m; ++e) {
         auto round = std::min(distance[faces.face[2 * e]], distance[faces.face[2 * e + 1]]);
         if (round < k) {
             strip.rounds[round].push_back(e);
@@ -118,25 +120,26 @@ static KatsikarelisStripping stripExteriorEdges(
     }
     // Reserve a cut from each bounded face to a preceding stripping layer. These
     // dual parent edges control the remember numbers of the resulting primal forest.
-    for (std::size_t f = 0; f < distance.size(); ++f) {
+    for (NetworKit::index f = 0; f < distance.size(); ++f) {
         if (!distance[f]) continue;
         for (auto d : faces.walks[f]) {
             if (distance[faces.face[d ^ 1]] + 1 != distance[f]) continue;
-            strip.openFace[d / 2] = true;
+            strip.open_face[d / 2] = true;
             break;
         }
     }
     return strip;
 }
 
-static std::vector<bool> buildSpanningForest(
+static std::vector<bool> build_spanning_forest(
     const PlanarGraphTools::PlaneMap &map, const KatsikarelisStripping &strip) {
     const auto n = map.rotation.size();
     auto F = strip.residual;
     for (auto round = strip.rounds.rbegin(); round != strip.rounds.rend(); ++round) {
         if (round->empty()) continue;
-        PlanarGraphTools::Walk component(n, none), stack;
-        std::size_t count = 0;
+        std::vector<NetworKit::index> component(n, none);
+        std::vector<NetworKit::node> stack;
+        NetworKit::count count = 0;
         for (NetworKit::node s = 0; s < n; ++s) {
             if (component[s] != none) continue;
             component[s] = count;
@@ -158,14 +161,14 @@ static std::vector<bool> buildSpanningForest(
         // removing them preserves all primal connections in this quotient.
         std::vector<PlanarGraphTools::Walk> quotient(count);
         for (auto e : *round) {
-            if (strip.openFace[e]) continue;
+            if (strip.open_face[e]) continue;
             auto a = component[map.tail[2 * e]], b = component[map.tail[2 * e + 1]];
             if (a == b) continue;
             quotient[a].push_back(2 * e);
             quotient[b].push_back(2 * e + 1);
         }
         std::vector<bool> visited(count);
-        for (std::size_t s = 0; s < count; ++s) {
+        for (NetworKit::node s = 0; s < count; ++s) {
             if (visited[s]) continue;
             visited[s] = true;
             stack.push_back(s);
@@ -187,19 +190,21 @@ static std::vector<bool> buildSpanningForest(
 
 // The bag forest is the subdivision of the primal forest (Theorem 3.6).
 struct KatsikarelisBagForest {
-    PlanarGraphTools::Walk parent, depth, edgeBag, roots;
+    std::vector<NetworKit::node> parent;
+    std::vector<NetworKit::count> depth;
+    std::vector<TreeDecomposition::BagId> edge_bag, roots;
     std::vector<TreeDecomposition::Bag> bags;
 
-    explicit KatsikarelisBagForest(std::size_t n)
-        : parent(n, none), depth(n), edgeBag(n), bags(n) {}
+    explicit KatsikarelisBagForest(NetworKit::count n)
+        : parent(n, none), depth(n), edge_bag(n), bags(n) {}
 };
 
-static KatsikarelisBagForest initializeBags(
+static KatsikarelisBagForest initialize_bags(
     const PlanarGraphTools::PlaneMap &map, const std::vector<bool> &F) {
     const auto n = map.rotation.size();
     KatsikarelisBagForest result(n);
-    auto &[parent, depth, edgeBag, roots, bags] = result;
-    PlanarGraphTools::Walk queue;
+    auto& [parent, depth, edge_bag, roots, bags] = result;
+    std::vector<NetworKit::node> queue;
     for (NetworKit::node s = 0; s < n; ++s) {
         bags[s].push_back(s);
         if (parent[s] != none) continue;
@@ -213,7 +218,7 @@ static KatsikarelisBagForest initializeBags(
                 if (!F[d / 2] || parent[w] != none) continue;
                 parent[w] = v;
                 depth[w] = depth[v] + 1;
-                edgeBag[w] = bags.size();
+                edge_bag[w] = bags.size();
                 bags.push_back({v, w});
                 queue.push_back(w);
             }
@@ -222,40 +227,40 @@ static KatsikarelisBagForest initializeBags(
     return result;
 }
 
-static void addFundamentalCycles(
+static void add_fundamental_cycles(
     KatsikarelisBagForest &result, const PlanarGraphTools::PlaneMap &map,
     const std::vector<bool> &F) {
-    auto &[parent, depth, edgeBag, roots, bags] = result;
-    for (std::size_t e = 0; e < F.size(); ++e) {
+    auto& [parent, depth, edge_bag, roots, bags] = result;
+    for (NetworKit::edgeid e = 0; e < F.size(); ++e) {
         if (F[e]) continue;
         auto v = map.tail[2 * e], w = map.tail[2 * e + 1];
         auto a = v, b = w;
         while (a != b) {
-            auto &x = depth[a] >= depth[b] ? a : b;
+            auto& x = depth[a] >= depth[b] ? a : b;
             if (x != w) bags[x].push_back(v);
-            bags[edgeBag[x]].push_back(v);
+            bags[edge_bag[x]].push_back(v);
             x = parent[x];
         }
         if (a != w) bags[a].push_back(v);
     }
 }
 
-static TreeDecomposition shrinkExpandedVertices(
+static TreeDecomposition shrink_expanded_vertices(
     KatsikarelisBagForest &result, const std::vector<NetworKit::node> &original_of) {
-    for (auto &row : result.bags)
-        for (auto &x : row) x = original_of[x];
-    std::vector<std::size_t> parents(result.bags.size());
-    for (std::size_t v = 0; v < result.parent.size(); ++v) {
+    for (auto& row : result.bags)
+        for (auto& x : row) x = original_of[x];
+    std::vector<TreeDecomposition::BagId> parents(result.bags.size());
+    for (NetworKit::node v = 0; v < result.parent.size(); ++v) {
         auto parent = result.parent[v];
         if (parent == v) {
             parents[v] = v;
         } else {
-            auto edge = result.edgeBag[v];
+            auto edge = result.edge_bag[v];
             parents[v] = edge;
             parents[edge] = parent;
         }
     }
-    return joinComponents(std::move(result.bags), std::move(parents), result.roots);
+    return join_components(std::move(result.bags), std::move(parents), result.roots);
 }
 
 void KatsikarelisPlanarTreeDecomposition::run() {
@@ -264,16 +269,16 @@ void KatsikarelisPlanarTreeDecomposition::run() {
     auto layers = embedding ? PlanarGraphTools::computeLayers(graph, *embedding)
                             : PlanarGraphTools::computeLayers(graph);
     if (layers.depth <= 1) {
-        decomposition = decomposeOuterplanar(
+        decomposition = decompose_outerplanar(
             graph, PlanarGraphTools::PlaneMap(graph, layers.embedding));
     } else {
         auto expanded = PlanarGraphTools::convertToMaxDegree3ByPaths(graph, layers.embedding);
         PlanarGraphTools::PlaneMap map(expanded.graph, expanded.embedding);
-        auto stripping = stripExteriorEdges(map, layers.depth);
-        auto F = buildSpanningForest(map, stripping);
-        auto bags = initializeBags(map, F);
-        addFundamentalCycles(bags, map, F);
-        decomposition = shrinkExpandedVertices(bags, expanded.originalOf);
+        auto stripping = strip_exterior_edges(map, layers.depth);
+        auto F = build_spanning_forest(map, stripping);
+        auto bags = initialize_bags(map, F);
+        add_fundamental_cycles(bags, map, F);
+        decomposition = shrink_expanded_vertices(bags, expanded.originalOf);
     }
     outerplanarity = layers.depth;
     hasRun = true;

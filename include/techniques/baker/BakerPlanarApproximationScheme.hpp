@@ -16,7 +16,8 @@ namespace Koala {
 struct BakerLayerLayout {
     NetworKit::count period, coreWidth, leftHalo, rightHalo, shiftStride = 1;
 
-    static NetworKit::count parameter(double epsilon, NetworKit::count n, unsigned excess) {
+    /** Return ceil(excess / epsilon), capped at n, for positive finite epsilon. */
+    static NetworKit::count parameter(double epsilon, NetworKit::count n, NetworKit::count excess) {
         const auto numerator = static_cast<long double>(excess);
         const auto rounded = std::ceil(numerator / epsilon);
         auto k = rounded >= n ? n : static_cast<NetworKit::count>(rounded);
@@ -34,10 +35,11 @@ struct BakerLayerLayout {
 template <template <class> class ExactScheme, class Problem>
 class BakerPlanarApproximationScheme {
  public:
+    /** Return the requested approximation tolerance. */
     double getEpsilon() const { return epsilon; }
 
  protected:
-    const NetworKit::Graph &G;
+    const NetworKit::Graph& G;
 
     BakerPlanarApproximationScheme(const NetworKit::Graph &graph, double epsilon)
         : G(graph), epsilon(epsilon) {
@@ -55,7 +57,7 @@ class BakerPlanarApproximationScheme {
         const bool maximize = Problem{}.isMaximization();
         typename Problem::Solution best;
         for (NetworKit::count offset = 0; offset < layout.period; offset += layout.shiftStride) {
-            auto candidate = solveShift(offset, layout, layers, rows, local);
+            auto candidate = solve_shift(offset, layout, layers, rows, local);
             if (offset == 0 || (maximize ? candidate.size() > best.size()
                                          : candidate.size() < best.size()))
                 best = std::move(candidate);
@@ -67,12 +69,29 @@ class BakerPlanarApproximationScheme {
 
  private:
     struct Band {
-        NetworKit::count coreFirst, coreLast, low, high;
+        NetworKit::count core_first, core_last, low, high;
     };
 
     double epsilon;
 
-    static std::vector<Band> computeLayerBands(
+    typename Problem::Solution solve_shift(
+        NetworKit::count offset, const BakerLayerLayout &layout,
+        const PlanarGraphTools::PlanarLayers &layers,
+        const std::vector<std::vector<NetworKit::node>> &rows,
+        std::vector<NetworKit::node> &local) {
+        std::vector<bool> selected(G.upperNodeIdBound());
+        for (const auto& band : compute_layer_bands(offset, layout, layers.outerplanarity())) {
+            auto component = decompose(band, layers, rows, local);
+            auto solution = solve_component(component, band, layers);
+            merge_solutions(solution, component.global, selected);
+        }
+        typename Problem::Solution candidate;
+        for (auto u : G.nodeRange())
+            if (selected[u]) candidate.insert(candidate.end(), u);
+        return candidate;
+    }
+
+    static std::vector<Band> compute_layer_bands(
         NetworKit::count offset, const BakerLayerLayout &layout, NetworKit::count depth) {
         std::vector<Band> bands;
         auto append = [&](NetworKit::count first, NetworKit::count last) {
@@ -91,23 +110,6 @@ class BakerPlanarApproximationScheme {
         return bands;
     }
 
-    typename Problem::Solution solveShift(
-        NetworKit::count offset, const BakerLayerLayout &layout,
-        const PlanarGraphTools::PlanarLayers &layers,
-        const std::vector<std::vector<NetworKit::node>> &rows,
-        std::vector<NetworKit::node> &local) {
-        std::vector<bool> selected(G.upperNodeIdBound());
-        for (const auto &band : computeLayerBands(offset, layout, layers.outerplanarity())) {
-            auto component = decompose(band, layers, rows, local);
-            auto solution = solveComponent(component, band, layers);
-            mergeSolutions(solution, component.global, selected);
-        }
-        typename Problem::Solution candidate;
-        for (auto u : G.nodeRange())
-            if (selected[u]) candidate.insert(candidate.end(), u);
-        return candidate;
-    }
-
     PlanarGraphTools::EmbeddedSubgraph decompose(
         const Band &band, const PlanarGraphTools::PlanarLayers &layers,
         const std::vector<std::vector<NetworKit::node>> &rows,
@@ -122,7 +124,7 @@ class BakerPlanarApproximationScheme {
     }
 
     // The exact scheme handles all connected components in this embedded band.
-    auto solveComponent(
+    auto solve_component(
         PlanarGraphTools::EmbeddedSubgraph &component, const Band &band,
         const PlanarGraphTools::PlanarLayers &layers) {
         auto exact = [&] {
@@ -131,7 +133,7 @@ class BakerPlanarApproximationScheme {
                 required.reserve(component.global.size());
                 for (auto u : component.global)
                     required.push_back(
-                        band.coreFirst <= layers.levels[u] && layers.levels[u] <= band.coreLast);
+                        band.core_first <= layers.levels[u] && layers.levels[u] <= band.core_last);
                 Problem problem;
                 problem.setRequiredVertices(std::move(required));
                 return ExactScheme<Problem>(std::move(problem));
@@ -145,7 +147,7 @@ class BakerPlanarApproximationScheme {
         return solution;
     }
 
-    static void mergeSolutions(
+    static void merge_solutions(
         const auto &solution, const std::vector<NetworKit::node> &global,
         std::vector<bool> &selected) {
         for (auto a : solution) selected[global[a]] = true;

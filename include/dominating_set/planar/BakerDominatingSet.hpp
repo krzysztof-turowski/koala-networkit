@@ -38,12 +38,6 @@ class BakerDominatingSet {
     static constexpr std::size_t CERTIFIED = 1;
     static constexpr std::size_t PENDING = 2;
 
-    void create(const PlanarGraphTools::PlanarEdgeIndex &original_edges, Table &out) const;
-    void adjust(
-        const PlanarGraphTools::PlanarEdgeIndex &original_edges, const Table &in, Table &out) const;
-    void extend(
-        const PlanarGraphTools::PlanarEdgeIndex &original_edges, const Table &in, Table &out) const;
-
     /**
      * Mark the vertices requiring domination. A nonempty mask is indexed by
      * graph node ID and must cover upperNodeIdBound(). An empty mask requires
@@ -53,36 +47,49 @@ class BakerDominatingSet {
         required_vertices = std::move(required);
     }
 
+    /** Return true when the solver should prefer larger objective values. */
     bool isMaximization() const {
         return false;
     }
 
-    std::size_t stateCount() const {
+    /** Return the number of possible states of one boundary occurrence. */
+    NetworKit::count stateCount() const {
         return 3;
     }
 
-    Value infeasibleValue() const {
-        return std::numeric_limits<Value>::max() / 4;
-    }
-
+    /** Return the contribution of the empty selection. */
     Value identityValue() const {
         return 0;
     }
 
+    /** Return the sentinel for a boundary assignment with no feasible solution. */
+    Value infeasibleValue() const {
+        return std::numeric_limits<Value>::max() / 4;
+    }
+
+    /** Return whether the value denotes an infeasible assignment. */
     bool isInfeasible(Value value) const {
         return value == infeasibleValue();
     }
 
+    /** Return whether the first objective value is strictly preferable to the second. */
+    bool better(Value first, Value second) const {
+        return first < second;
+    }
+
+    /** Return this vertex's contribution to the cardinality in the given state. */
     Value vertexValue(NetworKit::node, std::size_t state) const {
         return state == SELECTED ? 1 : 0;
     }
 
+    /** Return true. Domination is enforced through vertex certificates. */
     bool isValidEdge(
-            NetworKit::node, std::size_t,
-            NetworKit::node, std::size_t) const {
+        NetworKit::node, std::size_t,
+        NetworKit::node, std::size_t) const {
         return true;
     }
 
+    /** Add two partial cardinalities, propagating infeasibility. */
     Value combineValues(Value first, Value second) const {
         if (isInfeasible(first) || isInfeasible(second)) {
             return infeasibleValue();
@@ -90,15 +97,20 @@ class BakerDominatingSet {
         return first + second;
     }
 
+    /** Subtract the contribution of a vertex counted on both boundaries. */
     Value removeDuplicate(
-            Value value, NetworKit::node vertex, std::size_t state) const {
+        Value value, NetworKit::node vertex, std::size_t state) const {
         return value - vertexValue(vertex, state);
     }
 
+    /** Populate the leaf table from assignments on the cut and its original edges. */
+    void create(const PlanarGraphTools::PlanarEdgeIndex &original_edges, Table &out) const;
+
+    /** Return the cardinality of a feasible leaf assignment, or an empty optional. */
     std::optional<Value> directValue(
-            const auto &graph,
-            const BakerSliceBoundary &boundary,
-            const std::vector<std::size_t> &states) const {
+        const auto &graph,
+        const BakerSliceBoundary &boundary,
+        const std::vector<std::size_t> &states) const {
         if (states.size() != boundary.size()) {
             return std::nullopt;
         }
@@ -123,8 +135,8 @@ class BakerDominatingSet {
             }
         }
         for (std::size_t i = 0; i < boundary.size(); ++i) {
-            if (states[i] == CERTIFIED && requires_domination(boundary[i])
-                && !hasSelectedNeighbor(
+            if (states[i] == CERTIFIED&& requires_domination(boundary[i])
+                && !has_selected_neighbor(
                     graph, boundary[i], boundary, states)) {
                 return std::nullopt;
             }
@@ -132,21 +144,27 @@ class BakerDominatingSet {
         return value;
     }
 
-    std::size_t adjustmentCount() const {
+    /** Update the table for coincident boundary heads or an original edge between them. */
+    void adjust(
+        const PlanarGraphTools::PlanarEdgeIndex &original_edges, const Table &in, Table &out) const;
+
+    /** Return the number of child transitions to examine for each adjusted assignment. */
+    NetworKit::count adjustmentCount() const {
         return 3;
     }
 
+    /** Write the child assignment and return true when this adjustment is feasible. */
     bool adjustInputStates(
-            const auto &graph,
-            const BakerSliceBoundary &boundary,
-            NetworKit::node x, NetworKit::node y,
-            const std::vector<std::size_t> &output_states,
-            std::size_t transition,
-            std::vector<std::size_t> &input_states) const {
-        const std::size_t level = boundary.left.size();
+        const auto &graph,
+        const BakerSliceBoundary &boundary,
+        NetworKit::node x, NetworKit::node y,
+        const std::vector<std::size_t> &output_states,
+        std::size_t transition,
+        std::vector<std::size_t> &input_states) const {
+        const NetworKit::count level = boundary.left.size();
         if (level == 0 || boundary.right.size() != level
             || output_states.size() != 2 * level
-            || !validStates(output_states)) {
+            || !valid_states(output_states)) {
             return false;
         }
         input_states = output_states;
@@ -192,18 +210,63 @@ class BakerDominatingSet {
         return false;
     }
 
+    /** Correct the child cardinality when the two boundary heads coincide. */
     Value adjustValue(
-            Value input_value, NetworKit::node x, NetworKit::node y,
-            const std::vector<std::size_t> &output_states) const {
+        Value input_value, NetworKit::node x, NetworKit::node y,
+        const std::vector<std::size_t> &output_states) const {
         if (x == y) {
             return removeDuplicate(input_value, x, output_states[0]);
         }
         return input_value;
     }
 
+    /** Return whether the outer and shared states can be routed to both child tables. */
+    bool mergeInputStates(
+        NetworKit::node left_vertex, NetworKit::node middle_vertex,
+        NetworKit::node right_vertex,
+        std::size_t output_left_state, std::size_t merge_state,
+        std::size_t output_right_state,
+        std::size_t &first_left_state,
+        std::size_t &first_middle_state,
+        std::size_t &second_middle_state,
+        std::size_t &second_right_state) const {
+        if (output_left_state >= stateCount()
+            || merge_state >= stateCount()
+            || output_right_state >= stateCount()) {
+            return false;
+        }
+        const bool preserved_on_left = left_vertex == middle_vertex;
+        const bool preserved_on_right = middle_vertex == right_vertex;
+        if (!preserved_on_left && !preserved_on_right) {
+            first_left_state = output_left_state;
+            second_right_state = output_right_state;
+            return splitMergeState(
+                merge_state, first_middle_state, second_middle_state);
+        }
+
+        if (preserved_on_left && preserved_on_right) {
+            return merge_fully_preserved_state(
+                output_left_state, merge_state, output_right_state,
+                first_left_state, first_middle_state,
+                second_middle_state, second_right_state);
+        }
+        if (preserved_on_left) {
+            second_right_state = output_right_state;
+            return merge_left_preserved_state(
+                output_left_state, merge_state,
+                first_left_state, first_middle_state,
+                second_middle_state);
+        }
+        first_left_state = output_left_state;
+        return merge_right_preserved_state(
+            merge_state, output_right_state, first_middle_state,
+            second_middle_state, second_right_state);
+    }
+
+    /** Decode a valid shared routing state into its two child states. */
     bool splitMergeState(
-            std::size_t merge_state, std::size_t &first_state,
-            std::size_t &second_state) const {
+        std::size_t merge_state, std::size_t &first_state,
+        std::size_t &second_state) const {
         if (merge_state == SELECTED) {
             first_state = SELECTED;
             second_state = SELECTED;
@@ -222,53 +285,12 @@ class BakerDominatingSet {
         return false;
     }
 
-    bool mergeInputStates(
-            NetworKit::node left_vertex, NetworKit::node middle_vertex,
-            NetworKit::node right_vertex,
-            std::size_t output_left_state, std::size_t merge_state,
-            std::size_t output_right_state,
-            std::size_t &first_left_state,
-            std::size_t &first_middle_state,
-            std::size_t &second_middle_state,
-            std::size_t &second_right_state) const {
-        if (output_left_state >= stateCount()
-            || merge_state >= stateCount()
-            || output_right_state >= stateCount()) {
-            return false;
-        }
-        const bool preserved_on_left = left_vertex == middle_vertex;
-        const bool preserved_on_right = middle_vertex == right_vertex;
-        if (!preserved_on_left && !preserved_on_right) {
-            first_left_state = output_left_state;
-            second_right_state = output_right_state;
-            return splitMergeState(
-                merge_state, first_middle_state, second_middle_state);
-        }
-
-        if (preserved_on_left && preserved_on_right) {
-            return mergeFullyPreservedState(
-                output_left_state, merge_state, output_right_state,
-                first_left_state, first_middle_state,
-                second_middle_state, second_right_state);
-        }
-        if (preserved_on_left) {
-            second_right_state = output_right_state;
-            return mergeLeftPreservedState(
-                output_left_state, merge_state,
-                first_left_state, first_middle_state,
-                second_middle_state);
-        }
-        first_left_state = output_left_state;
-        return mergeRightPreservedState(
-            merge_state, output_right_state, first_middle_state,
-            second_middle_state, second_right_state);
-    }
-
+    /** Write the normalized output states and return whether they are compatible. */
     bool canonicalMergeOutputStates(
-            NetworKit::node left_vertex, NetworKit::node right_vertex,
-            std::size_t left_state, std::size_t right_state,
-            std::size_t &output_left_state,
-            std::size_t &output_right_state) const {
+        NetworKit::node left_vertex, NetworKit::node right_vertex,
+        std::size_t left_state, std::size_t right_state,
+        std::size_t &output_left_state,
+        std::size_t &output_right_state) const {
         if (left_state >= stateCount() || right_state >= stateCount()) {
             return false;
         }
@@ -291,10 +313,11 @@ class BakerDominatingSet {
         return true;
     }
 
+    /** Combine the child cardinalities and subtract the shared boundary contribution. */
     Value mergeValue(
-            Value first, Value second,
-            const std::vector<NetworKit::node> &middle_boundary,
-            const std::vector<std::size_t> &middle_states) const {
+        Value first, Value second,
+        const std::vector<NetworKit::node> &middle_boundary,
+        const std::vector<std::size_t> &middle_states) const {
         if (middle_boundary.size() != middle_states.size()) {
             return infeasibleValue();
         }
@@ -306,52 +329,68 @@ class BakerDominatingSet {
         return value;
     }
 
+    /**
+     * Combine the child cardinalities with a precomputed overlap correction. The overlap
+     * correction depends only on the shared boundary assignment.
+     */
+    Value mergeCorrectedValues(Value left, Value right, Value correction) const {
+        return combineValues(combineValues(left, right), correction);
+    }
+
+    /** Return whether the vertex may leave the boundary in the given state. */
     bool canContract(NetworKit::node, std::size_t state) const {
         return state == SELECTED || state == CERTIFIED;
     }
 
+    /** Introduce the new vertex at both boundary heads and record feasible child entries. */
+    void extend(
+        const PlanarGraphTools::PlanarEdgeIndex &original_edges, const Table &in, Table &out) const;
+
+    /** Write the preceding boundary assignment if it can extend to the requested states. */
     bool extendInputStates(
-            const auto &graph, NetworKit::node z,
-            const BakerSliceBoundary &input_boundary,
-            const std::vector<std::size_t> &output_states,
-            std::vector<std::size_t> &input_states) const {
-        const std::size_t input_level = input_boundary.left.size();
-        const std::size_t output_level = input_level + 1;
+        const auto &graph, NetworKit::node z,
+        const BakerSliceBoundary &input_boundary,
+        const std::vector<std::size_t> &output_states,
+        std::vector<std::size_t> &input_states) const {
+        const NetworKit::count input_level = input_boundary.left.size();
+        const NetworKit::count output_level = input_level + 1;
         if (input_boundary.right.size() != input_level
             || output_states.size() != 2 * output_level
             || output_states[0] != output_states[output_level]
-            || !validStates(output_states)) {
+            || !valid_states(output_states)) {
             return false;
         }
 
         const std::size_t introduced_state = output_states[0];
-        if (introduced_state == CERTIFIED && requires_domination(z)
-            && !introducedHasSelectedNeighbor(
+        if (introduced_state == CERTIFIED&& requires_domination(z)
+            && !introduced_has_selected_neighbor(
                 graph, z, input_boundary, output_states)) {
             return false;
         }
 
         input_states.resize(2 * input_level);
         for (std::size_t i = 0; i < input_level; ++i) {
-            input_states[i] = precedingState(
+            input_states[i] = preceding_state(
                 graph, z, input_boundary.left[i], introduced_state,
                 output_states[i + 1]);
-            input_states[input_level + i] = precedingState(
+            input_states[input_level + i] = preceding_state(
                 graph, z, input_boundary.right[i], introduced_state,
                 output_states[output_level + i + 1]);
         }
         return true;
     }
 
+    /** Add the newly introduced vertex's contribution to the child cardinality. */
     Value extendValue(
-            Value input_value, NetworKit::node z,
-            std::size_t state) const {
+        Value input_value, NetworKit::node z,
+        std::size_t state) const {
         return combineValues(input_value, vertexValue(z, state));
     }
 
+    /** Return whether the root assignment satisfies all remaining obligations. */
     bool isFinalAssignment(
-            const BakerSliceBoundary &boundary,
-            const std::vector<std::size_t> &states) const {
+        const BakerSliceBoundary &boundary,
+        const std::vector<std::size_t> &states) const {
         return states.size() == boundary.size()
             && std::all_of(
                 states.begin(), states.end(), [](std::size_t state) {
@@ -359,28 +398,22 @@ class BakerDominatingSet {
                 });
     }
 
-    bool better(Value first, Value second) const {
-        return first < second;
-    }
-
+    /** Return whether the boundary state selects the vertex. */
     bool isSelectedState(std::size_t state) const {
         return state == SELECTED;
     }
 
-    // The overlap correction depends only on the shared boundary assignment.
-    Value mergeCorrectedValues(Value left, Value right, Value correction) const {
-        return combineValues(combineValues(left, right), correction);
-    }
-
+    /** Add the vertex to the reconstructed solution if its state selects it. */
     void appendToSolution(
-            NetworKit::node vertex, std::size_t state,
-            Solution &solution) const {
+        NetworKit::node vertex, std::size_t state,
+        Solution &solution) const {
         if (state == SELECTED) {
             solution.insert(vertex);
         }
     }
 
-    void finalizeSolution(Solution &) const { }
+    /** Finish reconstruction. The solution set already stores each vertex once. */
+    void finalizeSolution(Solution&) const {}
 
  private:
     // An empty mask denotes the ordinary exact problem. A halo vertex can be
@@ -391,11 +424,11 @@ class BakerDominatingSet {
         return required_vertices.empty() || required_vertices[vertex];
     }
 
-    bool mergeLeftPreservedState(
-            std::size_t output_state, std::size_t merge_state,
-            std::size_t &first_left_state,
-            std::size_t &first_middle_state,
-            std::size_t &second_middle_state) const {
+    bool merge_left_preserved_state(
+        std::size_t output_state, std::size_t merge_state,
+        std::size_t &first_left_state,
+        std::size_t &first_middle_state,
+        std::size_t &second_middle_state) const {
         if (output_state == SELECTED) {
             if (merge_state != SELECTED) {
                 return false;
@@ -441,11 +474,11 @@ class BakerDominatingSet {
         return merge_state == PENDING;
     }
 
-    bool mergeRightPreservedState(
-            std::size_t merge_state, std::size_t output_state,
-            std::size_t &first_middle_state,
-            std::size_t &second_middle_state,
-            std::size_t &second_right_state) const {
+    bool merge_right_preserved_state(
+        std::size_t merge_state, std::size_t output_state,
+        std::size_t &first_middle_state,
+        std::size_t &second_middle_state,
+        std::size_t &second_right_state) const {
         if (output_state == SELECTED) {
             if (merge_state != SELECTED) {
                 return false;
@@ -491,13 +524,13 @@ class BakerDominatingSet {
         return merge_state == PENDING;
     }
 
-    bool mergeFullyPreservedState(
-            std::size_t output_left_state, std::size_t merge_state,
-            std::size_t output_right_state,
-            std::size_t &first_left_state,
-            std::size_t &first_middle_state,
-            std::size_t &second_middle_state,
-            std::size_t &second_right_state) const {
+    bool merge_fully_preserved_state(
+        std::size_t output_left_state, std::size_t merge_state,
+        std::size_t output_right_state,
+        std::size_t &first_left_state,
+        std::size_t &first_middle_state,
+        std::size_t &second_middle_state,
+        std::size_t &second_right_state) const {
         const bool left_selected = output_left_state == SELECTED;
         const bool right_selected = output_right_state == SELECTED;
         if (left_selected != right_selected) {
@@ -561,17 +594,17 @@ class BakerDominatingSet {
         return false;
     }
 
-    bool validStates(const std::vector<std::size_t> &states) const {
+    bool valid_states(const std::vector<std::size_t> &states) const {
         return std::all_of(
             states.begin(), states.end(), [this](std::size_t state) {
                 return state < stateCount();
             });
     }
 
-    bool hasSelectedNeighbor(
-            const auto &graph, NetworKit::node vertex,
-            const BakerSliceBoundary &boundary,
-            const std::vector<std::size_t> &states) const {
+    bool has_selected_neighbor(
+        const auto &graph, NetworKit::node vertex,
+        const BakerSliceBoundary &boundary,
+        const std::vector<std::size_t> &states) const {
         for (std::size_t i = 0; i < boundary.size(); ++i) {
             if (states[i] == SELECTED
                 && graph.hasEdge(vertex, boundary[i])) {
@@ -581,12 +614,12 @@ class BakerDominatingSet {
         return false;
     }
 
-    bool introducedHasSelectedNeighbor(
-            const auto &graph, NetworKit::node z,
-            const BakerSliceBoundary &input_boundary,
-            const std::vector<std::size_t> &output_states) const {
-        const std::size_t input_level = input_boundary.left.size();
-        const std::size_t output_level = input_level + 1;
+    bool introduced_has_selected_neighbor(
+        const auto &graph, NetworKit::node z,
+        const BakerSliceBoundary &input_boundary,
+        const std::vector<std::size_t> &output_states) const {
+        const NetworKit::count input_level = input_boundary.left.size();
+        const NetworKit::count output_level = input_level + 1;
         for (std::size_t i = 0; i < input_level; ++i) {
             if (output_states[i + 1] == SELECTED
                 && graph.hasEdge(z, input_boundary.left[i])) {
@@ -600,11 +633,11 @@ class BakerDominatingSet {
         return false;
     }
 
-    std::size_t precedingState(
-            const auto &graph, NetworKit::node z,
-            NetworKit::node boundary_vertex,
-            std::size_t introduced_state,
-            std::size_t output_state) const {
+    std::size_t preceding_state(
+        const auto &graph, NetworKit::node z,
+        NetworKit::node boundary_vertex,
+        std::size_t introduced_state,
+        std::size_t output_state) const {
         if (output_state == CERTIFIED
             && introduced_state == SELECTED
             && graph.hasEdge(z, boundary_vertex)) {
@@ -614,7 +647,8 @@ class BakerDominatingSet {
     }
 };
 
-inline const BakerDominatingSet &bakerSliceOperations(const BakerDominatingSet &problem) {
+/** Return the table operations for this problem. */
+inline const BakerDominatingSet& bakerSliceOperations(const BakerDominatingSet &problem) {
     return problem;
 }
 

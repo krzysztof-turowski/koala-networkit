@@ -26,12 +26,13 @@ class BakerPlanarGraphDominatingSet final
       public BakerPlanarApproximationScheme<
           BakerKOuterplanarGraphScheme, BakerDominatingSet> {
  public:
+    /** Prepare the planar dominating set approximation for positive finite epsilon. */
     BakerPlanarGraphDominatingSet(
-            NetworKit::Graph &graph, double epsilon)
+        NetworKit::Graph &graph, double epsilon)
         : PlanarDominatingSet(graph),
           BakerPlanarApproximationScheme<
               BakerKOuterplanarGraphScheme, BakerDominatingSet>(
-                  graph, epsilon) { }
+                  graph, epsilon) {}
 
     /**
      * Compute a Baker planar approximation.

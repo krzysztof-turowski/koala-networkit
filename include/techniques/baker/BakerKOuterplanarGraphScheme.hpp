@@ -18,22 +18,25 @@ namespace Koala {
 
 /** Immutable B1–B2 path. Prepending one occurrence shares the entire lower path. */
 class BakerBoundaryPath {
-    static constexpr auto end_index = std::numeric_limits<std::size_t>::max();
+    static constexpr auto end_index = NetworKit::none;
     struct Link {
         NetworKit::node vertex;
-        std::size_t next;
+        NetworKit::index next;
     };
     std::shared_ptr<const std::vector<Link>> storage;
-    std::size_t head = end_index, length = 0;
+    NetworKit::index head = end_index;
+    NetworKit::count length = 0;
 
  public:
+    /** Constructs boundary paths that share their lower-level suffixes. */
     class Builder;
 
+    /** Forward iterator over boundary occurrences from the innermost level outwards. */
     class Iterator {
         friend class BakerBoundaryPath;
         std::shared_ptr<const std::vector<Link>> storage;
-        std::size_t index = end_index;
-        Iterator(std::shared_ptr<const std::vector<Link>> storage, std::size_t index) noexcept
+        NetworKit::index index = end_index;
+        Iterator(std::shared_ptr<const std::vector<Link>> storage, NetworKit::index index) noexcept
             : storage(std::move(storage)), index(index) {}
 
      public:
@@ -41,59 +44,84 @@ class BakerBoundaryPath {
         using value_type = NetworKit::node;
         using difference_type = std::ptrdiff_t;
 
+        /** Construct a singular iterator. */
         Iterator() = default;
+        /** Return the vertex at this occurrence. The iterator must be dereferenceable. */
         value_type operator*() const noexcept { return (*storage)[index].vertex; }
-        Iterator &operator++() noexcept {
+        /** Advance to the next occurrence and return this iterator. */
+        Iterator& operator++() noexcept {
             index = (*storage)[index].next;
             return *this;
         }
+        /** Advance to the next occurrence and return the previous iterator. */
         Iterator operator++(int) noexcept {
             auto previous = *this;
             ++*this;
             return previous;
         }
-        bool operator==(const Iterator &) const = default;
+        /** Return whether both iterators denote the same position. */
+        bool operator==(const Iterator&) const = default;
     };
 
+    /** Return an iterator to the first occurrence, or end() for an empty path. */
     Iterator begin() const noexcept { return {storage, head}; }
+    /** Return the past-the-end iterator. */
     Iterator end() const noexcept { return {storage, end_index}; }
-    std::size_t size() const noexcept { return length; }
+    /** Return the number of vertex occurrences on the path. */
+    NetworKit::count size() const noexcept { return length; }
+    /** Return whether the path contains no occurrences. */
     bool empty() const noexcept { return length == 0; }
+    /** Return the innermost vertex. The path must be nonempty. */
     NetworKit::node front() const { return *begin(); }
-    // Inspection by position walks the path. DP tables materialize it once for random access.
-    NetworKit::node operator[](std::size_t i) const { return *std::next(begin(), i); }
+    /**
+     * Return occurrence i in linear time. The index must be less than size().
+     * DP tables materialize the path once for random access.
+     */
+    NetworKit::node operator[](NetworKit::index i) const { return *std::next(begin(), i); }
+    /** Return whether the paths contain the same ordered vertex occurrences. */
     bool operator==(const BakerBoundaryPath &other) const {
         return size() == other.size() && std::equal(begin(), end(), other.begin());
     }
+    /** Return whether removing the first occurrence leaves the given shared suffix. */
     bool hasTail(const BakerBoundaryPath &tail) const {
         return length == tail.length + 1
             && (tail.empty() || (storage == tail.storage && (*storage)[head].next == tail.head));
     }
+    /** Materialize the path in traversal order. */
     std::vector<NetworKit::node> nodes() const { return {begin(), end()}; }
 };
 
 /** One occurrence per layer on either side, innermost first (B1–B2). */
 struct BakerSliceBoundary {
     std::vector<NetworKit::node> left, right;
-    std::size_t size() const { return left.size() + right.size(); }
-    NetworKit::node operator[](std::size_t i) const {
+    /** Return the number of vertex occurrences on both boundary sides. */
+    NetworKit::count size() const { return left.size() + right.size(); }
+    /** Return occurrence i, indexing the left side first. Requires i < size(). */
+    NetworKit::node operator[](NetworKit::index i) const {
         return i < left.size() ? left[i] : right[i - left.size()];
     }
 };
 
+/** Reason an auxiliary edge was introduced into the embedding. */
 enum class BakerFakeEdgeType { BRIDGE_COPY, CONNECTIVITY, TRIANGULATION };
+/** Endpoints and construction role of an auxiliary edge. */
 struct BakerFakeEdge {
     NetworKit::node u, v;
     BakerFakeEdgeType type;
 };
 
+/** Distinguishes a face, an exterior edge occurrence, and an isolated component vertex. */
 enum class BakerFaceTreeVertexType { FACE, EXTERIOR_EDGE, SINGLETON };
+/** Persistent left and right boundary paths of a face-tree vertex. */
 struct BakerFaceBoundary {
     BakerBoundaryPath left, right;
-    std::size_t size() const { return left.size() + right.size(); }
-    NetworKit::node operator[](std::size_t i) const {
+    /** Return the number of vertex occurrences on both boundary sides. */
+    NetworKit::count size() const { return left.size() + right.size(); }
+    /** Return occurrence i, indexing the left side first. Requires i < size(). */
+    NetworKit::node operator[](NetworKit::index i) const {
         return i < left.size() ? left[i] : right[i - left.size()];
     }
+    /** Materialize both sides in innermost-first order. */
     BakerSliceBoundary nodes() const { return {left.nodes(), right.nodes()}; }
 };
 
@@ -101,49 +129,59 @@ struct BakerFaceBoundary {
 struct BakerFaceTreeVertex {
     BakerFaceTreeVertexType type = BakerFaceTreeVertexType::FACE;
     NetworKit::node labelLeft = NetworKit::none, labelRight = NetworKit::none;
-    std::optional<std::size_t> parent;
-    std::vector<std::size_t> children;
-    std::optional<std::size_t> enclosedTree;
-    std::size_t leftBoundaryIndex = 0, rightBoundaryIndex = 0, middleBoundaryIndex = 0;
+    std::optional<NetworKit::index> parent;
+    std::vector<NetworKit::index> children;
+    std::optional<NetworKit::index> enclosedTree;
+    NetworKit::index leftBoundaryIndex = 0, rightBoundaryIndex = 0, middleBoundaryIndex = 0;
     BakerFaceBoundary boundary;
     bool originalLabelEdge = false;
 };
 
+/** Ordered face tree for one component at a single outerplanar level. */
 struct BakerFaceTree {
     NetworKit::count level = 0;
     std::vector<NetworKit::node> component;
     std::vector<BakerFaceTreeVertex> vertices;
-    std::vector<std::size_t> leaves;
-    std::size_t root = 0;
-    std::optional<std::size_t> enclosingTree, enclosingVertex;
+    std::vector<NetworKit::index> leaves;
+    NetworKit::index root = 0;
+    std::optional<NetworKit::index> enclosingTree, enclosingVertex;
 
     /** B2 cut between consecutive children, including the final right boundary. */
-    const BakerBoundaryPath &cut(std::size_t face, std::size_t index) const {
-        const auto &children = vertices[face].children;
+    const BakerBoundaryPath& cut(NetworKit::index face, NetworKit::index index) const {
+        const auto& children = vertices[face].children;
         return index == children.size() ? vertices[children.back()].boundary.right
                                         : vertices[children[index]].boundary.left;
     }
 };
 
+/** Ordered component trees, peeling levels, and auxiliary edges of the Baker embedding. */
 struct BakerForest {
+    /** Construct an empty forest. */
     BakerForest() = default;
+    /** Initialize the forest depth from the supplied vertex levels. */
     explicit BakerForest(std::vector<NetworKit::count> layer_numbers)
         : levels(std::move(layer_numbers)),
           depth(levels.empty() ? 0 : *std::max_element(levels.begin(), levels.end())) {}
 
     std::vector<BakerFaceTree> trees;
-    std::vector<std::size_t> roots;
+    std::vector<NetworKit::index> roots;
     std::vector<NetworKit::count> levels;
     PlanarGraphTools::PlaneEmbedding embedding;
     std::vector<BakerFakeEdge> fakeEdges;
 
+    /** Return the maximum vertex peeling level, or zero for an empty graph. */
     NetworKit::count outerplanarity() const { return depth; }
-    std::size_t width() const;
+    /** Return the maximum number of boundary occurrences over all slices. */
+    NetworKit::count width() const;
+    /** Check that each side has one occurrence per level and shares its prescribed lower cut. */
     bool hasTwoKBoundaryBound() const;
 
  private:
     NetworKit::count depth = 0;
 };
+
+/** Compute the original rotation and vertex peeling levels without building face trees. */
+BakerForest buildBakerLayers(const NetworKit::Graph &graph);
 
 /** Build the ordered face trees, bridge copies, interlevel triangulations, and slice boundaries. */
 BakerForest buildBakerForest(const NetworKit::Graph &graph);
@@ -151,6 +189,7 @@ BakerForest buildBakerForest(const NetworKit::Graph &graph);
 BakerForest buildBakerForest(
     const NetworKit::Graph &graph,
     const std::vector<NetworKit::node> &outer_face_vertices);
+/** Construct the face trees and slice boundaries for the supplied embedding. */
 BakerForest buildBakerForest(
     const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding);
 /** Restrict both the rotation system and the exterior face in each component. */
@@ -158,8 +197,10 @@ BakerForest buildBakerForest(
     const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding,
     const std::vector<NetworKit::node> &outer_face_vertices);
 
+/** Square dynamic programming table indexed by the left and right boundary assignments. */
 template <class Value>
 struct BakerSliceTable {
+    /** Objective value and child entry indices used for reconstruction. */
     struct Entry {
         Value value;
         std::size_t first = 0, second = 0;
@@ -171,6 +212,9 @@ struct BakerSliceTable {
     std::size_t first, second;
     std::vector<Entry> entries;
 
+    /**
+     * Allocate an infeasible entry for each pair of side assignments and record the child tables.
+     */
     BakerSliceTable(
         BakerSliceBoundary b, std::size_t side_count, Value undefined,
         std::size_t first_child, std::size_t second_child)
@@ -182,30 +226,37 @@ struct BakerSliceTable {
     }
 };
 
-// Figure 13 create uses one copy of the lower cut. Its vertices have distinct
-// levels. Only consecutive levels, the two top vertices, and loops can be adjacent.
+/**
+ * Figure 13 create uses one copy of the lower cut. Its vertices have distinct levels. Only
+ * consecutive levels, the two top vertices, and loops can be adjacent.
+ */
 struct BakerSharedCut {
     std::vector<NetworKit::node> vertices;
     std::vector<std::pair<std::size_t, std::size_t>> edges;
     bool separate_tops;
 
+    /** Collect the shared lower cut, its distinct heads, and the original edges between them. */
     BakerSharedCut(
         const PlanarGraphTools::PlanarEdgeIndex &original_edges, const BakerSliceBoundary &b);
 
-    // Digits in key are x, optionally y, then the common lower suffix.
+    /**
+     * Return the square table address for an assignment on the shared cut. Digits in key are x,
+     * optionally y, then the common lower suffix.
+     */
     std::size_t entry(std::size_t key, std::size_t side, std::size_t tails) const {
         auto left = separate_tops ? (key / side) * tails + key % tails : key;
         return left * side + key % side;
     }
 };
 
+/** Decode a table index into the specified number of most-significant-first radix digits. */
 std::vector<std::size_t> decodeBakerStates(
     std::size_t key, std::size_t radix, std::size_t length);
 
-// Full-boundary operations for user-defined problem adapters.
+/** Full-boundary operations for user-defined problem adapters. */
 template <class Problem>
 class BakerSliceOperations {
-    const Problem &problem;
+    const Problem& problem;
     const std::size_t radix;
 
     std::size_t encode(const std::vector<std::size_t> &states) const {
@@ -215,8 +266,10 @@ class BakerSliceOperations {
     }
 
  public:
+    /** Bind the adapter and use its state count as the table radix. */
     explicit BakerSliceOperations(const Problem &p) : problem(p), radix(p.stateCount()) {}
 
+    /** Populate the leaf table from assignments on the cut and its original edges. */
     void create(
         const PlanarGraphTools::PlanarEdgeIndex &original_edges,
         BakerSliceTable<typename Problem::Value> &out) const {
@@ -227,6 +280,7 @@ class BakerSliceOperations {
         }
     }
 
+    /** Update the table for coincident boundary heads or an original edge between them. */
     void adjust(
         const PlanarGraphTools::PlanarEdgeIndex &original_edges,
         const BakerSliceTable<typename Problem::Value> &in,
@@ -248,6 +302,7 @@ class BakerSliceOperations {
         }
     }
 
+    /** Introduce the new vertex at both boundary heads and record feasible child entries. */
     void extend(
         const PlanarGraphTools::PlanarEdgeIndex &original_edges,
         const BakerSliceTable<typename Problem::Value> &in,
@@ -267,28 +322,31 @@ class BakerSliceOperations {
     }
 };
 
-// The built-in adapters overload this function to supply their own slice operations.
+/**
+ * Return the table operations for this problem. The built-in adapters overload this function to
+ * supply their own slice operations.
+ */
 template <class Problem>
 BakerSliceOperations<Problem> bakerSliceOperations(const Problem &problem) {
     return BakerSliceOperations<Problem>(problem);
 }
 
-// The shifting scheme only needs the level numbers and the unaugmented rotation.
-BakerForest buildBakerLayers(const NetworKit::Graph &graph);
-
+/** Evaluate the ordered face trees and reconstruct an optimal solution from their tables. */
 template <class Problem>
 class BakerSliceProgram {
  public:
+    /** Bind the graph, problem, and forest for the duration of table evaluation. */
     BakerSliceProgram(const NetworKit::Graph &graph, const Problem &p, const BakerForest &f)
         : G(graph), original_edges(graph), problem(p), operations(bakerSliceOperations(p)),
           forest(f), radix(p.stateCount()) {}
 
+    /** Evaluate each component root and return the combined solution. */
     typename Problem::Solution run() {
         typename Problem::Solution solution;
         std::vector<bool> selected(G.upperNodeIdBound());
         for (auto root : forest.roots) {
             auto a = table(root);
-            reconstructSolution(a, findOptimalEntry(tables[a]), selected, solution);
+            reconstruct_solution(a, find_optimal_entry(tables[a]), selected, solution);
             tables.clear();
         }
         if constexpr (requires { problem.isSelectedState(std::size_t{}); }) {
@@ -303,13 +361,109 @@ class BakerSliceProgram {
  private:
     static constexpr auto none = std::numeric_limits<std::size_t>::max();
 
-    const NetworKit::Graph &G;
+    const NetworKit::Graph& G;
     PlanarGraphTools::PlanarEdgeIndex original_edges;
-    const Problem &problem;
+    const Problem& problem;
     decltype(bakerSliceOperations(problem)) operations;
-    const BakerForest &forest;
+    const BakerForest& forest;
     std::vector<BakerSliceTable<typename Problem::Value>> tables;
     const std::size_t radix;
+
+    enum class Op { visit, create, merge, prepend, adjust, extend, contract };
+    struct Task {
+        Op op;
+        NetworKit::index tree = 0, vertex = 0;
+        NetworKit::node introduced = NetworKit::none;
+    };
+
+    // Figure 13 as a postfix evaluation. Both stacks live on the heap because
+    // even a level-one path can have a face tree of linear height.
+    std::size_t table(NetworKit::index root) {
+        std::vector<Task> tasks{{Op::visit, root, forest.trees[root].root}};
+        std::vector<std::size_t> values;
+        while (!tasks.empty()) {
+            auto [op, tree, vertex, introduced] = tasks.back();
+            tasks.pop_back();
+            const auto& t = forest.trees[tree];
+            const auto& v = t.vertices[vertex];
+            switch (op) {
+                case Op::merge:
+                case Op::prepend: {
+                    auto b = values.back();
+                    values.pop_back();
+                    auto a = values.back();
+                    values.back() = op == Op::merge ? merge(a, b) : merge(b, a);
+                    break;
+                }
+                case Op::adjust: values.back() = adjust(values.back()); break;
+                case Op::extend: values.back() = extend(introduced, values.back()); break;
+                case Op::contract:
+                    values.back() = contract(values.back(), v.boundary.nodes());
+                    break;
+                case Op::create: {
+                    std::vector<NetworKit::node> cut;
+                    if (t.enclosingTree) {
+                        const auto& parent = forest.trees[*t.enclosingTree];
+                        cut = parent.cut(*t.enclosingVertex, v.middleBoundaryIndex).nodes();
+                    }
+                    values.push_back(create(v.labelLeft, v.labelRight, cut));
+                    break;
+                }
+                case Op::visit: {
+                    if (v.enclosedTree || !v.children.empty()) {
+                        table_face(tree, vertex, tasks);
+                    } else {
+                        table_leaf(tree, vertex, tasks);
+                    }
+                    break;
+                }
+                default: throw std::logic_error("Unknown Baker table operation");
+            }
+        }
+        return values.back();
+    }
+
+    // Figure 13, S1 and S2. Schedule in reverse order for the evaluation stack.
+    void table_face(
+        NetworKit::index tree, NetworKit::index vertex, std::vector<Task> &tasks) const {
+        const auto& v = forest.trees[tree].vertices[vertex];
+        if (v.enclosedTree) {
+            auto child = *v.enclosedTree;
+            tasks.push_back({Op::adjust});
+            tasks.push_back({Op::contract, tree, vertex});
+            tasks.push_back({Op::visit, child, forest.trees[child].root});
+        } else {
+            tasks.push_back({Op::adjust});
+            for (auto i = v.children.size(); i-- > 0;) {
+                if (i) tasks.push_back({Op::merge});
+                tasks.push_back({Op::visit, tree, v.children[i]});
+            }
+        }
+    }
+
+    // S3 and S4, including the (z,z) singleton. The triangulation supplies
+    // middleBoundaryIndex, so the pivot already names its exact cut occurrence.
+    void table_leaf(
+        NetworKit::index tree, NetworKit::index vertex, std::vector<Task> &tasks) const {
+        const auto& t = forest.trees[tree];
+        const auto& v = t.vertices[vertex];
+        if (t.enclosingTree) {
+            auto parent = *t.enclosingTree;
+            const auto& children =
+                forest.trees[parent].vertices[*t.enclosingVertex].children;
+            for (auto j = v.rightBoundaryIndex; j > v.middleBoundaryIndex; --j) {
+                tasks.push_back({Op::merge});
+                tasks.push_back({Op::extend, tree, vertex, v.labelRight});
+                tasks.push_back({Op::visit, parent, children[j - 1]});
+            }
+            for (auto j = v.leftBoundaryIndex; j < v.middleBoundaryIndex; ++j) {
+                tasks.push_back({Op::prepend});
+                tasks.push_back({Op::extend, tree, vertex, v.labelLeft});
+                tasks.push_back({Op::visit, parent, children[j]});
+            }
+        }
+        tasks.push_back({Op::create, tree, vertex});
+    }
 
     std::size_t power(std::size_t exponent) const {
         std::size_t result = 1;
@@ -321,7 +475,7 @@ class BakerSliceProgram {
         return result;
     }
 
-    std::size_t allocateTable(
+    std::size_t allocate_table(
         BakerSliceBoundary boundary, std::size_t a = none, std::size_t b = none) {
         auto side = power(boundary.left.size());
         tables.emplace_back(std::move(boundary), side, problem.infeasibleValue(), a, b);
@@ -339,13 +493,13 @@ class BakerSliceProgram {
         BakerSliceBoundary boundary{{x}, {y}};
         boundary.left.insert(boundary.left.end(), cut.begin(), cut.end());
         boundary.right.insert(boundary.right.end(), cut.begin(), cut.end());
-        auto id = allocateTable(std::move(boundary));
+        auto id = allocate_table(std::move(boundary));
         operations.create(original_edges, tables[id]);
         return id;
     }
 
     std::size_t adjust(std::size_t t_id) {
-        auto id = allocateTable(tables[t_id].boundary, t_id);
+        auto id = allocate_table(tables[t_id].boundary, t_id);
         operations.adjust(original_edges, tables[t_id], tables[id]);
         return id;
     }
@@ -354,15 +508,15 @@ class BakerSliceProgram {
         auto boundary = tables[t_id].boundary;
         boundary.left.insert(boundary.left.begin(), z);
         boundary.right.insert(boundary.right.begin(), z);
-        auto id = allocateTable(std::move(boundary), t_id);
+        auto id = allocate_table(std::move(boundary), t_id);
         operations.extend(original_edges, tables[t_id], tables[id]);
         return id;
     }
 
     std::size_t contract(std::size_t t_id, BakerSliceBoundary b) {
         const auto tails = power(b.left.size()), side = radix * tails;
-        auto id = allocateTable(std::move(b), t_id);
-        const auto &in = tables[t_id];
+        auto id = allocate_table(std::move(b), t_id);
+        const auto& in = tables[t_id];
         for (std::size_t i = 0; i < in.entries.size(); ++i) {
             if (problem.isInfeasible(in.entries[i].value)) continue;
             auto left = i / side, right = i % side;
@@ -379,17 +533,18 @@ class BakerSliceProgram {
     // Figure 13: enumerate one routing state per shared occurrence. The adapter
     // maps each routing state to the two child states.
     std::size_t merge(std::size_t t1_id, std::size_t t2_id) {
-        auto id = allocateTable(
+        auto id = allocate_table(
             {tables[t1_id].boundary.left, tables[t2_id].boundary.right}, t1_id, t2_id);
-        auto &out = tables[id];
-        const auto &middle = tables[t1_id].boundary.right;
+        auto& out = tables[id];
+        const auto& middle = tables[t1_id].boundary.right;
         auto h = middle.size();
         const auto limit = power(3 * h);
         std::size_t examined = 0;
         const auto side = power(h);
         std::vector<std::size_t> shared(h);
         std::vector<typename Problem::Value> corrections;
-        if constexpr (requires(typename Problem::Value v) {
+        if constexpr (
+            requires(typename Problem::Value v) {
             problem.mergeCorrectedValues(v, v, v);
         }) {
             corrections.reserve(side);
@@ -439,101 +594,7 @@ class BakerSliceProgram {
         return id;
     }
 
-    enum class Op { visit, create, merge, prepend, adjust, extend, contract };
-    struct Task {
-        Op op;
-        std::size_t tree = 0, vertex = 0;
-        NetworKit::node introduced = NetworKit::none;
-    };
-
-    // Figure 13, S1 and S2. Schedule in reverse order for the evaluation stack.
-    void tableFace(std::size_t tree, std::size_t vertex, std::vector<Task> &tasks) const {
-        const auto &v = forest.trees[tree].vertices[vertex];
-        if (v.enclosedTree) {
-            auto child = *v.enclosedTree;
-            tasks.push_back({Op::adjust});
-            tasks.push_back({Op::contract, tree, vertex});
-            tasks.push_back({Op::visit, child, forest.trees[child].root});
-        } else {
-            tasks.push_back({Op::adjust});
-            for (auto i = v.children.size(); i-- > 0;) {
-                if (i) tasks.push_back({Op::merge});
-                tasks.push_back({Op::visit, tree, v.children[i]});
-            }
-        }
-    }
-
-    // S3 and S4, including the (z,z) singleton. The triangulation supplies
-    // middleBoundaryIndex, so the pivot already names its exact cut occurrence.
-    void tableLeaf(std::size_t tree, std::size_t vertex, std::vector<Task> &tasks) const {
-        const auto &t = forest.trees[tree];
-        const auto &v = t.vertices[vertex];
-        if (t.enclosingTree) {
-            auto parent = *t.enclosingTree;
-            const auto &children =
-                forest.trees[parent].vertices[*t.enclosingVertex].children;
-            for (auto j = v.rightBoundaryIndex; j > v.middleBoundaryIndex; --j) {
-                tasks.push_back({Op::merge});
-                tasks.push_back({Op::extend, tree, vertex, v.labelRight});
-                tasks.push_back({Op::visit, parent, children[j - 1]});
-            }
-            for (auto j = v.leftBoundaryIndex; j < v.middleBoundaryIndex; ++j) {
-                tasks.push_back({Op::prepend});
-                tasks.push_back({Op::extend, tree, vertex, v.labelLeft});
-                tasks.push_back({Op::visit, parent, children[j]});
-            }
-        }
-        tasks.push_back({Op::create, tree, vertex});
-    }
-
-    // Figure 13 as a postfix evaluation. Both stacks live on the heap because
-    // even a level-one path can have a face tree of linear height.
-    std::size_t table(std::size_t root) {
-        std::vector<Task> tasks{{Op::visit, root, forest.trees[root].root}};
-        std::vector<std::size_t> values;
-        while (!tasks.empty()) {
-            auto [op, tree, vertex, introduced] = tasks.back();
-            tasks.pop_back();
-            const auto &t = forest.trees[tree];
-            const auto &v = t.vertices[vertex];
-            switch (op) {
-                case Op::merge:
-                case Op::prepend: {
-                    auto b = values.back();
-                    values.pop_back();
-                    auto a = values.back();
-                    values.back() = op == Op::merge ? merge(a, b) : merge(b, a);
-                    break;
-                }
-                case Op::adjust: values.back() = adjust(values.back()); break;
-                case Op::extend: values.back() = extend(introduced, values.back()); break;
-                case Op::contract:
-                    values.back() = contract(values.back(), v.boundary.nodes());
-                    break;
-                case Op::create: {
-                    std::vector<NetworKit::node> cut;
-                    if (t.enclosingTree) {
-                        const auto &parent = forest.trees[*t.enclosingTree];
-                        cut = parent.cut(*t.enclosingVertex, v.middleBoundaryIndex).nodes();
-                    }
-                    values.push_back(create(v.labelLeft, v.labelRight, cut));
-                    break;
-                }
-                case Op::visit: {
-                    if (v.enclosedTree || !v.children.empty()) {
-                        tableFace(tree, vertex, tasks);
-                    } else {
-                        tableLeaf(tree, vertex, tasks);
-                    }
-                    break;
-                }
-                default: throw std::logic_error("Unknown Baker table operation");
-            }
-        }
-        return values.back();
-    }
-
-    std::size_t findOptimalEntry(const BakerSliceTable<typename Problem::Value> &t) const {
+    std::size_t find_optimal_entry(const BakerSliceTable<typename Problem::Value> &t) const {
         auto best = none;
         for (std::size_t i = 0; i < t.entries.size(); ++i) {
             if (!problem.isInfeasible(t.entries[i].value)
@@ -546,7 +607,7 @@ class BakerSliceProgram {
         return best;
     }
 
-    void reconstructSolution(
+    void reconstruct_solution(
         std::size_t root, std::size_t best, std::vector<bool> &selected,
         typename Problem::Solution &solution) const {
         auto record = [&](NetworKit::node u, std::size_t state) {
@@ -560,13 +621,13 @@ class BakerSliceProgram {
         while (!work.empty()) {
             auto [id, key] = work.back();
             work.pop_back();
-            const auto &current = tables[id];
+            const auto& current = tables[id];
             auto s = decodeBakerStates(key, radix, current.boundary.size());
             for (std::size_t i = 0; i < current.boundary.left.size(); ++i) {
                 record(current.boundary.left[i], s[i]);
                 record(current.boundary.right[i], s[i + current.boundary.left.size()]);
             }
-            const auto &decision = current.entries[key];
+            const auto& decision = current.entries[key];
             if (current.first != none) work.emplace_back(current.first, decision.first);
             if (current.second != none) work.emplace_back(current.second, decision.second);
         }
@@ -586,37 +647,48 @@ class BakerSliceProgram {
 template <class Problem>
 class BakerKOuterplanarGraphScheme {
  public:
+    /** Construct an unbound exact solver. */
     BakerKOuterplanarGraphScheme() = default;
+    /** Bind a graph that must outlive calls to solve(). */
     explicit BakerKOuterplanarGraphScheme(const NetworKit::Graph &graph) : input(&graph) {}
+    /** Construct an unbound exact solver with the supplied problem adapter. */
     explicit BakerKOuterplanarGraphScheme(Problem p) : problem(std::move(p)) {}
+    /** Bind a graph that must outlive calls to solve() with the supplied problem adapter. */
     BakerKOuterplanarGraphScheme(const NetworKit::Graph &graph, Problem p)
         : input(&graph), problem(std::move(p)) {}
 
+    /** Return an optimal solution for the graph bound at construction. */
     typename Problem::Solution solve() {
         if (!input) throw std::logic_error("Baker solve requires a graph");
         return solve(*input);
     }
+    /** Compute an embedding of the supplied planar graph and return an optimal solution. */
     typename Problem::Solution solve(const NetworKit::Graph &graph) {
         return evaluate(graph, buildBakerForest(graph));
     }
+    /** Return an optimal solution using the prescribed exterior vertices. */
     typename Problem::Solution solve(
         const NetworKit::Graph &graph, const std::vector<NetworKit::node> &outer) {
         return evaluate(graph, buildBakerForest(graph, outer));
     }
+    /** Return an optimal solution using the prescribed exterior vertices. */
     typename Problem::Solution solve(
         const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding,
         const std::vector<NetworKit::node> &outer) {
         return evaluate(graph, buildBakerForest(graph, embedding, outer));
     }
+    /** Return an optimal solution using the supplied planar embedding. */
     typename Problem::Solution solve(
         const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding) {
         return evaluate(graph, buildBakerForest(graph, embedding));
     }
+    /** Return the depth of the stored Baker forest. */
     NetworKit::count getOuterplanarity() const { return forest.outerplanarity(); }
-    const BakerForest &getBakerForest() const { return forest; }
+    /** Return the forest stored by the exact solver. */
+    const BakerForest& getBakerForest() const { return forest; }
 
  private:
-    const NetworKit::Graph *input = nullptr;
+    const NetworKit::Graph* input = nullptr;
     Problem problem;
     BakerForest forest;
 

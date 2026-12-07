@@ -9,7 +9,7 @@
 
 namespace Koala {
 
-static void normalizeBag(TreeDecomposition::Bag &vertices) {
+static void normalize_bag(TreeDecomposition::Bag &vertices) {
     // Radix sorting large bags avoids both degree-dependent logarithms and
     // scratch arrays indexed by an unvalidated external vertex ID.
     if (vertices.size() < 64) {
@@ -20,7 +20,7 @@ static void normalizeBag(TreeDecomposition::Bag &vertices) {
             std::array<std::size_t, 256> offsets{};
             for (auto v : vertices) ++offsets[(v >> shift) & 255];
             std::size_t next = 0;
-            for (auto &offset : offsets) {
+            for (auto& offset : offsets) {
                 auto count = offset;
                 offset = next;
                 next += count;
@@ -40,8 +40,8 @@ TreeDecomposition::TreeDecomposition(
       children(bags.size()), depth(bags.size()) {
     if (parents.size() != bags.size()) throw std::invalid_argument("Missing bag parents");
     for (BagId i = 0; i < bags.size(); ++i) {
-        normalizeBag(bags[i]);
-        largest = std::max(largest, bags[i].size());
+        normalize_bag(bags[i]);
+        largest = std::max<NetworKit::count>(largest, bags[i].size());
         auto parent = parents[i];
         if (parent >= bags.size()) throw std::invalid_argument("Invalid bag parent");
         if (parent == i) {
@@ -72,7 +72,7 @@ std::vector<TreeDecomposition::BagId> TreeDecomposition::vertexOwners(
     const auto none = bags.size();
     std::vector<BagId> owner(graph.upperNodeIdBound(), none);
     for (auto i : order) {
-        const auto &parent = bags[parents[i]];
+        const auto& parent = bags[parents[i]];
         auto it = parent.begin();
         for (auto v : bags[i]) {
             if (!graph.hasNode(v)) throw std::invalid_argument("Invalid bag vertex");
@@ -85,7 +85,7 @@ std::vector<TreeDecomposition::BagId> TreeDecomposition::vertexOwners(
     for (auto u : graph.nodeRange())
         if (owner[u] == none) throw std::invalid_argument("Missing vertex in decomposition");
     for (auto [u, v] : graph.edgeRange()) {
-        const auto &bag = bags[edgeOwner(owner[u], owner[v])];
+        const auto& bag = bags[edgeOwner(owner[u], owner[v])];
         if (!std::binary_search(bag.begin(), bag.end(), u)
             || !std::binary_search(bag.begin(), bag.end(), v))
             throw std::invalid_argument("Missing edge in decomposition");

@@ -1,7 +1,7 @@
 #include "vertex_cover/planar/BodlaenderVertexCover.hpp"
 
-#include "vertex_cover/planar/BodlaenderFixedTreewidthVertexCover.hpp"
 #include "techniques/bodlaender/BodlaenderFixedTreewidthScheme.hpp"
+#include "vertex_cover/planar/BodlaenderFixedTreewidthVertexCover.hpp"
 
 namespace Koala {
 

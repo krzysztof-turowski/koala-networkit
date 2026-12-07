@@ -61,7 +61,7 @@ static BakerSliceTable<std::int64_t> enumerate(
         if (!valid) continue;
         std::size_t key = 0;
         for (std::size_t i = 0; i < boundary.size(); ++i) key = radix * key + state[boundary[i]];
-        auto &best = table.entries[key].value;
+        auto& best = table.entries[key].value;
         best = objective == Objective::independent ? std::max(best, value) : std::min(best, value);
     }
     return table;
@@ -78,7 +78,7 @@ template <class Problem>
 static void check_operations(
     const Problem &problem, Objective objective,
     const std::vector<bool> &required = {}) {
-    const auto &ops = bakerSliceOperations(problem);
+    const auto& ops = bakerSliceOperations(problem);
     const auto undef = problem.infeasibleValue();
     const auto radix = problem.stateCount();
     for (bool same : {false, true}) {
@@ -120,7 +120,7 @@ static void check_operations(
                 adjusted, enumerate(
                     adjusted_graph, adjusted_boundary, objective, required, undef));
             for (std::size_t key = 0; key < adjusted.entries.size(); ++key) {
-                const auto &entry = adjusted.entries[key];
+                const auto& entry = adjusted.entries[key];
                 if (entry.value == undef) continue;
                 auto top = (key / adjusted.side) / (adjusted.side / radix);
                 ASSERT_LT(entry.first, input.entries.size());
@@ -148,7 +148,7 @@ static void check_operations(
                 extended, enumerate(
                     extended_graph, {{z, 0, 2}, {z, 1, 3}}, objective, required, undef));
             for (std::size_t key = 0; key < extended.entries.size(); ++key) {
-                const auto &entry = extended.entries[key];
+                const auto& entry = extended.entries[key];
                 if (entry.value == undef) continue;
                 auto top = (key / extended.side) / input.side;
                 ASSERT_LT(entry.first, input.entries.size());
@@ -178,7 +178,7 @@ TEST(BakerSliceTablesTest, ExtensionCanCertifyEitherOccurrenceOfAnOldHead) {
     graph.addEdge(0, 1);
     PlanarGraphTools::PlanarEdgeIndex original_edges(graph);
     BakerDominatingSet problem;
-    const auto &ops = bakerSliceOperations(problem);
+    const auto& ops = bakerSliceOperations(problem);
     BakerSliceTable<std::int64_t> child({{0}, {0}}, 3, problem.infeasibleValue(), 0, 0);
     ops.create(original_edges, child);
     BakerSliceTable<std::int64_t> extended({{1, 0}, {1, 0}}, 9, child.infeasible, 0, 0);
@@ -188,9 +188,9 @@ TEST(BakerSliceTablesTest, ExtensionCanCertifyEitherOccurrenceOfAnOldHead) {
     // occurrences were pending in the child, where 0 had no neighbor.
     for (auto left : {problem.CERTIFIED, problem.PENDING}) {
         for (auto right : {problem.CERTIFIED, problem.PENDING}) {
-            const auto &entry = extended.entries[left * extended.side + right];
+            const auto& entry = extended.entries[left * extended.side + right];
             EXPECT_EQ(entry.value, 1);
-            EXPECT_EQ(entry.first, problem.PENDING * child.side + problem.PENDING);
+            EXPECT_EQ(entry.first, problem.PENDING *child.side + problem.PENDING);
         }
     }
 }
@@ -198,7 +198,7 @@ TEST(BakerSliceTablesTest, ExtensionCanCertifyEitherOccurrenceOfAnOldHead) {
 // A separately defined adapter still receives the full boundary at each operation.
 TEST(BakerSliceTablesTest, CustomFullBoundaryAdapter) {
     struct CustomProblem : BakerIndependentSet {
-        mutable std::size_t evaluations = 0;
+        mutable NetworKit::count evaluations = 0;
         std::optional<Value> directValue(
             const PlanarGraphTools::PlanarEdgeIndex &original_edges,
             const BakerSliceBoundary &boundary,

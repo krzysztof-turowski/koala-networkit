@@ -12,8 +12,10 @@ class BodlaenderPlanarGraphDominatingSet final
       public BakerPlanarApproximationScheme<
           BodlaenderFixedTreewidthScheme, BodlaenderDominatingSet> {
  public:
+    /** Prepare the planar dominating set approximation for positive finite epsilon. */
     BodlaenderPlanarGraphDominatingSet(NetworKit::Graph &graph, double epsilon)
         : PlanarDominatingSet(graph), BakerPlanarApproximationScheme(graph, epsilon) {}
+    /** Compute an approximate dominating set. */
     void run() override;
 };
 }  // namespace Koala

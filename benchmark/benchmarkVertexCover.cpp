@@ -15,13 +15,13 @@
 #include "vertex_cover/planar/BodlaenderPlanarGraphVertexCover.hpp"
 
 template <typename T, typename... Args>
-int run_algorithm(NetworKit::Graph &graph, const Args &...args) {
+NetworKit::count run_algorithm(NetworKit::Graph &graph, const Args &...args) {
     if constexpr (std::derived_from<T, Koala::PlanarVertexCover>) {
         // TODO(codex): Check whether the graph is planar.
     }
     auto algorithm = T(graph, args...);
     algorithm.run();
-    const auto &vertex_cover = algorithm.getVertexCover();
+    const auto& vertex_cover = algorithm.getVertexCover();
     std::cout << vertex_cover.size() << " " << std::flush;
     algorithm.check();
     return vertex_cover.size();

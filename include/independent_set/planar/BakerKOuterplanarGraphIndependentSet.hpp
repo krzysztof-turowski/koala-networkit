@@ -18,9 +18,10 @@ class BakerKOuterplanarGraphIndependentSet final
     : public PlanarIndependentSet,
       public BakerKOuterplanarGraphScheme<BakerIndependentSet> {
  public:
+    /** Prepare the exact independent set solver for the supplied planar graph. */
     explicit BakerKOuterplanarGraphIndependentSet(const NetworKit::Graph &graph)
         : PlanarIndependentSet(graph),
-          BakerKOuterplanarGraphScheme<BakerIndependentSet>() { }
+          BakerKOuterplanarGraphScheme<BakerIndependentSet>() {}
 
     /**
      * Compute a maximum independent set.

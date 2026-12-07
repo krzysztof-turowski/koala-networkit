@@ -17,12 +17,13 @@ class BakerPlanarGraphVertexCover final
       public BakerPlanarApproximationScheme<
           BakerKOuterplanarGraphScheme, BakerVertexCover> {
  public:
+    /** Prepare the planar vertex cover approximation for positive finite epsilon. */
     BakerPlanarGraphVertexCover(
-            const NetworKit::Graph &graph, double epsilon)
+        const NetworKit::Graph &graph, double epsilon)
         : PlanarVertexCover(graph),
           BakerPlanarApproximationScheme<
               BakerKOuterplanarGraphScheme, BakerVertexCover>(
-                  graph, epsilon) { }
+                  graph, epsilon) {}
 
     /**
      * Compute a Baker planar approximation.

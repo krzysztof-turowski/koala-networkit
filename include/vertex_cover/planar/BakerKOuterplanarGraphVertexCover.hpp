@@ -15,11 +15,13 @@ class BakerKOuterplanarGraphVertexCover final
     : public PlanarVertexCover,
       public BakerKOuterplanarGraphScheme<BakerVertexCover> {
  public:
+    /** Prepare the exact vertex cover solver for the supplied planar graph. */
     explicit BakerKOuterplanarGraphVertexCover(
-            const NetworKit::Graph &graph)
+        const NetworKit::Graph &graph)
         : PlanarVertexCover(graph),
-          BakerKOuterplanarGraphScheme<BakerVertexCover>() { }
+          BakerKOuterplanarGraphScheme<BakerVertexCover>() {}
 
+    /** Compute a minimum vertex cover. */
     void run() override;
 };
 

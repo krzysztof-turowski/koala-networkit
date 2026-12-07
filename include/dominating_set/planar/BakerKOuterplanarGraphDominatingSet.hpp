@@ -15,11 +15,13 @@ class BakerKOuterplanarGraphDominatingSet final
     : public PlanarDominatingSet,
       public BakerKOuterplanarGraphScheme<BakerDominatingSet> {
  public:
+    /** Prepare the exact dominating set solver for the supplied planar graph. */
     explicit BakerKOuterplanarGraphDominatingSet(
-            NetworKit::Graph &graph)
+        NetworKit::Graph &graph)
         : PlanarDominatingSet(graph),
-          BakerKOuterplanarGraphScheme<BakerDominatingSet>() { }
+          BakerKOuterplanarGraphScheme<BakerDominatingSet>() {}
 
+    /** Compute a minimum dominating set. */
     void run() override;
 };
 

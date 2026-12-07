@@ -13,11 +13,15 @@ namespace Koala {
  */
 class KatsikarelisPlanarTreeDecomposition final : public Treewidth {
  public:
+    /** Construct the algorithm for the supplied undirected planar graph. */
     using Treewidth::Treewidth;
+    /** Use the supplied planar embedding of the graph to construct its decomposition. */
     KatsikarelisPlanarTreeDecomposition(
         const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding)
         : Treewidth(graph), embedding(embedding) {}
+    /** Construct a rooted tree decomposition of the input graph. */
     void run() override;
+    /** Return the input embedding depth after a successful run. */
     NetworKit::count getOuterplanarity() const {
         assureFinished();
         return outerplanarity;

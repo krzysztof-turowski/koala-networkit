@@ -8,24 +8,24 @@
 #include <stdexcept>
 #include <string>
 
-#include <benchmark/utils.hpp>
-#include <decomposition/KatsikarelisPlanarTreeDecomposition.hpp>
-#include <dominating_set/ExactDominatingSet.hpp>
-#include <dominating_set/PlanarDominatingSet.hpp>
-#include <dominating_set/planar/BakerKOuterplanarGraphDominatingSet.hpp>
-#include <dominating_set/planar/BakerPlanarGraphDominatingSet.hpp>
-#include <dominating_set/planar/BodlaenderFixedTreewidthDominatingSet.hpp>
-#include <dominating_set/planar/BodlaenderPlanarGraphDominatingSet.hpp>
-#include <set_cover/BranchAndReduceSetCover.hpp>
+#include "benchmark/utils.hpp"
+#include "decomposition/KatsikarelisPlanarTreeDecomposition.hpp"
+#include "dominating_set/ExactDominatingSet.hpp"
+#include "dominating_set/PlanarDominatingSet.hpp"
+#include "dominating_set/planar/BakerKOuterplanarGraphDominatingSet.hpp"
+#include "dominating_set/planar/BakerPlanarGraphDominatingSet.hpp"
+#include "dominating_set/planar/BodlaenderFixedTreewidthDominatingSet.hpp"
+#include "dominating_set/planar/BodlaenderPlanarGraphDominatingSet.hpp"
+#include "set_cover/BranchAndReduceSetCover.hpp"
 
 template <typename T, typename... Args>
-int run_algorithm(NetworKit::Graph &graph, const Args &...args) {
+NetworKit::count run_algorithm(NetworKit::Graph &graph, const Args &...args) {
     if constexpr (std::derived_from<T, Koala::PlanarDominatingSet>) {
         // TODO(codex): Check whether the graph is planar.
     }
     auto algorithm = T(graph, args...);
     algorithm.run();
-    const auto &dominating_set = algorithm.getDominatingSet();
+    const auto& dominating_set = algorithm.getDominatingSet();
     std::cout << dominating_set.size() << " " << std::flush;
     algorithm.check();
     return dominating_set.size();
@@ -50,16 +50,18 @@ std::map<std::string, Algorithm> ALGORITHM = {
 };
 
 void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsilon) {
-    std::set<int> dominating_sets;
+    std::set<NetworKit::count> dominating_sets;
     switch (algorithm) {
     case Algorithm::EXACT:
         dominating_sets.insert(run_algorithm<Koala::FominKratschWoegingerDominatingSet>(graph));
         dominating_sets.insert(run_algorithm<Koala::SchiermeyerDominatingSet>(graph));
         dominating_sets.insert(
             run_algorithm<Koala::BranchAndReduceDominatingSet<Koala::GrandoniSetCover>>(graph));
-        dominating_sets.insert(run_algorithm<
+        dominating_sets.insert(
+            run_algorithm<
             Koala::BranchAndReduceDominatingSet<Koala::FominGrandoniKratschSetCover>>(graph));
-        dominating_sets.insert(run_algorithm<
+        dominating_sets.insert(
+            run_algorithm<
             Koala::BranchAndReduceDominatingSet<Koala::RooijBodlaenderSetCover>>(graph));
         assert(dominating_sets.size() == 1);
         break;

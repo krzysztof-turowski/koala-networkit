@@ -6,21 +6,21 @@
 #include <set>
 #include <string>
 
-#include <benchmark/utils.hpp>
-#include <decomposition/KatsikarelisPlanarTreeDecomposition.hpp>
-#include <independent_set/ChordalIndependentSet.hpp>
-#include <independent_set/CographIndependentSet.hpp>
-#include <independent_set/IndependentSet.hpp>
-#include <independent_set/PlanarIndependentSet.hpp>
-#include <independent_set/planar/BakerKOuterplanarGraphIndependentSet.hpp>
-#include <independent_set/planar/BakerPlanarGraphIndependentSet.hpp>
-#include <independent_set/planar/BodlaenderFixedTreewidthIndependentSet.hpp>
-#include <independent_set/planar/BodlaenderPlanarGraphIndependentSet.hpp>
-#include <recognition/ChordalGraphRecognition.hpp>
-#include <recognition/CographRecognition.hpp>
+#include "benchmark/utils.hpp"
+#include "decomposition/KatsikarelisPlanarTreeDecomposition.hpp"
+#include "independent_set/ChordalIndependentSet.hpp"
+#include "independent_set/CographIndependentSet.hpp"
+#include "independent_set/IndependentSet.hpp"
+#include "independent_set/PlanarIndependentSet.hpp"
+#include "independent_set/planar/BakerKOuterplanarGraphIndependentSet.hpp"
+#include "independent_set/planar/BakerPlanarGraphIndependentSet.hpp"
+#include "independent_set/planar/BodlaenderFixedTreewidthIndependentSet.hpp"
+#include "independent_set/planar/BodlaenderPlanarGraphIndependentSet.hpp"
+#include "recognition/ChordalGraphRecognition.hpp"
+#include "recognition/CographRecognition.hpp"
 
 template <typename T, typename... Args>
-int run_algorithm(NetworKit::Graph &graph, const Args &...args) {
+NetworKit::count run_algorithm(NetworKit::Graph &graph, const Args &...args) {
     auto run = [](T &&algorithm) {
         algorithm.run();
         algorithm.check();
@@ -66,16 +66,17 @@ std::map<std::string, Algorithm> ALGORITHM = {
 
 NetworKit::Graph normalize_graph(NetworKit::Graph &G_directed) {
     NetworKit::Graph G = NetworKit::Graph(G_directed.numberOfNodes(), true, false);
-    G_directed.forEdges([&](NetworKit::node u, NetworKit::node v, NetworKit::edgeweight w) {
-        if (!G.hasEdge(u, v) && !G.hasEdge(v, u) && w > 0) {
-            G.addEdge(u, v);
-        }
-    });
+    G_directed.forEdges(
+        [&](NetworKit::node u, NetworKit::node v, NetworKit::edgeweight w) {
+            if (!G.hasEdge(u, v) && !G.hasEdge(v, u) && w > 0) {
+                G.addEdge(u, v);
+            }
+        });
     return G;
 }
 
 void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsilon) {
-    std::set<int> independent_sets;
+    std::set<NetworKit::count> independent_sets;
     switch (algorithm) {
     case Algorithm::EXACT:
         independent_sets.insert(run_algorithm<Koala::BruteForceIndependentSet>(graph));

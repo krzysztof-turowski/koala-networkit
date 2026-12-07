@@ -49,7 +49,7 @@ TEST(Treewidth, ValidationAndOwnership) {
     graph.addEdge(2, 2);
     const std::vector<TreeDecomposition::Bag> bags{{1, 0, 1}, {2, 1}, {3}};
     EXPECT_FALSE(TreeDecomposition().isValid(graph));
-    for (std::size_t root = 0; root < bags.size(); ++root) {
+    for (TreeDecomposition::BagId root = 0; root < bags.size(); ++root) {
         std::vector<TreeDecomposition::BagId> parents{root, 0, 0};
         parents[root] = root;
         TreeDecomposition td(bags, parents);
@@ -58,7 +58,7 @@ TEST(Treewidth, ValidationAndOwnership) {
         EXPECT_EQ(td.getBag(0), (TreeDecomposition::Bag{0, 1}));
         ASSERT_TRUE(td.isValid(graph));
         const auto owners = td.vertexOwners(graph);
-        std::vector<std::size_t> depth(bags.size(), bags.size());
+        std::vector<NetworKit::count> depth(bags.size(), bags.size());
         depth[root] = 0;
         for (auto i : td.getTopDownOrder()) {
             ASSERT_LT(depth[i], bags.size());
@@ -69,13 +69,14 @@ TEST(Treewidth, ValidationAndOwnership) {
         }
         for (auto [u, v] : graph.edgeRange()) {
             auto owner = td.edgeOwner(owners[u], owners[v]);
-            const auto &bag = td.getBag(owner);
+            const auto& bag = td.getBag(owner);
             EXPECT_TRUE(std::binary_search(bag.begin(), bag.end(), u));
             EXPECT_TRUE(std::binary_search(bag.begin(), bag.end(), v));
             if (owner != root) {
-                const auto &parent = td.getBag(td.getParent(owner));
-                EXPECT_FALSE(std::binary_search(parent.begin(), parent.end(), u)
-                             && std::binary_search(parent.begin(), parent.end(), v));
+                const auto& parent = td.getBag(td.getParent(owner));
+                EXPECT_FALSE(
+                    std::binary_search(parent.begin(), parent.end(), u)
+                    && std::binary_search(parent.begin(), parent.end(), v));
             }
         }
     }
@@ -94,7 +95,7 @@ TEST(Treewidth, ValidationAndOwnership) {
 TEST(Treewidth, EmptyAndLifecycle) {
     NetworKit::Graph graph;
     KatsikarelisPlanarTreeDecomposition algorithm(graph);
-    Treewidth &base = algorithm;
+    Treewidth& base = algorithm;
     EXPECT_THROW(algorithm.getOuterplanarity(), std::runtime_error);
     EXPECT_THROW(base.getTreewidthSize(), std::runtime_error);
     base.run();
@@ -102,7 +103,7 @@ TEST(Treewidth, EmptyAndLifecycle) {
     EXPECT_EQ(algorithm.getOuterplanarity(), 0u);
     EXPECT_EQ(base.getTreewidthSize(), -1);
     EXPECT_EQ(base.getTreeDecomposition().numberOfBags(), 1u);
-    for (int i = 0; i < 6; ++i) graph.addNode();
+    for (NetworKit::count i = 0; i < 6; ++i) graph.addNode();
     for (NetworKit::node u = 0; u < 3; ++u)
         for (NetworKit::node v = 3; v < 6; ++v) graph.addEdge(u, v);
     EXPECT_THROW(base.run(), std::invalid_argument);
@@ -112,13 +113,13 @@ TEST(Treewidth, EmptyAndLifecycle) {
 
 // Vertex bags come first in the expanded graph's numbering. Each forest edge has a
 // subdivision bag between its endpoints, even after the expanded vertices are contracted.
-static void checkStrippingForest(
+static void check_stripping_forest(
     const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding,
     const TreeDecomposition &td, NetworKit::count k) {
     const auto n = graph.numberOfNodes();
     std::vector<std::vector<NetworKit::node>> forest(n);
-    std::size_t forest_edges = 0;
-    for (std::size_t i = n; i < td.numberOfBags(); ++i) {
+    NetworKit::count forest_edges = 0;
+    for (TreeDecomposition::BagId i = n; i < td.numberOfBags(); ++i) {
         if (i == td.getRoot()) continue;  // Empty connector for disconnected graphs.
         ++forest_edges;
         auto a = td.getParent(i);
@@ -132,13 +133,13 @@ static void checkStrippingForest(
     PlanarGraphTools::PlaneMap map(graph, embedding);
     PlanarGraphTools::Faces faces(map.next);
     auto distances = PlanarGraphTools::computeFaceStrippingNumbers(map);
-    std::vector<std::vector<std::size_t>> removal(n, std::vector<std::size_t>(n));
-    for (std::size_t d = 0; d < map.next.size(); ++d)
+    std::vector<std::vector<NetworKit::count>> removal(n, std::vector<NetworKit::count>(n));
+    for (PlanarGraphTools::Dart d = 0; d < map.next.size(); ++d)
         removal[map.tail[d]][map.tail[d ^ 1]] =
             1 + std::min(distances[faces.face[d]], distances[faces.face[d ^ 1]]);
-    std::size_t visits = 0, er = 0, vr = 0;
-    std::vector<std::vector<std::size_t>> cycles(n, std::vector<std::size_t>(n));
-    std::vector<std::size_t> atVertex(n);
+    NetworKit::count visits = 0, er = 0, vr = 0;
+    std::vector<std::vector<NetworKit::count>> cycles(n, std::vector<NetworKit::count>(n));
+    std::vector<NetworKit::count> at_vertex(n);
     for (auto [u, v] : graph.edgeRange()) {
         auto round = removal[u][v];
         std::vector<NetworKit::node> parent(n, NetworKit::none), queue{u};
@@ -154,10 +155,10 @@ static void checkStrippingForest(
         if (parent[v] == u) continue;
         for (auto x = v; x != u; x = parent[x]) {
             ++visits;
-            vr = std::max(vr, ++atVertex[x]);
+            vr = std::max(vr, ++at_vertex[x]);
             er = std::max(er, ++cycles[std::min(x, parent[x])][std::max(x, parent[x])]);
         }
-        vr = std::max(vr, ++atVertex[u]);
+        vr = std::max(vr, ++at_vertex[u]);
     }
     EXPECT_LE(visits, 2 * k * forest_edges);
     EXPECT_LE(vr, 3 * k - 1);
@@ -165,7 +166,7 @@ static void checkStrippingForest(
 }
 
 TEST(Treewidth, WheelsGridsAndPathExpansion) {
-    for (NetworKit::node size = 3; size <= 9; ++size) {
+    for (NetworKit::count size = 3; size <= 9; ++size) {
         NetworKit::Graph graph(size * size + 2);
         for (NetworKit::node u = 0; u < size * size; ++u) {
             if (u % size) graph.addEdge(u, u - 1);
@@ -178,27 +179,27 @@ TEST(Treewidth, WheelsGridsAndPathExpansion) {
         auto depth = PlanarGraphTools::computeLayers(expanded.graph, expanded.embedding).depth;
         EXPECT_LE(depth, layers.depth);
         for (auto x : expanded.graph.nodeRange()) EXPECT_LE(expanded.graph.degree(x), 3u);
-        std::size_t fiberEdges = 0;
+        NetworKit::count fiber_edges = 0;
         for (auto [x, y] : expanded.graph.edgeRange()) {
             auto u = expanded.originalOf[x], v = expanded.originalOf[y];
             if (u == v) {
-                ++fiberEdges;
+                ++fiber_edges;
                 EXPECT_EQ(std::max(x, y) - std::min(x, y), 1u);
             } else {
                 EXPECT_TRUE(graph.hasEdge(u, v));
             }
         }
-        EXPECT_EQ(fiberEdges, expanded.graph.numberOfNodes() - graph.numberOfNodes());
-        EXPECT_EQ(expanded.graph.numberOfEdges() - fiberEdges, graph.numberOfEdges() - 1);
+        EXPECT_EQ(fiber_edges, expanded.graph.numberOfNodes() - graph.numberOfNodes());
+        EXPECT_EQ(expanded.graph.numberOfEdges() - fiber_edges, graph.numberOfEdges() - 1);
         KatsikarelisPlanarTreeDecomposition constructor(graph, layers.embedding);
         constructor.run();
         constructor.check();
-        const auto &td = constructor.getTreeDecomposition();
+        const auto& td = constructor.getTreeDecomposition();
         EXPECT_EQ(constructor.getOuterplanarity(), layers.depth);
-        EXPECT_LE(td.width(), 3 * static_cast<int>(layers.depth) - 1);
+        EXPECT_LE(td.width(), 3 * static_cast<std::ptrdiff_t>(layers.depth) - 1);
         EXPECT_LE(td.numberOfBags(), 2 * expanded.graph.numberOfNodes() + 1);
         if (layers.depth > 1)
-            checkStrippingForest(expanded.graph, expanded.embedding, td, layers.depth);
+            check_stripping_forest(expanded.graph, expanded.embedding, td, layers.depth);
     }
 }
 
@@ -220,7 +221,7 @@ TEST(Treewidth, OuterplaneEliminationAndExplicitExterior) {
     PlanarGraphTools::PlaneMap map(fan, layers.embedding);
     PlanarGraphTools::Faces faces(map.next);
     auto outside = layers.embedding;
-    for (auto &walk : faces.walks) {
+    for (auto& walk : faces.walks) {
         if (walk.size() != 3) continue;
         auto d = walk.front();
         outside.exterior = {{map.tail[d], map.tail[d ^ 1]}, {82, 82}};
@@ -248,7 +249,7 @@ TEST(Treewidth, FaceDistanceAndStrippingDifferAtHighDegree) {
     auto e = PlanarGraphTools::computeEmbedding(fan);
     PlanarGraphTools::PlaneMap map(fan, e);
     PlanarGraphTools::Faces faces(map.next);
-    for (auto &w : faces.walks)
+    for (auto& w : faces.walks)
         if (w.size() == 3) {
             e.exterior = {{map.tail[w[0]], map.tail[w[0] ^ 1]}};
             break;
@@ -259,11 +260,11 @@ TEST(Treewidth, FaceDistanceAndStrippingDifferAtHighDegree) {
     EXPECT_NE(vertex, dual);
     // Independent synchronous deletion: absorb a face once a current boundary edge touches it.
     std::vector<bool> reached(dual.size());
-    for (std::size_t d = 0; d < specified.next.size(); ++d)
+    for (PlanarGraphTools::Dart d = 0; d < specified.next.size(); ++d)
         if (specified.exterior[d]) reached[faces.face[d]] = true;
-    for (std::size_t round = 0; round < dual.size(); ++round) {
+    for (NetworKit::count round = 0; round < dual.size(); ++round) {
         auto next = reached;
-        for (std::size_t f = 0; f < reached.size(); ++f) {
+        for (NetworKit::index f = 0; f < reached.size(); ++f) {
             ASSERT_EQ(reached[f], dual[f] <= round);
             if (reached[f])
                 for (auto d : faces.walks[f]) next[faces.face[d ^ 1]] = true;
@@ -276,8 +277,8 @@ TEST(Treewidth, EachStrippingRoundIsMaximalAndRememberNumbersAreBounded) {
     // Concentric square rings with alternating spokes. All degrees are at most three,
     // so bag IDs of the subdivided forest can be read on the original geometry.
     NetworKit::Graph graph(32);
-    for (NetworKit::node level = 0; level < 8; ++level) {
-        for (NetworKit::node j = 0; j < 4; ++j) {
+    for (NetworKit::count level = 0; level < 8; ++level) {
+        for (NetworKit::index j = 0; j < 4; ++j) {
             graph.addEdge(4 * level + j, 4 * level + (j + 1) % 4);
             if (level && (level + j) % 2 == 0)
                 graph.addEdge(4 * level + j, 4 * (level - 1) + j);
@@ -286,7 +287,7 @@ TEST(Treewidth, EachStrippingRoundIsMaximalAndRememberNumbersAreBounded) {
     auto embedding = PlanarGraphTools::computeEmbedding(graph);
     PlanarGraphTools::PlaneMap initial(graph, embedding);
     PlanarGraphTools::Faces faces(initial.next);
-    for (auto &w : faces.walks) {
+    for (auto& w : faces.walks) {
         if (w.size() != 4) continue;
         embedding.exterior = {{initial.tail[w[0]], initial.tail[w[0] ^ 1]}};
         break;
@@ -295,7 +296,7 @@ TEST(Treewidth, EachStrippingRoundIsMaximalAndRememberNumbersAreBounded) {
     solver.run();
     solver.check();
     ASSERT_GE(solver.getOuterplanarity(), 2u);
-    checkStrippingForest(
+    check_stripping_forest(
         graph, embedding, solver.getTreeDecomposition(), solver.getOuterplanarity());
 }
 
@@ -305,8 +306,8 @@ TEST(Treewidth, DegreeReductionContractsAndCycleExteriorAmbiguity) {
     for (NetworKit::node v = 2; v < 17; ++v) star.addEdge(0, v, v + 1);
     auto cycles = PlanarGraphTools::convertToMaxDegree3ByCycles(star);
     EXPECT_FALSE(cycles.hasNode(1));
-    std::size_t synthetic = 0;
-    for (const auto &edge : cycles.edgeWeightRange()) {
+    NetworKit::count synthetic = 0;
+    for (const auto& edge : cycles.edgeWeightRange()) {
         if (!edge.weight) {
             ++synthetic;
         } else {
@@ -329,7 +330,7 @@ TEST(Treewidth, DegreeReductionContractsAndCycleExteriorAmbiguity) {
     PlanarGraphTools::PlaneMap left(triangle, embedding);
     embedding.exterior = {{1, 0}};
     PlanarGraphTools::PlaneMap right(triangle, embedding);
-    for (std::size_t i = 0; i < left.next.size(); ++i)
+    for (PlanarGraphTools::Dart i = 0; i < left.next.size(); ++i)
         EXPECT_NE(left.exterior[i], right.exterior[i]);
     EXPECT_EQ(PlanarGraphTools::computeLayers(triangle, embedding, {0, 1, 2}).depth, 1u);
     EXPECT_THROW(
