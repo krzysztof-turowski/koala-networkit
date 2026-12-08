@@ -9,16 +9,25 @@
 namespace Koala {
 
 /**
- * Exact maximum independent set algorithm for k-outerplanar graphs.
+ * @ingroup independent_set
+ * Exact maximum independent set on a k-outerplanar embedding.
  *
- * The planar embedding, levels, fake triangulation edges, Baker forest, and
- * boundary-state dynamic program are constructed when run() is called.
+ * Reject a slice assignment when both endpoints of an original edge are selected.
+ * The solver reconstructs an optimum from the face-tree root tables.
+ *
+ * @see B. S. Baker, "Approximation Algorithms for NP-Complete Problems on Planar Graphs",
+ *      Journal of the ACM, 1994.
+ *      https://doi.org/10.1145/174644.174650
  */
 class BakerKOuterplanarIndependentSet final
     : public PlanarIndependentSet,
       public BakerKOuterplanarScheme<BakerIndependentSet> {
  public:
-    /** Prepare the exact independent set solver for the supplied planar graph. */
+    /**
+     * Prepare the exact independent set solver.
+     *
+     * @param graph Undirected planar graph (copied).
+     */
     explicit BakerKOuterplanarIndependentSet(const NetworKit::Graph &graph)
         : PlanarIndependentSet(graph),
           BakerKOuterplanarScheme<BakerIndependentSet>() {}

@@ -16,27 +16,27 @@ namespace Koala {
 
 /**
  * @ingroup dominating_set
- * The base class for the dominating set algorithms.
+ * Base class for dominating set algorithms.
  *
+ * Every vertex must belong to the returned set or have a neighbor in it.
+ * The algorithm owns its input graph and exposes the selected vertices after run().
  */
 class DominatingSet : public NetworKit::Algorithm {
  public:
     /**
-     * Construct the dominating set algorithm with an owned copy of the input graph.
+     * Copy the graph for the dominating-set algorithm.
      *
      * @param graph The input graph.
      */
     explicit DominatingSet(NetworKit::Graph &graph);
 
     /**
-     * Return the dominating set found by the algorithm.
-     *
-     * @return a set with vertices in the dominating set.
+     * @return The computed dominating set.
      */
     const std::set<NetworKit::node>& getDominatingSet() const;
 
     /**
-     * Verify the result found by the algorithm.
+     * Assert that the set dominates every vertex.
      */
     void check() const;
 

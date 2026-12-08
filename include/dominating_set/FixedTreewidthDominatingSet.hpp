@@ -4,13 +4,30 @@
 #include "dominating_set/DominatingSet.hpp"
 
 namespace Koala {
-/** Exact DominatingSet via Bodlaender ECC on a caller-supplied tree decomposition. */
+
+/**
+ * @ingroup dominating_set
+ * Exact minimum dominating set on a supplied tree decomposition.
+ *
+ * Each vertex names a dominator in its closed neighborhood. Each edge checks whether an
+ * endpoint named by its neighbor selects itself. Bag assignment counts depend on vertex degrees.
+ * Table 1 of the paper gives a polynomial ECC bound for dominating set at fixed treewidth.
+ *
+ * @see H. L. Bodlaender, "Dynamic Programming on Graphs with Bounded Treewidth", ICALP, 1988.
+ *      https://doi.org/10.1007/3-540-19488-6_110
+ */
 class BodlaenderFixedTreewidthDominatingSet final : public DominatingSet {
  public:
-    /** Prepare to compute a minimum dominating set on the supplied tree decomposition. */
+    /**
+     * Prepare the exact dominating set solver.
+     *
+     * @param graph Undirected graph (copied).
+     * @param decomposition Valid tree decomposition of graph (copied).
+     */
     BodlaenderFixedTreewidthDominatingSet(
         NetworKit::Graph &graph, const TreeDecomposition &decomposition)
         : DominatingSet(graph), decomposition(decomposition) {}
+
     /** Compute a minimum dominating set. */
     void run() override;
 

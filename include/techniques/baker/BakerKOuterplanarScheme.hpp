@@ -17,7 +17,12 @@
 
 namespace Koala {
 
-/** Immutable B1–B2 path. Prepending one occurrence shares the entire lower path. */
+/**
+ * One side of a slice boundary as defined by Baker's B1 and B2.
+ *
+ * Occurrences run from the innermost level towards the exterior. Prepending an occurrence
+ * shares the entire existing suffix, including at a cutpoint visited by multiple slices.
+ */
 class BakerBoundaryPath {
     static constexpr auto end_index = NetworKit::none;
     struct Link {
@@ -31,9 +36,13 @@ class BakerBoundaryPath {
  public:
     /** Create an empty suffix whose descendants share one append-only array of links. */
     static BakerBoundaryPath sharedRoot();
+
     /**
-     * Return a path headed by vertex, sharing this suffix. Takes amortized constant time.
-     * Synchronize concurrent access to the shared links while prepending.
+     * Prepend one occurrence in amortized constant time.
+     *
+     * @param vertex Vertex at the new innermost level.
+     * @return A path with the new head and this path as its suffix.
+     * @note Synchronize concurrent access to the shared links while prepending.
      */
     BakerBoundaryPath prepend(NetworKit::node vertex) const;
 
@@ -52,47 +61,58 @@ class BakerBoundaryPath {
 
         /** Construct a singular iterator. */
         Iterator() = default;
-        /** Return the vertex at this occurrence. The iterator must be dereferenceable. */
+
+        /** Return the vertex at the current occurrence. */
         value_type operator*() const noexcept { return (*storage)[index].vertex; }
+
         /** Advance to the next occurrence and return this iterator. */
         Iterator& operator++() noexcept {
             index = (*storage)[index].next;
             return *this;
         }
+
         /** Advance to the next occurrence and return the previous iterator. */
         Iterator operator++(int) noexcept {
             auto previous = *this;
             ++*this;
             return previous;
         }
+
         /** Return whether both iterators denote the same position. */
         bool operator==(const Iterator&) const = default;
     };
 
-    /** Return an iterator to the first occurrence, or end() for an empty path. */
+    /** Return an iterator to the first occurrence. */
     Iterator begin() const noexcept { return {storage, head}; }
+
     /** Return the past-the-end iterator. */
     Iterator end() const noexcept { return {storage, end_index}; }
+
     /** Return the number of vertex occurrences on the path. */
     NetworKit::count size() const noexcept { return length; }
+
     /** Return whether the path contains no occurrences. */
     bool empty() const noexcept { return length == 0; }
+
     /** Return the innermost vertex. The path must be nonempty. */
     NetworKit::node front() const { return *begin(); }
+
     /**
-     * Return occurrence i in linear time. The index must be less than size().
-     * DP tables materialize the path once for random access.
+     * Return occurrence i in linear time. Requires i < size().
      */
     NetworKit::node operator[](NetworKit::index i) const { return *std::next(begin(), i); }
+
     /** Return whether the paths contain the same ordered vertex occurrences. */
     bool operator==(const BakerBoundaryPath &other) const {
         return size() == other.size() && std::equal(begin(), end(), other.begin());
     }
+
     /** Return whether removing the first occurrence leaves the given shared suffix. */
     bool hasTail(const BakerBoundaryPath &tail) const {
         return length == tail.length + 1
             && (tail.empty() || (storage == tail.storage && (*storage)[head].next == tail.head));
     }
+
     /** Materialize the path in traversal order. */
     std::vector<NetworKit::node> nodes() const { return {begin(), end()}; }
 };
@@ -100,8 +120,10 @@ class BakerBoundaryPath {
 /** One occurrence per layer on either side, innermost first (B1–B2). */
 struct BakerSliceBoundary {
     std::vector<NetworKit::node> left, right;
+
     /** Return the number of vertex occurrences on both boundary sides. */
     NetworKit::count size() const { return left.size() + right.size(); }
+
     /** Return occurrence i, indexing the left side first. Requires i < size(). */
     NetworKit::node operator[](NetworKit::index i) const {
         return i < left.size() ? left[i] : right[i - left.size()];
@@ -110,6 +132,7 @@ struct BakerSliceBoundary {
 
 /** Reason an auxiliary edge was introduced into the embedding. */
 enum class BakerFakeEdgeType { BRIDGE_COPY, CONNECTIVITY, TRIANGULATION };
+
 /** Endpoints and construction role of an auxiliary edge. */
 struct BakerFakeEdge {
     NetworKit::node u, v;
@@ -118,15 +141,19 @@ struct BakerFakeEdge {
 
 /** Distinguishes a face, an exterior edge occurrence, and an isolated component vertex. */
 enum class BakerFaceTreeVertexType { FACE, EXTERIOR_EDGE, SINGLETON };
+
 /** Persistent left and right boundary paths of a face-tree vertex. */
 struct BakerFaceBoundary {
     BakerBoundaryPath left, right;
+
     /** Return the number of vertex occurrences on both boundary sides. */
     NetworKit::count size() const { return left.size() + right.size(); }
+
     /** Return occurrence i, indexing the left side first. Requires i < size(). */
     NetworKit::node operator[](NetworKit::index i) const {
         return i < left.size() ? left[i] : right[i - left.size()];
     }
+
     /** Materialize both sides in innermost-first order. */
     BakerSliceBoundary nodes() const { return {left.nodes(), right.nodes()}; }
 };
@@ -152,7 +179,13 @@ struct BakerFaceTree {
     NetworKit::index root = 0;
     std::optional<NetworKit::index> enclosingTree, enclosingVertex;
 
-    /** B2 cut between consecutive children, including the final right boundary. */
+    /**
+     * Locate a B2 cut in the ordered children of an enclosing face.
+     *
+     * @param face Face-tree vertex with at least one child.
+     * @param index Child position, or the child count for the final right boundary.
+     * @return The left boundary of that child, or the right boundary of the last child.
+     */
     const BakerBoundaryPath& cut(NetworKit::index face, NetworKit::index index) const {
         const auto& children = vertices[face].children;
         return index == children.size() ? vertices[children.back()].boundary.right
@@ -162,8 +195,10 @@ struct BakerFaceTree {
 
 /** Ordered component trees, peeling levels, and auxiliary edges of the Baker embedding. */
 struct BakerForest {
+
     /** Construct an empty forest. */
     BakerForest() = default;
+
     /** Initialize the forest depth from the supplied vertex levels. */
     explicit BakerForest(std::vector<NetworKit::count> layer_numbers)
         : levels(std::move(layer_numbers)),
@@ -175,10 +210,12 @@ struct BakerForest {
     PlanarGraphTools::PlaneEmbedding embedding;
     std::vector<BakerFakeEdge> fakeEdges;
 
-    /** Return the maximum vertex peeling level, or zero for an empty graph. */
+    /** Return the number of peeling levels. */
     NetworKit::count outerplanarity() const { return depth; }
+
     /** Return the maximum number of boundary occurrences over all slices. */
     NetworKit::count width() const;
+
     /** Check that each side has one occurrence per level and shares its prescribed lower cut. */
     bool hasTwoKBoundaryBound() const;
 
@@ -186,19 +223,51 @@ struct BakerForest {
     NetworKit::count depth = 0;
 };
 
-/** Compute the original rotation and vertex peeling levels without building face trees. */
+/**
+ * Peel the graph from its computed exterior faces.
+ *
+ * @param graph Undirected planar graph without parallel edges.
+ * @return The embedding and peeling levels, with no face trees.
+ */
 BakerForest buildBakerLayers(const NetworKit::Graph &graph);
 
-/** Build the ordered face trees, bridge copies, interlevel triangulations, and slice boundaries. */
+/**
+ * Construct the Baker forest from a computed embedding.
+ *
+ * @param graph Undirected planar graph without parallel edges.
+ * @return The ordered face trees, auxiliary edges, and slice boundaries.
+ */
 BakerForest buildBakerForest(const NetworKit::Graph &graph);
-/** Select the exterior by its vertex set in each connected component. */
+
+/**
+ * Construct the ordered face trees and their slice boundaries.
+ *
+ * @param graph Undirected planar graph without parallel edges.
+ * @param outer_face_vertices Vertices of the exterior face in each component.
+ * @return The Baker forest for the chosen exterior faces.
+ */
 BakerForest buildBakerForest(
     const NetworKit::Graph &graph,
     const std::vector<NetworKit::node> &outer_face_vertices);
-/** Construct the face trees and slice boundaries for the supplied embedding. */
+
+/**
+ * Construct the ordered face trees and their slice boundaries.
+ *
+ * @param graph Undirected planar graph without parallel edges.
+ * @param embedding Rotation system and exterior incidences for graph.
+ * @return The Baker forest for the chosen exterior faces.
+ */
 BakerForest buildBakerForest(
     const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding);
-/** Restrict both the rotation system and the exterior face in each component. */
+
+/**
+ * Construct the ordered face trees and their slice boundaries.
+ *
+ * @param graph Undirected planar graph without parallel edges.
+ * @param embedding Rotation system and exterior incidences for graph.
+ * @param outer_face_vertices Vertices of the exterior face in each component.
+ * @return The Baker forest for the chosen exterior faces.
+ */
 BakerForest buildBakerForest(
     const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding,
     const std::vector<NetworKit::node> &outer_face_vertices);
@@ -206,6 +275,7 @@ BakerForest buildBakerForest(
 /** Square dynamic programming table indexed by the left and right boundary assignments. */
 template <class Value>
 struct BakerSliceTable {
+
     /** Objective value and child entry indices used for reconstruction. */
     struct Entry {
         Value value;
@@ -635,63 +705,129 @@ class BakerSliceProgram {
         }
     }
 };
+
 /**
  * Exact finite-state optimization on Baker's ordered slices (Sections 3 and 4).
- * Problem::isSelectedState(state) must identify selected vertices. Reconstruction inserts
- * each selected vertex once into Problem::Solution, in graph node order.
- * An adapter can implement create, adjust and extend as table operations or supply
- * the full-boundary transitions used by BakerSliceOperations.
- * Instances cannot be copied or moved.
- * Accepts undirected planar graphs. Loops constrain the optimization only.
- * Parallel input edges are unsupported. The embedding depth k is measured from
- * one prescribed face per component, or from a longest face by default.
  *
- * Face-tree boundary paths use O(n) links. At level h the built-in operations take
- * O(r^(2h) + h r^(h+1)) for create and O(r^(2h)) for adjust, extend and contract.
- * For the supplied r-state adapters, a component with k levels uses O(n r^(3k)) time
- * and O(n r^(2k)) space. Input-ID-indexed arrays additionally cost O(upperNodeIdBound()).
+ * The solver accepts undirected planar graphs without parallel edges. Loops constrain the
+ * optimization but do not enter the rotation. Peeling starts at one prescribed face per
+ * component, or a longest face by default. A graph bound at construction is copied. The solver
+ * cannot be copied or moved.
+ *
+ * For the built-in adapters with \f$r\f$ states, create at level \f$h\f$ takes
+ * \f$O(r^{2h}+h r^{h+1})\f$ time. Adjust, extend, and contract take \f$O(r^{2h})\f$ each.
+ * On an \f$n\f$-vertex component of depth \f$k\f$, the total is \f$O(n r^{3k})\f$ time and
+ * \f$O(n r^{2k})\f$ space. Boundary paths share \f$O(n)\f$ links. ID-indexed arrays also
+ * require space proportional to upperNodeIdBound().
+ *
+ * @note Figure 13 can pick the wrong dividing point on a closed face walk. The incident
+ * triangle corner identifies the correct occurrence.
+ *
+ * @tparam Problem Supplies the objective, boundary transitions, and isSelectedState().
+ *         Reconstruction inserts each selected vertex once into Problem::Solution in graph
+ *         node order. Adapters may implement create, adjust, and extend directly or supply
+ *         the full-boundary transitions used by BakerSliceOperations.
+ *
+ * @see B. S. Baker, "Approximation Algorithms for NP-Complete Problems on Planar Graphs",
+ *      Journal of the ACM, 1994.
+ *      https://doi.org/10.1145/174644.174650
  */
 template <class Problem>
 class BakerKOuterplanarScheme {
  public:
     /** Construct an unbound exact solver. */
     BakerKOuterplanarScheme() = default;
-    /** Store a snapshot of the graph for subsequent calls to solve(). */
+
+    /**
+     * Copy the graph for solve().
+     *
+     * @param graph Undirected planar graph without parallel edges.
+     */
     explicit BakerKOuterplanarScheme(const NetworKit::Graph &graph) : input(graph) {}
-    /** Construct an unbound exact solver with the supplied problem adapter. */
+
+    /**
+     * Construct an unbound solver.
+     *
+     * @param p Problem adapter to store.
+     */
     explicit BakerKOuterplanarScheme(Problem p) : problem(std::move(p)) {}
-    /** Store a graph snapshot and the supplied problem adapter. */
+
+    /**
+     * Bind a graph snapshot and its problem adapter.
+     *
+     * @param graph Undirected planar graph without parallel edges.
+     * @param p Problem adapter to store.
+     */
     BakerKOuterplanarScheme(const NetworKit::Graph &graph, Problem p)
         : input(graph), problem(std::move(p)) {}
 
-    /** Return an optimal solution for the graph bound at construction. */
+    /**
+     * Solve the stored graph snapshot.
+     *
+     * @return An optimal solution in original vertex IDs.
+     * @throws std::logic_error If the solver was constructed without a graph.
+     */
     typename Problem::Solution solve() {
         if (!input) throw std::logic_error("Baker solve requires a graph");
         return solve(*input);
     }
-    /** Compute an embedding of the supplied planar graph and return an optimal solution. */
+
+    /**
+     * Compute a planar embedding and solve on its ordered slices.
+     *
+     * @param graph Undirected planar graph without parallel edges.
+     * @return An optimal solution in original vertex IDs.
+     */
     typename Problem::Solution solve(const NetworKit::Graph &graph) {
         return evaluate(graph, buildBakerForest(graph));
     }
-    /** Return an optimal solution using the prescribed exterior vertices. */
+
+    /**
+     * Solve using the given exterior vertices.
+     *
+     * @param graph Undirected planar graph without parallel edges.
+     * @param outer Vertices of the chosen exterior face in each component.
+     * @return An optimal solution in original vertex IDs.
+     */
     typename Problem::Solution solve(
         const NetworKit::Graph &graph, const std::vector<NetworKit::node> &outer) {
         return evaluate(graph, buildBakerForest(graph, outer));
     }
-    /** Return an optimal solution using the prescribed exterior vertices. */
+
+    /**
+     * Solve using the given rotation and exterior vertices.
+     *
+     * @param graph Undirected planar graph without parallel edges.
+     * @param embedding Rotation system and exterior incidences for graph.
+     * @param outer Vertices of the chosen exterior face in each component.
+     * @return An optimal solution in original vertex IDs.
+     */
     typename Problem::Solution solve(
         const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding,
         const std::vector<NetworKit::node> &outer) {
         return evaluate(graph, buildBakerForest(graph, embedding, outer));
     }
-    /** Return an optimal solution using the supplied planar embedding. */
+
+    /**
+     * Solve using the given embedding.
+     *
+     * @param graph Undirected planar graph without parallel edges.
+     * @param embedding Rotation system and exterior incidences for graph.
+     * @return An optimal solution in original vertex IDs.
+     */
     typename Problem::Solution solve(
         const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding) {
         return evaluate(graph, buildBakerForest(graph, embedding));
     }
-    /** Return the depth of the stored Baker forest. */
+
+    /**
+     * @return The number of peeling levels in the stored forest.
+     */
     NetworKit::count getOuterplanarity() const { return forest.outerplanarity(); }
-    /** Return the forest stored by the exact solver. */
+
+    /**
+     * @return The stored face trees and slice boundaries, replaced by the next evaluation.
+     */
     const BakerForest& getBakerForest() const { return forest; }
 
  private:

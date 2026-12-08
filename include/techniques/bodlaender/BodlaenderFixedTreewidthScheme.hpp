@@ -13,14 +13,36 @@
 
 namespace Koala {
 
-/** Bodlaender (ICALP 1988), Definition 2.7 and Section 3, applied to original edges. */
+/**
+ * Exact optimization by edge condition composition (ECC), Definition 2.7 and Section 3.
+ *
+ * Each original edge is evaluated in the highest bag containing its endpoints. Child tables
+ * are joined on common labels, retaining the best objective for each aggregate constraint
+ * value. Backtracking from an accepting root entry recovers the optimal labeling.
+ * The supplied-decomposition overload accepts undirected graphs without parallel edges.
+ * Embedding overloads first construct a decomposition of the planar input.
+ *
+ * @tparam Problem Supplies label domains, constraint and objective monoids, and acceptance.
+ *         The sizes of the label domains help determine the cost of a bag table.
+ *
+ * @see H. L. Bodlaender, "Dynamic Programming on Graphs with Bounded Treewidth", ICALP, 1988.
+ *      https://doi.org/10.1007/3-540-19488-6_110
+ */
 template <class Problem>
 class BodlaenderFixedTreewidthScheme {
     using Cost = typename Problem::ObjectiveMonoid::Value;
     using TreeDecompositionAlgorithm = KatsikarelisPlanarTreeDecomposition;
 
  public:
-    /** Optimal edge and vertex labels together with their aggregate constraints and objective. */
+
+    /**
+     * An optimal labeling, its aggregate constraints, and its objective value.
+     *
+     * vertexLabels is indexed by original vertex ID, with absent IDs left empty. edgeLabels[i]
+     * labels the original edge edges[i]. These indices refer to the solver's edge enumeration.
+     * The objective aggregates edge contributions. For the built-in cardinality problems,
+     * selected isolates appear in the solution and contribute zero to this field.
+     */
     struct Result {
         std::vector<std::optional<typename Problem::VertexLabel>> vertexLabels;
         std::vector<std::pair<NetworKit::node, NetworKit::node>> edges;
@@ -31,10 +53,22 @@ class BodlaenderFixedTreewidthScheme {
 
     /** Use the default edge condition adapter. */
     BodlaenderFixedTreewidthScheme() = default;
-    /** Use the supplied edge condition adapter. */
+
+    /**
+     * Use a configured edge condition composition.
+     *
+     * @param problem Problem adapter to store.
+     */
     explicit BodlaenderFixedTreewidthScheme(Problem problem) : problem(std::move(problem)) {}
 
-    /** Return an optimal labeling of the graph using the supplied valid tree decomposition. */
+    /**
+     * Optimize over feasible vertex and edge labelings.
+     *
+     * @param graph Undirected graph without parallel edges.
+     * @param td Rooted tree decomposition valid for graph.
+     * @return The optimal labels, aggregate constraints, and objective.
+     * @throws std::runtime_error If no feasible labeling exists.
+     */
     Result solveECC(const NetworKit::Graph &graph, const TreeDecomposition &td) {
         finished = false;
         outer.reset();
@@ -47,11 +81,24 @@ class BodlaenderFixedTreewidthScheme {
         return result;
     }
 
-    /** Return an optimal solution using the supplied tree decomposition. */
+    /**
+     * Extract a problem solution from the optimal labeling.
+     *
+     * @param graph Undirected graph without parallel edges.
+     * @param td Rooted tree decomposition valid for graph.
+     * @return The solution decoded by the problem adapter.
+     */
     typename Problem::Solution solve(const NetworKit::Graph &graph, const TreeDecomposition &td) {
         return extract(graph, solveECC(graph, td));
     }
-    /** Return an optimal solution using the supplied planar embedding. */
+
+    /**
+     * Construct a tree decomposition from the supplied embedding.
+     *
+     * @param graph Undirected planar graph without parallel edges.
+     * @param embedding Rotation system and exterior incidences for graph.
+     * @return The solution decoded by the problem adapter.
+     */
     typename Problem::Solution solve(
         const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding) {
         finished = false;
@@ -62,7 +109,15 @@ class BodlaenderFixedTreewidthScheme {
         outer = constructor.getOuterplanarity();
         return solution;
     }
-    /** Return an optimal solution using the prescribed exterior vertices. */
+
+    /**
+     * Construct a tree decomposition from the rotation and prescribed exterior vertices.
+     *
+     * @param graph Undirected planar graph without parallel edges.
+     * @param embedding Rotation system and exterior incidences for graph.
+     * @param outer_face Vertices of the chosen exterior face in each component.
+     * @return The solution decoded by the problem adapter.
+     */
     typename Problem::Solution solve(
         const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding,
         const std::vector<NetworKit::node> &outer_face) {
@@ -71,12 +126,20 @@ class BodlaenderFixedTreewidthScheme {
         return solve(
             graph, PlanarGraphTools::computeLayers(graph, embedding, outer_face).embedding);
     }
-    /** Return the rooted decomposition from the most recent successful solve. */
+
+    /**
+     * @return The decomposition used by the last solve.
+     * @throws std::runtime_error If no completed decomposition is available.
+     */
     const TreeDecomposition& getTreeDecomposition() const {
         if (!finished) throw std::runtime_error("No completed ECC decomposition");
         return decomposition;
     }
-    /** Return the peeling depth after a successful solve with an embedding. */
+
+    /**
+     * @return The peeling depth of the last embedded solve.
+     * @throws std::runtime_error If the last solve did not complete with an embedding.
+     */
     NetworKit::count getOuterplanarity() const {
         if (!outer) throw std::runtime_error("Outerplanarity requires a completed embedded solve");
         return *outer;

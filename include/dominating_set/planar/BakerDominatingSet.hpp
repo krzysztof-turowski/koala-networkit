@@ -16,17 +16,13 @@
 namespace Koala {
 
 /**
- * Problem adapter for minimum dominating set in the Baker scheme.
+ * Slice-table states for minimum dominating set.
  *
- * SELECTED puts the boundary vertex in the dominating set. CERTIFIED records
- * that this slice supplies a selected neighbor. PENDING makes no domination
- * promise and leaves responsibility to another slice. PENDING remains valid
- * even if the represented partial solution happens to dominate the vertex;
- * this relaxation permits a three-way merge split and an O(3^(3k) n) bound.
- * When a shared physical vertex survives on an output boundary, the same
- * three transition codes route no, left, or right certificate ownership.
- * If a cutpoint occurs on both surviving boundaries, a certificate carried
- * by either occurrence certifies the physical vertex on both occurrences.
+ * SELECTED includes the vertex. CERTIFIED promises a selected neighbor in the slice.
+ * PENDING makes no promise, even when the partial solution happens to dominate the vertex.
+ * At a merge, a shared vertex can pass no certificate, a left certificate, or a right one.
+ * At a cutpoint a certificate on either surviving occurrence certifies the same vertex on both.
+ * These three choices give \f$O(n\,3^{3k})\f$ time for \f$n\f$ vertices and \f$k\f$ levels.
  */
 class BakerDominatingSet final {
  public:
@@ -39,20 +35,23 @@ class BakerDominatingSet final {
     static constexpr std::size_t PENDING = 2;
 
     /**
-     * Mark the vertices requiring domination. A nonempty mask is indexed by
-     * graph node ID and must cover upperNodeIdBound(). An empty mask requires
-     * every vertex to be dominated.
+     * Set the domination obligations for the next solve.
+     *
+     * @param required Vertex-ID-indexed mask covering upperNodeIdBound(), or empty to require
+     *                 every vertex. Halo vertices may be selected even when optional.
      */
     void setRequiredVertices(std::vector<bool> required) {
         required_vertices = std::move(required);
     }
 
-    /** Return true when the solver should prefer larger objective values. */
+    /**
+     * @return False to minimize the dominating set cardinality.
+     */
     bool isMaximization() const {
         return false;
     }
 
-    /** Return the number of possible states of one boundary occurrence. */
+    /** Return the number of states per boundary occurrence. */
     NetworKit::count stateCount() const {
         return 3;
     }
@@ -62,7 +61,7 @@ class BakerDominatingSet final {
         return 0;
     }
 
-    /** Return the sentinel for a boundary assignment with no feasible solution. */
+    /** Return the infeasible-assignment sentinel. */
     Value infeasibleValue() const {
         return std::numeric_limits<Value>::max() / 4;
     }
@@ -72,12 +71,12 @@ class BakerDominatingSet final {
         return value == infeasibleValue();
     }
 
-    /** Return whether the first objective value is strictly preferable to the second. */
+    /** Return whether the first objective value is strictly better. */
     bool better(Value first, Value second) const {
         return first < second;
     }
 
-    /** Return this vertex's contribution to the cardinality in the given state. */
+    /** Return the vertex's cardinality contribution in this state. */
     Value vertexValue(NetworKit::node, std::size_t state) const {
         return state == SELECTED ? 1 : 0;
     }
@@ -106,7 +105,7 @@ class BakerDominatingSet final {
     /** Populate the leaf table from assignments on the cut and its original edges. */
     void create(const PlanarGraphTools::PlanarEdgeIndex &original_edges, Table &out) const;
 
-    /** Return the cardinality of a feasible leaf assignment, or an empty optional. */
+    /** Return the leaf cardinality, or std::nullopt if infeasible. */
     std::optional<Value> directValue(
         const auto &graph,
         const BakerSliceBoundary &boundary,
@@ -148,7 +147,7 @@ class BakerDominatingSet final {
     void adjust(
         const PlanarGraphTools::PlanarEdgeIndex &original_edges, const Table &in, Table &out) const;
 
-    /** Return the number of child transitions to examine for each adjusted assignment. */
+    /** Return the number of child transitions per adjusted assignment. */
     NetworKit::count adjustmentCount() const {
         return 3;
     }
@@ -330,8 +329,7 @@ class BakerDominatingSet final {
     }
 
     /**
-     * Combine the child cardinalities with a precomputed overlap correction. The overlap
-     * correction depends only on the shared boundary assignment.
+     * Combine child cardinalities using the correction for their shared boundary assignment.
      */
     Value mergeCorrectedValues(Value left, Value right, Value correction) const {
         return combineValues(combineValues(left, right), correction);
@@ -380,7 +378,7 @@ class BakerDominatingSet final {
         return true;
     }
 
-    /** Add the newly introduced vertex's contribution to the child cardinality. */
+    /** Add the new vertex's contribution to the child cardinality. */
     Value extendValue(
         Value input_value, NetworKit::node z,
         std::size_t state) const {

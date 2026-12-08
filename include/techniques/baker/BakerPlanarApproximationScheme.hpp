@@ -12,11 +12,24 @@
 
 namespace Koala {
 
-/** Periodic cores of retained levels and the extra levels included in each band. */
+/**
+ * Periodic bands of consecutive peeling levels for one shifting scheme.
+ *
+ * A core of coreWidth levels starts every period levels. A band includes up to leftHalo
+ * preceding and rightHalo following levels. Shift offsets start at zero and advance by
+ * shiftStride (one by default). At either end of the embedding the band is clipped.
+ */
 struct BakerLayerLayout {
     NetworKit::count period, coreWidth, leftHalo, rightHalo, shiftStride = 1;
 
-    /** Return ceil(excess / epsilon), capped at n, for positive finite epsilon. */
+    /**
+     * Choose the number of core levels from the approximation tolerance.
+     *
+     * @param epsilon Positive, finite tolerance.
+     * @param n Number of input vertices.
+     * @param excess Overlap allowance in the shift average.
+     * @return \f$\min(n,\lceil\mathrm{excess}/\varepsilon\rceil)\f$.
+     */
     static NetworKit::count parameter(double epsilon, NetworKit::count n, NetworKit::count excess) {
         const auto numerator = static_cast<long double>(excess);
         const auto rounded = std::ceil(numerator / epsilon);
@@ -28,15 +41,26 @@ struct BakerLayerLayout {
 };
 
 /**
- * Baker's shifted level partitions for unit-cost vertex-set problems (Section 2 and A.1).
- * Each problem supplies its periodic core and halo widths. Strip solves inherit
- * the input rotation and an oriented exterior incidence in each connected component.
- * Instances have a fixed address so the scheme can refer to a wrapper-owned graph.
+ * Baker's planar shifting scheme for unit-cost vertex-set problems (Section 2 and Appendix A1).
+ *
+ * For each shift, solve the induced bands with their inherited rotations and exterior faces.
+ * Merge the selected original vertices and keep the best cardinality across shifts. A core
+ * covering every level makes the first shift exact. The scheme borrows the wrapper's graph
+ * and has a fixed address.
+ *
+ * @tparam ExactScheme Exact solver template accepting a problem adapter and an embedded band.
+ * @tparam Problem Supplies the solution type, optimization direction, and any core obligations.
+ *
+ * @see B. S. Baker, "Approximation Algorithms for NP-Complete Problems on Planar Graphs",
+ *      Journal of the ACM, 1994.
+ *      https://doi.org/10.1145/174644.174650
  */
 template <template <class> class ExactScheme, class Problem>
 class BakerPlanarApproximationScheme {
  public:
-    /** Return the requested approximation tolerance. */
+    /**
+     * @return The approximation tolerance.
+     */
     double getEpsilon() const { return epsilon; }
 
  protected:
@@ -48,6 +72,12 @@ class BakerPlanarApproximationScheme {
             throw std::invalid_argument("Baker epsilon must be positive and finite");
     }
 
+    /**
+     * Solve the shifted bands.
+     *
+     * @param layout Periodic bands and shift stride chosen for this problem.
+     * @return The best union of band solutions, in original vertex IDs.
+     */
     typename Problem::Solution solve(const BakerLayerLayout &layout) {
         auto layers = PlanarGraphTools::computeLayers(G);
         auto depth = layers.outerplanarity();

@@ -18,32 +18,32 @@ namespace Koala {
 
 /**
  * @ingroup independent_set
- * The base class for the independent set problem algorithms.
+ * Base class for independent set algorithms.
  *
+ * No edge may have both endpoints in the returned set.
+ * The algorithm owns its input graph and exposes the selected vertices after run().
  */
 class IndependentSet : public NetworKit::Algorithm {
  public:
     /**
-     * Construct the independent set algorithm with an owned copy of the input graph.
+     * Copy the graph for the independent-set algorithm.
      *
      * @param graph The input graph.
      */
     explicit IndependentSet(const NetworKit::Graph &graph);
 
     /**
-     * Return the independent set found by the algorithm.
-     *
-     * @return a vector of nodes that form an independent set.
+     * @return The computed independent set.
      */
     const std::vector<NetworKit::node>& getIndependentSet() const;
 
     /**
-     * Execute the maximum independent set finding procedure.
+     * Compute an independent set.
      */
     virtual void run() = 0;
 
     /**
-     * Verify the result found by the algorithm.
+     * Assert that no edge has both endpoints in the set.
      */
     void check() const;
 

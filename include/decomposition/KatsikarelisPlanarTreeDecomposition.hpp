@@ -8,20 +8,38 @@
 namespace Koala {
 
 /**
- * Construct a tree decomposition of an undirected planar graph (Katsikarelis, Sections 3 and 4).
- * For an embedding with k outerplanar layers, the decomposition has width at most 3k - 1.
+ * Construct a rooted tree decomposition of an undirected planar graph.
+ *
+ * For an embedding with \f$k\f$ peeling levels, the width is at most \f$3k-1\f$. The
+ * construction in Sections 3 and 4 expands high-degree vertices into paths, builds bags on
+ * a spanning forest, and maps the bags back to the original vertices. The implementation
+ * handles one-layer embeddings directly by eliminating vertices of degree at most two and
+ * joins disconnected bag trees under an empty root.
+ *
+ * @see I. Katsikarelis, "Computing bounded-width tree and branch decompositions of
+ *      k-outerplanar graphs", arXiv, 2013.
+ *      https://doi.org/10.48550/arXiv.1301.5896
  */
 class KatsikarelisPlanarTreeDecomposition final : public Treewidth {
  public:
-    /** Construct the algorithm for the supplied undirected planar graph. */
     using Treewidth::Treewidth;
-    /** Use the supplied planar embedding of the graph to construct its decomposition. */
+
+    /**
+     * Use the prescribed embedding for peeling.
+     *
+     * @param graph Undirected planar graph, which must outlive the algorithm.
+     * @param embedding Rotation system and exterior incidences (copied).
+     */
     KatsikarelisPlanarTreeDecomposition(
         const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding)
         : Treewidth(graph), embedding(embedding) {}
-    /** Construct a rooted tree decomposition of the input graph. */
+
+    /** Construct a rooted tree decomposition. */
     void run() override;
-    /** Return the input embedding depth after a successful run. */
+
+    /**
+     * @return The number of peeling levels in the chosen embedding.
+     */
     NetworKit::count getOuterplanarity() const {
         assureFinished();
         return outerplanarity;

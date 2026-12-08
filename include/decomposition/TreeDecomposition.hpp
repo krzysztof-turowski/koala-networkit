@@ -8,7 +8,12 @@
 
 namespace Koala {
 
-/** Rooted tree of bags of original graph vertices. A single empty bag has width -1. */
+/**
+ * Rooted tree of bags of original graph vertices.
+ *
+ * Bag IDs index the input array. Bags contain sorted, distinct vertices. The constructor
+ * checks the parent tree. vertexOwners() checks graph coverage and running intersection.
+ */
 class TreeDecomposition {
  public:
     using BagId = NetworKit::index;
@@ -16,32 +21,86 @@ class TreeDecomposition {
 
     /** Construct a decomposition of width -1 with a single empty root bag. */
     TreeDecomposition();
-    /** parents[root] == root; every other bag has a path of parents to that root. */
+
+    /**
+     * Build the rooted tree and normalize its bags.
+     *
+     * @param bags Vertex lists indexed by bag ID.
+     * @param parents Parent ID for each bag. Exactly one bag is its own parent.
+     * @throws std::invalid_argument If the parent array does not describe a single rooted tree.
+     */
     TreeDecomposition(std::vector<Bag> bags, std::vector<BagId> parents);
 
-    /** Return the ID of the root bag. */
+    /**
+     * @return The root bag ID.
+     */
     BagId getRoot() const { return order.front(); }
-    /** Return the parent of bag i. The root is its own parent. */
+
+    /**
+     * @param i Bag ID.
+     * @return Its parent ID, or i itself at the root.
+     */
     BagId getParent(BagId i) const { return parents.at(i); }
-    /** Return the children of bag i in traversal order. */
+
+    /**
+     * @param i Bag ID.
+     * @return The child bag IDs in traversal order.
+     */
     const std::vector<BagId>& getChildren(BagId i) const { return children.at(i); }
-    /** Every parent precedes its children, regardless of the caller's bag numbering. */
+
+    /**
+     * @return Bag IDs in parent-before-child order.
+     */
     const std::vector<BagId>& getTopDownOrder() const { return order; }
-    /** Return the sorted, duplicate-free vertices of bag i. */
+
+    /**
+     * @param i Bag ID.
+     * @return The sorted, duplicate-free vertices of bag i.
+     */
     const Bag& getBag(BagId i) const { return bags.at(i); }
-    /** Return the number of bags, including empty bags. */
+
+    /**
+     * @return The number of bags.
+     */
     NetworKit::count numberOfBags() const { return bags.size(); }
-    /** Return the largest number of distinct vertices in a bag. */
+
+    /**
+     * @return The largest bag size.
+     */
     NetworKit::count maximumBagSize() const { return largest; }
-    /** Return the largest bag size minus one, including -1 for an empty root bag. */
+
+    /**
+     * @return The largest bag size minus one.
+     */
     std::ptrdiff_t width() const;
-    /** Validate graph coverage and running intersection. Return each vertex's highest bag. */
+
+    /**
+     * Find the highest bag containing each vertex and validate the decomposition.
+     *
+     * @param graph Undirected graph represented by the bags.
+     * @return Vertex-ID-indexed owners, with numberOfBags() at absent vertex IDs.
+     * @throws std::invalid_argument For directed inputs, invalid vertex IDs, missing vertex or
+     *         edge coverage, or disconnected bags for a vertex.
+     */
     std::vector<BagId> vertexOwners(const NetworKit::Graph &graph) const;
-    /** Given the endpoints' owner bags, return the highest bag containing the edge. */
+
+    /**
+     * Locate the highest bag containing both endpoints of an edge in a valid decomposition.
+     *
+     * @param first_owner Highest bag containing the first endpoint.
+     * @param second_owner Highest bag containing the second endpoint.
+     * @return The deeper of the endpoint owners.
+     */
     BagId edgeOwner(BagId first_owner, BagId second_owner) const {
         return depth[first_owner] >= depth[second_owner] ? first_owner : second_owner;
     }
-    /** Return whether the bags cover the undirected graph and satisfy running intersection. */
+
+    /**
+     * Check vertex and edge coverage and the running-intersection property.
+     *
+     * @param graph Graph to check against the bags.
+     * @return True if graph is undirected and these bags form a valid decomposition of it.
+     */
     bool isValid(const NetworKit::Graph &graph) const;
 
  private:

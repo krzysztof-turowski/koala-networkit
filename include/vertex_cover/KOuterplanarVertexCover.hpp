@@ -9,13 +9,24 @@
 namespace Koala {
 
 /**
- * Exact minimum vertex cover algorithm for k-outerplanar graphs.
+ * Exact minimum vertex cover on a k-outerplanar embedding.
+ *
+ * Require at least one selected endpoint for every original edge in a slice.
+ * The solver reconstructs an optimum from the face-tree root tables.
+ *
+ * @see B. S. Baker, "Approximation Algorithms for NP-Complete Problems on Planar Graphs",
+ *      Journal of the ACM, 1994.
+ *      https://doi.org/10.1145/174644.174650
  */
 class BakerKOuterplanarVertexCover final
     : public PlanarVertexCover,
       public BakerKOuterplanarScheme<BakerVertexCover> {
  public:
-    /** Prepare the exact vertex cover solver for the supplied planar graph. */
+    /**
+     * Prepare the exact vertex cover solver.
+     *
+     * @param graph Undirected planar graph (copied).
+     */
     explicit BakerKOuterplanarVertexCover(
         const NetworKit::Graph &graph)
         : PlanarVertexCover(graph),

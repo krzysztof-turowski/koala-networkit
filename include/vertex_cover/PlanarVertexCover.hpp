@@ -12,45 +12,85 @@
 #include "vertex_cover/planar/BodlaenderVertexCover.hpp"
 
 namespace Koala {
+
 /** The two vertex sets of the bipartite residual subgraph. */
 struct Bipartite {
     std::vector<NetworKit::node> X;
     std::vector<NetworKit::node> Y;
 };
 
-/** Base class for vertex cover algorithms that require a planar graph. */
+/**
+ * Base class for vertex cover algorithms on undirected planar graphs.
+ */
 class PlanarVertexCover : public VertexCover {
  public:
-    /** Construct the algorithm for the supplied undirected planar graph. */
     using VertexCover::VertexCover;
 };
 
-/** Baker PTAS for minimum vertex cover on planar graphs. */
+/**
+ * Baker approximation scheme for minimum vertex cover on planar graphs.
+ *
+ * Cover every edge in each band of at most \f$k+1\f$ levels, where
+ * \f$k=\min(n,\lceil 1/\varepsilon\rceil)\f$ and \f$n\f$ is the vertex count.
+ * Adjacent bands share one level. The smallest union is within \f$1+1/k\f$ of optimum.
+ * Each band is solved exactly on its ordered slices.
+ *
+ * @see B. S. Baker, "Approximation Algorithms for NP-Complete Problems on Planar Graphs",
+ *      Journal of the ACM, 1994.
+ *      https://doi.org/10.1145/174644.174650
+ */
 class BakerPlanarVertexCover final
     : public PlanarVertexCover,
       public BakerPlanarApproximationScheme<
           BakerKOuterplanarScheme, BakerVertexCover> {
  public:
-    /** Prepare the planar vertex cover approximation for positive finite epsilon. */
+    /**
+     * Prepare the planar vertex cover approximation.
+     *
+     * @param graph Undirected planar graph (copied).
+     * @param epsilon Positive, finite approximation tolerance.
+     */
     BakerPlanarVertexCover(
         const NetworKit::Graph &graph, double epsilon)
         : PlanarVertexCover(graph),
           BakerPlanarApproximationScheme(this->graph, epsilon) {}
 
-    /** Compute a Baker planar approximation. */
+    /**
+     * Solve the shifted bands and store the smallest union of band covers.
+     */
     void run() override;
 };
 
-/** Baker shifting with Bodlaender ECC solving each band on its tree decomposition. */
+/**
+ * Baker approximation scheme for minimum vertex cover with a tree-decomposition solver.
+ *
+ * Solve the overlapping bands and minimize the union of their vertex covers.
+ * Bodlaender's edge condition composition solves each band exactly.
+ *
+ * @see BakerPlanarVertexCover
+ * @see B. S. Baker, "Approximation Algorithms for NP-Complete Problems on Planar Graphs",
+ *      Journal of the ACM, 1994.
+ *      https://doi.org/10.1145/174644.174650
+ * @see H. L. Bodlaender, "Dynamic Programming on Graphs with Bounded Treewidth", ICALP, 1988.
+ *      https://doi.org/10.1007/3-540-19488-6_110
+ */
 class BodlaenderPlanarVertexCover final
     : public PlanarVertexCover,
       public BakerPlanarApproximationScheme<
           BodlaenderFixedTreewidthScheme, BodlaenderVertexCover> {
  public:
-    /** Prepare the planar vertex cover approximation for positive finite epsilon. */
+    /**
+     * Prepare the planar vertex cover approximation.
+     *
+     * @param graph Undirected planar graph (copied).
+     * @param epsilon Positive, finite approximation tolerance.
+     */
     BodlaenderPlanarVertexCover(const NetworKit::Graph &graph, double epsilon)
         : PlanarVertexCover(graph), BakerPlanarApproximationScheme(this->graph, epsilon) {}
-    /** Compute an approximate vertex cover. */
+
+    /**
+     * Solve the shifted bands and store the smallest union of band covers.
+     */
     void run() override;
 };
 
@@ -59,6 +99,7 @@ class PlanarSeparatorVertexCover : public PlanarVertexCover {
  public:
     /** Initialize the separator algorithm for the supplied planar graph. */
     explicit PlanarSeparatorVertexCover(const NetworKit::Graph &G);
+
     /** Compute an approximate vertex cover. */
     void run() override;
 

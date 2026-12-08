@@ -5,18 +5,36 @@
 #include "decomposition/TreeDecomposition.hpp"
 
 namespace Koala {
-/** Base for algorithms constructing a tree decomposition of a graph. */
+
+/**
+ * Base class for algorithms that construct a rooted tree decomposition.
+ *
+ * After run(), the reported width is the largest bag size minus one. It bounds the
+ * treewidth of the input graph from above.
+ */
 class Treewidth : public NetworKit::Algorithm {
  public:
-    /** Construct a decomposition algorithm for the supplied graph, which must outlive it. */
+    /**
+     * Bind the input graph.
+     *
+     * @param graph Graph to decompose, which must outlive the algorithm.
+     */
     explicit Treewidth(const NetworKit::Graph &graph);
-    /** Construct a rooted tree decomposition of the input graph. */
+
+    /** Construct a rooted tree decomposition. */
     void run() override = 0;
-    /** Return the rooted decomposition from the completed run. */
+
+    /**
+     * @return The computed rooted tree decomposition.
+     */
     const TreeDecomposition& getTreeDecomposition() const;
-    /** Return the width of the decomposition from the completed run. */
+
+    /**
+     * @return The width of the computed decomposition.
+     */
     std::ptrdiff_t getTreewidthSize() const;
-    /** Verify the completed decomposition against the input graph. */
+
+    /** Check the decomposition against the graph. */
     void check() const;
 
  protected:

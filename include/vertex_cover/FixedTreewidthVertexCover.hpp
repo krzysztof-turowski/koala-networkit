@@ -4,13 +4,27 @@
 #include "vertex_cover/VertexCover.hpp"
 
 namespace Koala {
-/** Exact VertexCover via Bodlaender ECC on a caller-supplied tree decomposition. */
+
+/**
+ * Exact minimum vertex cover on a supplied tree decomposition.
+ *
+ * A binary vertex label records membership. Each edge requires a selected endpoint.
+ *
+ * @see H. L. Bodlaender, "Dynamic Programming on Graphs with Bounded Treewidth", ICALP, 1988.
+ *      https://doi.org/10.1007/3-540-19488-6_110
+ */
 class BodlaenderFixedTreewidthVertexCover final : public VertexCover {
  public:
-    /** Prepare to compute a minimum vertex cover on the supplied tree decomposition. */
+    /**
+     * Prepare the exact vertex cover solver.
+     *
+     * @param graph Undirected graph (copied).
+     * @param decomposition Valid tree decomposition of graph (copied).
+     */
     BodlaenderFixedTreewidthVertexCover(
         const NetworKit::Graph &graph, const TreeDecomposition &decomposition)
         : VertexCover(graph), decomposition(decomposition) {}
+
     /** Compute a minimum vertex cover. */
     void run() override;
 

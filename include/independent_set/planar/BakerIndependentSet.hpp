@@ -14,10 +14,10 @@
 namespace Koala {
 
 /**
- * Problem adapter for maximum independent set in the Baker scheme.
+ * Slice-table states for maximum independent set.
  *
- * State 0 excludes a vertex and state 1 includes it. Table values are
- * maximized, and an original edge forbids assigning state 1 to both endpoints.
+ * State 0 excludes a vertex and state 1 selects it. Each feasible entry maximizes the number
+ * of selected vertices subject to the boundary assignment and the original edges of the slice.
  */
 class BakerIndependentSet final {
  public:
@@ -25,12 +25,14 @@ class BakerIndependentSet final {
     using Table = BakerSliceTable<Value>;
     using Solution = std::vector<NetworKit::node>;
 
-    /** Return true when the solver should prefer larger objective values. */
+    /**
+     * @return True to maximize the independent-set cardinality.
+     */
     bool isMaximization() const {
         return true;
     }
 
-    /** Return the number of possible states of one boundary occurrence. */
+    /** Return the number of states per boundary occurrence. */
     NetworKit::count stateCount() const {
         return 2;
     }
@@ -40,7 +42,7 @@ class BakerIndependentSet final {
         return 0;
     }
 
-    /** Return the sentinel for a boundary assignment with no feasible solution. */
+    /** Return the infeasible-assignment sentinel. */
     Value infeasibleValue() const {
         return std::numeric_limits<Value>::lowest() / 4;
     }
@@ -50,12 +52,12 @@ class BakerIndependentSet final {
         return value == infeasibleValue();
     }
 
-    /** Return whether the first objective value is strictly preferable to the second. */
+    /** Return whether the first objective value is strictly better. */
     bool better(Value first, Value second) const {
         return first > second;
     }
 
-    /** Return this vertex's contribution to the cardinality in the given state. */
+    /** Return the vertex's cardinality contribution in this state. */
     Value vertexValue(NetworKit::node, std::size_t state) const {
         return state == 1 ? 1 : 0;
     }
@@ -85,7 +87,7 @@ class BakerIndependentSet final {
     void create(const PlanarGraphTools::PlanarEdgeIndex &original_edges, Table &out) const;
 
     /**
-     * Return the cardinality of a feasible leaf assignment, or an empty optional. Full-boundary
+     * Return the leaf cardinality, or std::nullopt if infeasible. Full-boundary
      * interface for custom adapters using the generic slice program.
      */
     std::optional<Value> directValue(
@@ -136,7 +138,7 @@ class BakerIndependentSet final {
     void adjust(
         const PlanarGraphTools::PlanarEdgeIndex &original_edges, const Table &in, Table &out) const;
 
-    /** Return the number of child transitions to examine for each adjusted assignment. */
+    /** Return the number of child transitions per adjusted assignment. */
     NetworKit::count adjustmentCount() const {
         return 1;
     }
@@ -236,8 +238,7 @@ class BakerIndependentSet final {
     }
 
     /**
-     * Combine the child cardinalities with a precomputed overlap correction. The overlap
-     * correction depends only on the shared boundary assignment.
+     * Combine child cardinalities using the correction for their shared boundary assignment.
      */
     Value mergeCorrectedValues(Value left, Value right, Value correction) const {
         return combineValues(combineValues(left, right), correction);
@@ -291,7 +292,7 @@ class BakerIndependentSet final {
         return true;
     }
 
-    /** Add the newly introduced vertex's contribution to the child cardinality. */
+    /** Add the new vertex's contribution to the child cardinality. */
     Value extendValue(
         Value input_value, NetworKit::node z,
         std::size_t state) const {
