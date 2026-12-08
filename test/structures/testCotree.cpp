@@ -1,8 +1,8 @@
-#include <gtest/gtest.h>
+#include "structures/Cotree.hpp"
 
 #include <vector>
 
-#include "structures/Cotree.hpp"
+#include <gtest/gtest.h>
 
 TEST(ConodeTest, initializes_defaults) {
     Koala::Conode node(1, 2, 3);
@@ -95,5 +95,150 @@ TEST(CotreeTest, clear_resets_storage_and_root) {
 
     EXPECT_EQ(tree.getRoot(), NetworKit::none);
     EXPECT_EQ(tree.upperNodeIdBound(), 0);
-    EXPECT_FALSE(tree.prepared);
+}
+
+TEST(CotreeTest, replaces_with_an_adjacent_sibling_in_either_direction) {
+    for (bool replace_first : {false, true}) {
+        Koala::Cotree tree;
+        auto root = tree.add(Koala::NodeType::UNION_NODE);
+        auto tail = tree.add(Koala::NodeType::LEAF, 0);
+        auto head = tree.add(Koala::NodeType::LEAF, 1);
+        tree.setRoot(root);
+        tree.addChild(root, tail);
+        tree.addChild(root, head);
+        auto old_child = replace_first ? head : tail;
+        auto replacement = replace_first ? tail : head;
+
+        tree.replaceChild(root, old_child, replacement);
+
+        EXPECT_EQ(tree.getNode(root).size, 1);
+        EXPECT_EQ(tree.getNode(root).first_child, replacement);
+        EXPECT_EQ(tree.getNode(replacement).parent, root);
+        EXPECT_EQ(tree.getNode(replacement).previous_sibling, NetworKit::none);
+        EXPECT_EQ(tree.getNode(replacement).next_sibling, NetworKit::none);
+        EXPECT_EQ(tree.getNode(old_child).parent, NetworKit::none);
+        EXPECT_EQ(tree.getNode(old_child).previous_sibling, NetworKit::none);
+        EXPECT_EQ(tree.getNode(old_child).next_sibling, NetworKit::none);
+    }
+}
+
+TEST(CotreeTest, preserves_links_on_self_replacement_and_parent_mismatch) {
+    Koala::Cotree tree;
+    auto root = tree.add(Koala::NodeType::UNION_NODE);
+    auto group = tree.add(Koala::NodeType::COMPLEMENT_NODE);
+    auto leaf = tree.add(Koala::NodeType::LEAF, 0);
+    tree.setRoot(root);
+    tree.addChild(root, group);
+    tree.addChild(group, leaf);
+
+    tree.replaceChild(group, leaf, leaf);
+    tree.replaceChild(root, leaf, group);
+
+    EXPECT_EQ(tree.getNode(root).first_child, group);
+    EXPECT_EQ(tree.getNode(root).size, 1);
+    EXPECT_EQ(tree.getNode(group).parent, root);
+    EXPECT_EQ(tree.getNode(group).first_child, leaf);
+    EXPECT_EQ(tree.getNode(group).size, 1);
+    EXPECT_EQ(tree.getNode(leaf).parent, group);
+}
+
+TEST(CotreeTest, selecting_an_attached_root_detaches_its_subtree) {
+    Koala::Cotree tree;
+    auto root = tree.add(Koala::NodeType::UNION_NODE);
+    auto tail = tree.add(Koala::NodeType::LEAF, 0);
+    auto middle = tree.add(Koala::NodeType::COMPLEMENT_NODE);
+    auto head = tree.add(Koala::NodeType::LEAF, 1);
+    auto leaf = tree.add(Koala::NodeType::LEAF, 2);
+    tree.setRoot(root);
+    tree.addChild(root, tail);
+    tree.addChild(root, middle);
+    tree.addChild(root, head);
+    tree.addChild(middle, leaf);
+
+    tree.setRoot(middle);
+
+    EXPECT_EQ(tree.getRoot(), middle);
+    EXPECT_EQ(tree.getNode(middle).parent, NetworKit::none);
+    EXPECT_EQ(tree.getNode(middle).previous_sibling, NetworKit::none);
+    EXPECT_EQ(tree.getNode(middle).next_sibling, NetworKit::none);
+    EXPECT_EQ(tree.getNode(middle).first_child, leaf);
+    EXPECT_EQ(tree.getNode(middle).size, 1);
+    EXPECT_EQ(tree.getNode(leaf).parent, middle);
+    EXPECT_EQ(tree.getNode(root).size, 2);
+    EXPECT_EQ(tree.getNode(root).first_child, head);
+    EXPECT_EQ(tree.getNode(head).next_sibling, tail);
+    EXPECT_EQ(tree.getNode(tail).previous_sibling, head);
+}
+
+TEST(CotreeTest, canonicalization_suppresses_unary_nodes_before_merging_operations) {
+    Koala::Cotree tree;
+    auto root = tree.addOperation(NetworKit::none, Koala::NodeType::JOIN_NODE);
+    auto top = tree.addOperation(root, Koala::NodeType::UNION_NODE);
+    EXPECT_EQ(tree.ensureOperation(top, Koala::NodeType::UNION_NODE), top);
+    auto unary = tree.addOperation(top, Koala::NodeType::JOIN_NODE);
+    auto same = tree.addOperation(unary, Koala::NodeType::UNION_NODE);
+    tree.addLeaf(same, 4);
+    tree.addLeaf(same, 2);
+    tree.addLeaf(top, 7);
+
+    tree.canonicalize();
+    const auto& node = tree.getNode(tree.getRoot());
+    EXPECT_EQ(tree.upperNodeIdBound(), 4);
+    EXPECT_EQ(node.type, Koala::NodeType::UNION_NODE);
+    EXPECT_EQ(node.size, 3);
+    std::vector<NetworKit::node> labels;
+    tree.forChildren(
+        tree.getRoot(), [&](auto v) {
+            EXPECT_EQ(tree.getNode(v).parent, tree.getRoot());
+            labels.push_back(tree.getNode(v).number);
+        });
+    EXPECT_EQ(labels, (std::vector<NetworKit::node>{7, 2, 4}));
+}
+
+TEST(CotreeTest, replaces_the_root_with_an_attached_subtree) {
+    Koala::Cotree tree;
+    auto root = tree.addOperation(NetworKit::none, Koala::NodeType::COMPLEMENT_NODE);
+    EXPECT_EQ(tree.getNode(root).type, Koala::NodeType::JOIN_NODE);
+    auto internal = tree.ensureOperation(root, Koala::NodeType::UNION_NODE);
+    auto leaf = tree.addLeaf(internal, 9);
+    tree.setRoot(leaf);
+    EXPECT_EQ(tree.getRoot(), leaf);
+    EXPECT_EQ(tree.getNode(leaf).parent, NetworKit::none);
+    EXPECT_EQ(tree.getNode(internal).size, 0);
+    tree.canonicalize();
+    EXPECT_EQ(tree.upperNodeIdBound(), 1);
+    EXPECT_EQ(tree.getNode(tree.getRoot()).number, 9);
+}
+
+TEST(CotreeTest, for_children_visits_direct_children_in_sibling_order_and_skips_leaves) {
+    Koala::Cotree tree;
+    auto root = tree.addOperation(NetworKit::none, Koala::NodeType::JOIN_NODE);
+    auto tail = tree.addLeaf(root, 10);
+    auto head = tree.addOperation(root, Koala::NodeType::UNION_NODE);
+    tree.addLeaf(head, 20);
+    std::vector<NetworKit::node> visited;
+    auto record = [&](auto child) {
+        visited.push_back(child);
+    };
+    tree.forChildren(root, record);
+    EXPECT_EQ(visited, (std::vector<NetworKit::node>{head, tail}));
+    visited.clear();
+    tree.forChildren(tail, record);
+    EXPECT_TRUE(visited.empty());
+}
+
+TEST(CotreeTest, copied_cotrees_have_independent_sibling_links) {
+    Koala::Cotree tree;
+    auto root = tree.addOperation(NetworKit::none, Koala::NodeType::JOIN_NODE);
+    tree.addLeaf(root, 10);
+    auto head = tree.addLeaf(root, 20);
+    Koala::Cotree copy(tree), assigned;
+    assigned = tree;
+    copy.removeChild(root, head);
+    assigned.clear();
+    EXPECT_EQ(copy.getNode(root).size, 1);
+    EXPECT_NE(copy.getNode(root).first_child, head);
+    EXPECT_EQ(tree.getNode(root).size, 2);
+    EXPECT_EQ(tree.getNode(root).first_child, head);
+    EXPECT_EQ(tree.getNode(head).parent, root);
 }

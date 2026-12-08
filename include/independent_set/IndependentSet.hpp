@@ -8,7 +8,6 @@
 #pragma once
 
 #include <map>
-#include <optional>
 #include <set>
 #include <vector>
 
@@ -19,203 +18,231 @@ namespace Koala {
 
 /**
  * @ingroup independent_set
- * The base class for the independent set problem algorithms.
+ * Base class for independent set algorithms.
  *
+ * No edge may have both endpoints in the returned set.
+ * The graph must outlive the algorithm. Keep it unchanged between run() and check().
  */
 class IndependentSet : public NetworKit::Algorithm {
  public:
     /**
-     * Given an input graph, set up the independent set problem procedure.
+     * Bind the graph for the independent-set algorithm.
      *
-     * @param graph The input graph.
+     * @param graph Input graph, which must outlive the algorithm.
      */
     explicit IndependentSet(const NetworKit::Graph &graph);
 
+    explicit IndependentSet(const NetworKit::Graph&&) = delete;
+
     /**
-     * Return the independent set found by the algorithm.
-     *
-     * @return a vector of nodes that form an independent set.
+     * @return The computed independent set.
      */
     const std::vector<NetworKit::node>& getIndependentSet() const;
 
     /**
-     * Execute the maximum independent set finding procedure.
+     * Compute an independent set.
      */
     virtual void run() = 0;
 
     /**
-     * Verify the result found by the algorithm.
+     * Assert that no edge has both endpoints in the set.
      */
     void check() const;
 
  protected:
     /**
-     * Comparator for EdgeSet type
+     * @param a First edge.
+     * @param b Second edge.
+     * @return Whether the endpoint pair of a precedes that of b lexicographically.
      */
-    static bool edgeComparator(const NetworKit::Edge& a, const NetworKit::Edge& b);
+    static bool edgeComparator(const NetworKit::Edge &a, const NetworKit::Edge &b);
     using EdgeSet = std::set<NetworKit::Edge, decltype(&edgeComparator)>;
 
-    /**
-     * @return N(v) - neigbors of vertex v
-    */
-    std::vector<NetworKit::node> getNeighbors(NetworKit::node v) const;
-
-    /**
-     * @return N[v] - neigbors of vertex v and v
-    */
-    std::vector<NetworKit::node> getNeighborsPlus(NetworKit::node v) const;
-
-    /**
-     * @return N^2(v) - neigbors in a distance 2 of v
-    */
-    std::vector<NetworKit::node> getNeighbors2(NetworKit::node v) const;
-
-    EdgeSet getConnectedEdges(std::vector<NetworKit::node>& nodes) const;
-    EdgeSet getInducedEdges(std::vector<NetworKit::node>& nodes) const;
-    std::vector<NetworKit::node> getMirrors(NetworKit::node v) const;
-
-    NetworKit::node getMinimumDegreeNode() const;
-    NetworKit::node getMaximumDegreeNode() const;
-    void removeElements(std::vector<NetworKit::node> nodes);
-    template <typename T>
-    void restoreElements(std::vector<NetworKit::node>& nodes, T& edges);
-    std::vector<NetworKit::node> runIndependentSetDegree2() const;
-
-    std::optional<NetworKit::Graph> graph;
+    const NetworKit::Graph& graph;
     std::vector<NetworKit::node> independentSet;
 };
 
 /**
- * @ingroup independentSet
- * The class for the brute force algorithm.
+ * @ingroup independent_set
+ * Maximum independent set by subset enumeration.
+ *
+ * Vertex IDs must be consecutive starting at zero, and the number of subsets must be
+ * representable by the implementation's integer shift.
  */
 class BruteForceIndependentSet final : public IndependentSet {
  public:
     using IndependentSet::IndependentSet;
 
     /**
-     * Execute the brute force algorithm.
+     * Enumerate vertex subsets and retain a largest subset containing no edge.
      */
     void run();
 };
 
 /**
- * @ingroup independentSet
- * An abstract class for recursive algorithms
+ * @ingroup independent_set
+ * Base class for exact independent-set algorithms that branch on a mutable working graph.
+ *
+ * Each run starts from a fresh copy. A recursive branch restores the vertices and edges
+ * needed by the next branch. The MIS1–MIS5 names follow the repository's implementation
+ * report.
  */
 class RecursiveIndependentSet : public IndependentSet {
  public:
     using IndependentSet::IndependentSet;
 
     /**
-     * Start recursive calls and extract result
+     * Compute an independent set on a fresh working copy of the input graph.
      */
-    virtual void run();
+    void run() override;
+
+ protected:
+    /**
+     * Solve a subproblem on the working graph.
+     *
+     * @param G Mutable graph for the current branch.
+     * @return The vertex IDs of a maximum independent set in this subproblem.
+     */
+    virtual std::vector<NetworKit::node> recursive(NetworKit::Graph &G) = 0;
 
     /**
-     * Actual recursive function
+     * @param G Current working graph.
+     * @param v Vertex whose neighborhood is requested.
+     * @return The open neighborhood of v.
      */
-    virtual std::vector<NetworKit::node> recursive() = 0;
+    static std::vector<NetworKit::node> getNeighbors(const NetworKit::Graph &G, NetworKit::node v);
+
+    /**
+     * @param G Current working graph.
+     * @param v Vertex whose neighborhood is requested.
+     * @return The closed neighborhood of v, including v itself.
+     */
+    static std::vector<NetworKit::node> getNeighborsPlus(
+        const NetworKit::Graph &G, NetworKit::node v);
+
+    /**
+     * @param G Current working graph.
+     * @param v Vertex whose neighborhood is requested.
+     * @return The vertices at distance exactly two from v.
+     */
+    static std::vector<NetworKit::node> getNeighbors2(const NetworKit::Graph &G, NetworKit::node v);
+
+    static EdgeSet getConnectedEdges(
+        const NetworKit::Graph &G, const std::vector<NetworKit::node> &nodes);
+    static EdgeSet getInducedEdges(
+        const NetworKit::Graph &G, const std::vector<NetworKit::node> &nodes);
+    static std::vector<NetworKit::node> getMirrors(const NetworKit::Graph &G, NetworKit::node v);
+
+    static NetworKit::node getMinimumDegreeNode(const NetworKit::Graph &G);
+    static NetworKit::node getMaximumDegreeNode(const NetworKit::Graph &G);
+    static void removeElements(NetworKit::Graph &G, const std::vector<NetworKit::node> &nodes);
+    template <typename T>
+    static void restoreElements(
+        NetworKit::Graph &G, const std::vector<NetworKit::node> &nodes, const T &edges);
+    static std::vector<NetworKit::node> runIndependentSetDegree2(const NetworKit::Graph &G);
 };
 
 /**
- * @ingroup independentSet
- * The class for the mis1 algorithm.
+ * @ingroup independent_set
+ * MIS1 maximum independent set by minimum-degree branching.
+ *
+ * Try including each vertex in the closed neighborhood of a minimum-degree vertex.
  */
 class Mis1IndependentSet final : public RecursiveIndependentSet {
  public:
     using RecursiveIndependentSet::RecursiveIndependentSet;
 
- private:
-    /**
-     * Execute the mis1 algorithm.
-     */
-    std::vector<NetworKit::node> recursive();
+ protected:
+    std::vector<NetworKit::node> recursive(NetworKit::Graph &G) override;
 };
 
 /**
- * @ingroup independentSet
- * The class for the mis2 algorithm.
+ * @ingroup independent_set
+ * MIS2 maximum independent set by degree-specific reductions and branching.
+ *
+ * Handle low-degree neighborhoods separately and use mirror vertices to reduce
+ * exclusion branches. When a degree-two vertex has nonadjacent neighbors and exactly one
+ * vertex at distance two, the implementation takes both neighbors in a single branch.
  */
 class Mis2IndependentSet final : public RecursiveIndependentSet {
  public:
     using RecursiveIndependentSet::RecursiveIndependentSet;
 
- private:
-    /**
-     * Execute the mis2 algorithm.
-     */
-    std::vector<NetworKit::node> recursive();
+ protected:
+    std::vector<NetworKit::node> recursive(NetworKit::Graph &G) override;
 };
 
 /**
- * @ingroup independentSet
- * The class for the mis3 algorithm.
+ * @ingroup independent_set
+ * MIS3 maximum independent set by low-degree reduction and maximum-degree branching.
+ *
+ * Take isolated vertices and leaves first, then branch on a maximum-degree vertex
+ * or solve paths and cycles directly.
  */
 class Mis3IndependentSet final : public RecursiveIndependentSet {
  public:
     using RecursiveIndependentSet::RecursiveIndependentSet;
 
- private:
-    /**
-     * Execute the mis3 algorithm.
-     */
-    std::vector<NetworKit::node> recursive();
+ protected:
+    std::vector<NetworKit::node> recursive(NetworKit::Graph &G) override;
 };
 
 /**
- * @ingroup independentSet
- * The class for the mis4 algorithm.
+ * @ingroup independent_set
+ * MIS4 maximum independent set by inclusion and exclusion.
+ *
+ * Branch on a vertex of degree at least three. Solve components of maximum degree two
+ * directly.
  */
 class Mis4IndependentSet final : public RecursiveIndependentSet {
  public:
     using RecursiveIndependentSet::RecursiveIndependentSet;
 
- private:
-    /**
-     * Execute the mis4 algorithm.
-     */
-    std::vector<NetworKit::node> recursive();
+ protected:
+    std::vector<NetworKit::node> recursive(NetworKit::Graph &G) override;
 };
 
 /**
- * @ingroup independentSet
- * The class for the mis5 algorithm.
+ * @ingroup independent_set
+ * MIS5 maximum independent set by maximum-degree branching.
+ *
+ * Try including and excluding a maximum-degree vertex. Solve paths and cycles directly
+ * once the maximum degree is at most two.
  */
 class Mis5IndependentSet final : public RecursiveIndependentSet {
  public:
     using RecursiveIndependentSet::RecursiveIndependentSet;
 
- private:
-    /**
-     * Execute the mis5 algorithm.
-     */
-    std::vector<NetworKit::node> recursive();
+ protected:
+    std::vector<NetworKit::node> recursive(NetworKit::Graph &G) override;
 };
 
 /**
- * @ingroup independentSet
- * The class for the Measue and Conquer Simple O(2^0.288n) algorithm.
+ * @ingroup independent_set
+ * Fomin–Grandoni–Kratsch maximum independent set algorithm.
+ *
+ * Split components, apply domination and vertex folding, then branch on the reduced graph.
+ *
+ * @see F. V. Fomin, F. Grandoni, and D. Kratsch,
+ *      "Measure and conquer: a simple \f$O(2^{0.288n})\f$ independent set algorithm", SODA 2006.
+ *      https://doi.org/10.1145/1109557.1109560
  */
 class MeasureAndConquerIndependentSet final : public RecursiveIndependentSet {
  public:
     using RecursiveIndependentSet::RecursiveIndependentSet;
 
- private:
-    /**
-     * Execute the Measue and Conquer Simple algorithm.
-     */
-    std::vector<NetworKit::node> recursive();
+ protected:
+    std::vector<NetworKit::node> recursive(NetworKit::Graph &G) override;
 };
 
 template <typename T>
-void IndependentSet::restoreElements(
-    std::vector<NetworKit::node>& nodes, T& edges) {
+void RecursiveIndependentSet::restoreElements(
+    NetworKit::Graph &G, const std::vector<NetworKit::node> &nodes, const T &edges) {
     for (auto v : nodes) {
-        graph->restoreNode(v);
+        G.restoreNode(v);
     }
     for (auto e : edges) {
-        graph->addEdge(e.u, e.v);
+        G.addEdge(e.u, e.v);
     }
 }
 

@@ -8,7 +8,6 @@
 #pragma once
 
 #include <map>
-#include <optional>
 
 #include <networkit/base/Algorithm.hpp>
 #include <networkit/graph/AdjListGraph.hpp>
@@ -17,39 +16,39 @@ namespace Koala {
 
 /**
  * @ingroup coloring
- * The base class for the vertex coloring algorithms.
+ * Base class for vertex coloring algorithms.
  *
+ * A proper coloring assigns distinct colors to adjacent vertices. The algorithm borrows
+ * the graph and exposes the assignment after run(). Color numbering depends on the algorithm.
  */
 class VertexColoring : public NetworKit::Algorithm {
  public:
     /**
-     * Given an input graph, set up the vertex coloring procedure.
+     * Construct a vertex-coloring instance.
      *
-     * @param graph The input graph.
+     * @param graph Input graph, which must outlive the algorithm.
      */
     explicit VertexColoring(const NetworKit::Graph &graph);
 
+    explicit VertexColoring(const NetworKit::Graph&&) = delete;
+
     /**
-     * Return the coloring found by the algorithm.
-     *
-     * @return a map from nodes to colors.
+     * @return The computed map from vertex IDs to color labels.
      */
     const std::map<NetworKit::node, NetworKit::count>& getColoring() const;
 
     /**
-     * Return the coloring found by the algorithm.
-     *
-     * @return a maximum color.
+     * @return The largest assigned color label, or zero for an empty assignment.
      */
     NetworKit::count getMaximumColor() const;
 
     /**
-     * Verify the coloring found by the algorithm.
+     * Assert that the endpoints of every edge have different colors.
      */
     void check() const;
 
  protected:
-    std::optional<NetworKit::Graph> graph;
+    const NetworKit::Graph& graph;
     std::map<NetworKit::node, NetworKit::count> colors;
 };
 

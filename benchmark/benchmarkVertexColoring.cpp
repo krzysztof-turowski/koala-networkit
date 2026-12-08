@@ -1,7 +1,7 @@
-#include <concepts>
-#include <cassert>
-
 #include <algorithm>
+#include <cassert>
+#include <concepts>
+#include <cstdint>
 #include <iostream>
 #include <map>
 #include <numeric>
@@ -9,17 +9,17 @@
 #include <stdexcept>
 #include <string>
 
-#include <benchmark/utils.hpp>
-#include <coloring/ChordalVertexColoring.hpp>
-#include <coloring/CographVertexColoring.hpp>
-#include <coloring/ExactVertexColoring.hpp>
-#include <coloring/GreedyVertexColoring.hpp>
-#include <coloring/PerfectGraphVertexColoring.hpp>
-#include <recognition/ChordalGraphRecognition.hpp>
-#include <recognition/CographRecognition.hpp>
-#include <recognition/PerfectGraphRecognition.hpp>
+#include "benchmark/utils.hpp"
+#include "coloring/ChordalVertexColoring.hpp"
+#include "coloring/CographVertexColoring.hpp"
+#include "coloring/ExactVertexColoring.hpp"
+#include "coloring/GreedyVertexColoring.hpp"
+#include "coloring/PerfectGraphVertexColoring.hpp"
+#include "recognition/ChordalGraphRecognition.hpp"
+#include "recognition/CographRecognition.hpp"
+#include "recognition/PerfectGraphRecognition.hpp"
 
-template<typename T>
+template <typename T>
 NetworKit::count run_algorithm(NetworKit::Graph &G) {
     auto algorithm = T(G);
     algorithm.run();
@@ -31,8 +31,8 @@ NetworKit::count run_algorithm(NetworKit::Graph &G) {
     return max_color;
 }
 
-template<typename T>
-requires std::derived_from<T, Koala::CographVertexColoring>
+template <typename T>
+    requires std::derived_from<T, Koala::CographVertexColoring>
 NetworKit::count run_algorithm(NetworKit::Graph &G) {
     auto recognition = Koala::HabibPaulCographRecognition(G);
     recognition.run();
@@ -40,7 +40,7 @@ NetworKit::count run_algorithm(NetworKit::Graph &G) {
     if (!recognition.isCograph()) {
         throw std::invalid_argument("Graph is not a cograph");
     }
-    auto algorithm = T(G, recognition.cotree);
+    auto algorithm = T(G, recognition.getCotree());
     algorithm.run();
     auto colors = algorithm.getColoring();
 
@@ -50,8 +50,8 @@ NetworKit::count run_algorithm(NetworKit::Graph &G) {
     return max_color;
 }
 
-template<typename T>
-requires std::derived_from<T, Koala::ChordalVertexColoring>
+template <typename T>
+    requires std::derived_from<T, Koala::ChordalVertexColoring>
 NetworKit::count run_algorithm(NetworKit::Graph &G) {
     auto recognition = Koala::MaximumCardinalitySearchChordalGraphRecognition(G);
     recognition.run();
@@ -68,8 +68,8 @@ NetworKit::count run_algorithm(NetworKit::Graph &G) {
     return max_color;
 }
 
-template<typename T>
-requires std::derived_from<T, Koala::PerfectGraphVertexColoring>
+template <typename T>
+    requires std::derived_from<T, Koala::PerfectGraphVertexColoring>
 NetworKit::count run_algorithm(NetworKit::Graph &G) {
     auto recognition = Koala::PerfectGraphRecognition(G);
     recognition.run();
@@ -89,26 +89,28 @@ NetworKit::count run_algorithm(NetworKit::Graph &G) {
 
 enum class Algorithm : uint32_t {
     EXACT = 1,
-    RS, LF, SL, SLF, GIS,
-    BROWN = 10, CHRISTOFIDES, BRELAZ, KORMAN,
-    PERFECT = 100, COGRAPH, CHORDAL
+    RS,
+    LF,
+    SL,
+    SLF,
+    GIS,
+    BROWN = 10,
+    CHRISTOFIDES,
+    BRELAZ,
+    KORMAN,
+    PERFECT = 100,
+    COGRAPH,
+    CHORDAL
 };
 
 std::map<std::string, Algorithm> ALGORITHM = {
-    { "exact", Algorithm::EXACT },
-    { "RS", Algorithm::RS },
-    { "LF", Algorithm::LF },
-    { "SL", Algorithm::SL },
-    { "SLF", Algorithm::SLF },
-    { "GIS", Algorithm::GIS },
-    { "Brown", Algorithm::BROWN },
-    { "Christofides", Algorithm::CHRISTOFIDES },
-    { "Brelaz", Algorithm::BRELAZ },
-    { "Korman", Algorithm::KORMAN },
-    { "perfect", Algorithm::PERFECT },
-    { "cograph", Algorithm::COGRAPH },
-    { "chordal", Algorithm::CHORDAL }
-};
+    {"exact", Algorithm::EXACT},     {"RS", Algorithm::RS},
+    {"LF", Algorithm::LF},           {"SL", Algorithm::SL},
+    {"SLF", Algorithm::SLF},         {"GIS", Algorithm::GIS},
+    {"Brown", Algorithm::BROWN},     {"Christofides", Algorithm::CHRISTOFIDES},
+    {"Brelaz", Algorithm::BRELAZ},   {"Korman", Algorithm::KORMAN},
+    {"perfect", Algorithm::PERFECT}, {"cograph", Algorithm::COGRAPH},
+    {"chordal", Algorithm::CHORDAL}};
 
 void choose_algorithm(NetworKit::Graph &G, Algorithm algorithm) {
     std::set<int> colors;
@@ -173,9 +175,9 @@ int main(int argc, char **argv) {
     }
     Koala::Benchmark::executeForEachGraph(
         argv[2], [&](const std::string &label, NetworKit::Graph G) {
-        std::cout << label << " " << std::flush;
-        choose_algorithm(G, algorithm->second);
-        std::cout << std::endl;
-    });
+            std::cout << label << " " << std::flush;
+            choose_algorithm(G, algorithm->second);
+            std::cout << std::endl;
+        });
     return 0;
 }

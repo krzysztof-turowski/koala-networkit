@@ -1,33 +1,47 @@
 #pragma once
 
-#include <stack>
-#include <vector>
-
 #include "pathwidth/Pathwidth.hpp"
 #include "structures/Cotree.hpp"
 
 namespace Koala {
 
-class CographPathwidth : public Pathwidth {
- private:
-    void pathwidth();
-
-    void subtree_size();
-
-    std::stack<NetworKit::node> st;
-
-    std::vector<bool> used;
-
-    std::vector<NetworKit::count> path;
-
-    std::vector<NetworKit::count> subtree_sizes;
+/**
+ * Bodlaender–Möhring pathwidth algorithm for cographs.
+ *
+ * Evaluate the binary union and join recurrences over the children of each operation.
+ * The result is the width alone. The empty graph has width zero by convention.
+ *
+ * @see H. L. Bodlaender and R. H. Möhring,
+ *      "The Pathwidth and Treewidth of Cographs", 1993.
+ *      https://doi.org/10.1137/0406014
+ */
+class CographPathwidth final : public Pathwidth {
  public:
-    Koala::Cotree &cotree;
+    /**
+     * Borrowed decomposition used by run().
+     */
+    const Cotree& cotree;
 
-    CographPathwidth(NetworKit::Graph &Graph, Koala::Cotree &cotree_ref)
-        : Pathwidth(Graph), cotree(cotree_ref) { }
+    /**
+     * Borrow the graph and its cotree. Both must outlive the algorithm.
+     *
+     * @param graph  Input cograph.
+     * @param cotree Cotree whose selected root represents exactly the input graph.
+     */
+    CographPathwidth(const NetworKit::Graph &graph, const Cotree &cotree)
+        : Pathwidth(graph), cotree(cotree) {}
 
-    void run();
+    CographPathwidth(const NetworKit::Graph&&, const Cotree&) = delete;
+
+    /**
+     * Prevent borrowing a temporary cotree.
+     */
+    CographPathwidth(const NetworKit::Graph&, const Cotree&&) = delete;
+
+    /**
+     * Compute pathwidth bottom-up from subtree widths and vertex counts.
+     */
+    void run() override;
 };
 
 } /* namespace Koala */

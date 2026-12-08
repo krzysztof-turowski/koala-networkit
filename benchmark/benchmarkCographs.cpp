@@ -1,10 +1,12 @@
+#include <cassert>
+#include <cstdint>
 #include <iostream>
 #include <map>
 #include <set>
 #include <stdexcept>
 #include <string>
 
-#include <benchmark/utils.hpp>
+#include "benchmark/utils.hpp"
 #include "recognition/CographRecognition.hpp"
 
 std::string types[] = {
@@ -16,8 +18,7 @@ std::string types[] = {
     "GRANDPARENT_IS_NOT_IN_SET",
     "NO_ONE_PATH",
     "WRONG_PARENT",
-    "WRONG_GRANDPARENT"
-};
+    "WRONG_GRANDPARENT"};
 
 template <typename T>
 int run_algorithm(NetworKit::Graph &G, bool verbose = false) {
@@ -32,15 +33,14 @@ int run_algorithm(NetworKit::Graph &G, bool verbose = false) {
     return static_cast<int>(algorithm.getState());
 }
 
-enum class Algorithm : uint32_t { ALL, BCHP, CSP, DAHLHAUS, HABIB_PAUL };
+enum class Algorithm : uint32_t { ALL, BCHP, CPS, DAHLHAUS, HABIB_PAUL };
 
 std::map<std::string, Algorithm> ALGORITHM = {
-    { "all", Algorithm::ALL },
-    { "BCHP", Algorithm::BCHP },
-    { "CSP", Algorithm::CSP },
-    { "Dahlhaus", Algorithm::DAHLHAUS },
-    { "HabibPaul", Algorithm::HABIB_PAUL }
-};
+    {"all", Algorithm::ALL},
+    {"BCHP", Algorithm::BCHP},
+    {"CPS", Algorithm::CPS},
+    {"Dahlhaus", Algorithm::DAHLHAUS},
+    {"HabibPaul", Algorithm::HABIB_PAUL}};
 
 int choose_algorithm(NetworKit::Graph &G, Algorithm algorithm) {
     switch (algorithm) {
@@ -48,7 +48,7 @@ int choose_algorithm(NetworKit::Graph &G, Algorithm algorithm) {
         std::set<int> states;
         states.insert(run_algorithm<Koala::BretscherCorneilHabibPaulCographRecognition>(G, true));
         states.insert(
-            run_algorithm<Koala::CorneilStewartPerlCographRecognition>(G, true) != 1 ? 2 : 1);
+            run_algorithm<Koala::CorneilPerlStewartCographRecognition>(G, true) != 1 ? 2 : 1);
         states.insert(run_algorithm<Koala::DahlhausCographRecognition>(G, true));
         states.insert(run_algorithm<Koala::HabibPaulCographRecognition>(G, true));
         assert(states.size() == 1);
@@ -56,8 +56,8 @@ int choose_algorithm(NetworKit::Graph &G, Algorithm algorithm) {
     }
     case Algorithm::BCHP:
         return run_algorithm<Koala::BretscherCorneilHabibPaulCographRecognition>(G);
-    case Algorithm::CSP:
-        return run_algorithm<Koala::CorneilStewartPerlCographRecognition>(G);
+    case Algorithm::CPS:
+        return run_algorithm<Koala::CorneilPerlStewartCographRecognition>(G);
     case Algorithm::DAHLHAUS:
         return run_algorithm<Koala::DahlhausCographRecognition>(G);
     case Algorithm::HABIB_PAUL:
@@ -80,11 +80,11 @@ int main(int argc, const char *argv[]) {
     std::map<int, int> classification;
     Koala::Benchmark::executeForEachGraph(
         argv[2], [&](const std::string &label, NetworKit::Graph G) {
-        std::cout << label << " " << std::flush;
-        classification[choose_algorithm(G, algorithm->second)]++;
-        std::cout << std::endl;
-    });
-    for (const auto &[state, count] : classification) {
+            std::cout << label << " " << std::flush;
+            classification[choose_algorithm(G, algorithm->second)]++;
+            std::cout << std::endl;
+        });
+    for (const auto& [state, count] : classification) {
         std::cout << types[state] << ": " << count << std::endl;
     }
     return 0;

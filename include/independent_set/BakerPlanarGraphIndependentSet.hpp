@@ -10,22 +10,36 @@
 namespace Koala {
 
 /**
- * Baker PTAS for maximum independent set on planar graphs.
+ * @ingroup independent_set
+ * Baker's approximation scheme for maximum independent set on planar graphs.
+ *
+ * Try the layer shifts, solve the remaining bounded-outerplanarity components exactly,
+ * and keep the largest combined independent set.
+ *
+ * @see B. S. Baker,
+ *      "Approximation algorithms for NP-complete problems on planar graphs", 1994.
+ *      https://doi.org/10.1145/174644.174650
  */
 class BakerPlanarGraphIndependentSet final
     : public IndependentSet,
-      public BakerPlanarApproximationScheme<
-          BakerKOuterplanarGraphScheme, BakerIndependentSet> {
+      public BakerPlanarApproximationScheme<BakerKOuterplanarGraphScheme, BakerIndependentSet> {
  public:
-    BakerPlanarGraphIndependentSet(
-            const NetworKit::Graph &graph, double epsilon)
+    /**
+     * Construct a planar independent-set approximation instance.
+     *
+     * @param graph   Input simple undirected planar graph, which must outlive the algorithm.
+     * @param epsilon Finite, positive approximation tolerance.
+     * @throws std::invalid_argument if the tolerance is invalid.
+     */
+    BakerPlanarGraphIndependentSet(const NetworKit::Graph &graph, double epsilon)
         : IndependentSet(graph),
-          BakerPlanarApproximationScheme<
-              BakerKOuterplanarGraphScheme, BakerIndependentSet>(
-                  graph, epsilon) { }
+          BakerPlanarApproximationScheme<BakerKOuterplanarGraphScheme, BakerIndependentSet>(
+              graph, epsilon) {}
+
+    BakerPlanarGraphIndependentSet(const NetworKit::Graph&&, double) = delete;
 
     /**
-     * Compute a Baker planar approximation.
+     * Compute an independent set using the chosen approximation tolerance.
      */
     void run() override;
 };
