@@ -1,3 +1,5 @@
+#include "shortest_path/PlanarSSSP.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -13,7 +15,6 @@
 
 #include "graph/GraphTools.hpp"
 #include "graph/PlanarGraphTools.hpp"
-#include "shortest_path/PlanarSSSP.hpp"
 #include "shortest_path/planar/SuitableRDivision.hpp"
 
 namespace Koala {

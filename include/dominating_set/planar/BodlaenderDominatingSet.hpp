@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "techniques/baker/BakerPlanarApproximationScheme.hpp"
 #include "techniques/bodlaender/BodlaenderECC.hpp"
 
 namespace Koala {
@@ -27,6 +28,9 @@ class BodlaenderDominatingSet {
     using ConstraintValues = std::tuple<bool>;
     using ObjectiveMonoid = CardinalityMonoid<false>;
     using Solution = std::set<NetworKit::node>;
+
+    /** Return core bands with a halo on each side for dominating set. */
+    static BakerLayerLayout getLayerLayout(double epsilon, NetworKit::count n);
 
     /**
      * Set the domination obligations for the next solve.

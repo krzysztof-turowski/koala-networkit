@@ -3,8 +3,8 @@
 #include <networkit/graph/AdjListGraph.hpp>
 
 #include "techniques/baker/BakerKOuterplanarScheme.hpp"
-#include "vertex_cover/PlanarVertexCover.hpp"
 #include "vertex_cover/planar/BakerVertexCover.hpp"
+#include "vertex_cover/PlanarVertexCover.hpp"
 
 namespace Koala {
 
@@ -25,12 +25,12 @@ class BakerKOuterplanarVertexCover final
     /**
      * Prepare the exact vertex cover solver.
      *
-     * @param graph Undirected planar graph (copied).
+     * @param graph Undirected planar graph, which must outlive the algorithm.
      */
-    explicit BakerKOuterplanarVertexCover(
-        const NetworKit::Graph &graph)
+    explicit BakerKOuterplanarVertexCover(const NetworKit::Graph &graph)
         : PlanarVertexCover(graph),
           BakerKOuterplanarScheme<BakerVertexCover>() {}
+    explicit BakerKOuterplanarVertexCover(const NetworKit::Graph&&) = delete;
 
     /** Compute a minimum vertex cover. */
     void run() override;

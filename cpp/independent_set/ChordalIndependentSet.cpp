@@ -13,39 +13,36 @@ namespace Koala {
 
 ChordalIndependentSet::ChordalIndependentSet(
     const NetworKit::Graph &graph, const PerfectEliminationOrdering &peo)
-    : IndependentSet(graph), peo(peo) {
-}
+    : IndependentSet(graph), peo(peo) {}
 
 void ChordalIndependentSet::run() {
-    hasRun = true;
+    hasRun = false;
+    independentSet.clear();
     NetworKit::count n = graph.numberOfNodes();
     NetworKit::count bound = graph.upperNodeIdBound();
 
-    if (n == 0) return;
-
-    if (!peo.has_value()) {
-        MaximumCardinalitySearchChordalGraphRecognition recognizer(graph);
-        recognizer.run();
-        peo = recognizer.getPEO();
+    if (n == 0) {
+        hasRun = true;
+        return;
     }
 
     std::vector<uint8_t> covered(bound, false);
-    independentSet.clear();
 
     for (NetworKit::index i = 1; i <= n; i++) {
-        NetworKit::node v = peo->alpha_inv[i];
+        NetworKit::node v = peo.alpha_inv[i];
 
         if (!covered[v]) {
             independentSet.push_back(v);
             covered[v] = true;
 
             for (auto w : graph.neighborRange(v)) {
-                if (peo->alpha[w] > i) {
+                if (peo.alpha[w] > i) {
                     covered[w] = true;
                 }
             }
         }
     }
+    hasRun = true;
 }
 
 } /* namespace Koala */

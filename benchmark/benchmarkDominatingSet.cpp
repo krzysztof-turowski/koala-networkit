@@ -1,6 +1,5 @@
-#include <concepts>
-
 #include <cassert>
+#include <concepts>
 #include <cstdint>
 #include <iostream>
 #include <map>
@@ -14,6 +13,7 @@
 #include "dominating_set/FixedTreewidthDominatingSet.hpp"
 #include "dominating_set/KOuterplanarDominatingSet.hpp"
 #include "dominating_set/PlanarDominatingSet.hpp"
+#include "graph/PlanarGraphTools.hpp"
 #include "set_cover/BranchAndReduceSetCover.hpp"
 
 template <typename T, typename... Args>
@@ -83,7 +83,8 @@ void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsil
         run_algorithm<Koala::BakerKOuterplanarDominatingSet>(graph);
         break;
     case Algorithm::FIXED_TREEWIDTH: {
-        Koala::KatsikarelisPlanarTreeDecomposition treewidth(graph);
+        const auto embedding = Koala::PlanarGraphTools::computeEmbedding(graph);
+        Koala::KatsikarelisPlanarTreeDecomposition treewidth(graph, embedding);
         treewidth.run();
         run_algorithm<Koala::BodlaenderFixedTreewidthDominatingSet>(
             graph, treewidth.getTreeDecomposition());

@@ -18,17 +18,21 @@ class BodlaenderFixedTreewidthVertexCover final : public VertexCover {
     /**
      * Prepare the exact vertex cover solver.
      *
-     * @param graph Undirected graph (copied).
-     * @param decomposition Valid tree decomposition of graph (copied).
+     * @param graph Undirected graph, which must outlive the algorithm.
+     * @param decomposition Valid tree decomposition of graph, which must outlive the algorithm.
      */
     BodlaenderFixedTreewidthVertexCover(
         const NetworKit::Graph &graph, const TreeDecomposition &decomposition)
         : VertexCover(graph), decomposition(decomposition) {}
+    BodlaenderFixedTreewidthVertexCover(
+        const NetworKit::Graph&&, const TreeDecomposition&) = delete;
+    BodlaenderFixedTreewidthVertexCover(
+        const NetworKit::Graph&, const TreeDecomposition&&) = delete;
 
     /** Compute a minimum vertex cover. */
     void run() override;
 
  private:
-    TreeDecomposition decomposition;
+    const TreeDecomposition& decomposition;
 };
 }  // namespace Koala

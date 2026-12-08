@@ -45,11 +45,12 @@ struct BakerLayerLayout {
  *
  * For each shift, solve the induced bands with their inherited rotations and exterior faces.
  * Merge the selected original vertices and keep the best cardinality across shifts. A core
- * covering every level makes the first shift exact. The scheme borrows the wrapper's graph
+ * covering every level makes the first shift exact. The scheme borrows the caller's graph
  * and has a fixed address.
  *
  * @tparam ExactScheme Exact solver template accepting a problem adapter and an embedded band.
- * @tparam Problem Supplies the solution type, optimization direction, and any core obligations.
+ * @tparam Problem Supplies static getLayerLayout(epsilon, n), the solution type, optimization
+ *        direction, and any core obligations.
  *
  * @see B. S. Baker, "Approximation Algorithms for NP-Complete Problems on Planar Graphs",
  *      Journal of the ACM, 1994.
@@ -66,22 +67,24 @@ class BakerPlanarApproximationScheme {
  protected:
     const NetworKit::Graph& G;
 
+    /** Bind the graph and set the approximation tolerance. */
     BakerPlanarApproximationScheme(const NetworKit::Graph &graph, double epsilon)
         : G(graph), epsilon(epsilon) {
         if (!std::isfinite(epsilon) || epsilon <= 0)
-            throw std::invalid_argument("Baker epsilon must be positive and finite");
+            throw std::invalid_argument("Epsilon must be positive and finite");
     }
+    BakerPlanarApproximationScheme(const NetworKit::Graph&&, double) = delete;
 
     /**
      * Solve the shifted bands.
      *
-     * @param layout Periodic bands and shift stride chosen for this problem.
      * @return The best union of band solutions, in original vertex IDs.
      */
-    typename Problem::Solution solve(const BakerLayerLayout &layout) {
+    typename Problem::Solution solve() {
         auto layers = PlanarGraphTools::computeLayers(G);
         auto depth = layers.outerplanarity();
         if (!depth) return {};
+        const auto layout = Problem::getLayerLayout(epsilon, G.numberOfNodes());
         std::vector<std::vector<NetworKit::node>> rows(depth + 1);
         for (auto u : G.nodeRange()) rows[layers.levels[u]].push_back(u);
         std::vector<NetworKit::node> local(G.upperNodeIdBound(), NetworKit::none);

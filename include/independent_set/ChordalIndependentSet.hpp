@@ -7,8 +7,6 @@
 
 #pragma once
 
-#include <optional>
-
 #include "independent_set/IndependentSet.hpp"
 #include "recognition/ChordalGraphRecognition.hpp"
 
@@ -20,19 +18,22 @@ namespace Koala {
  */
 class ChordalIndependentSet final : public IndependentSet {
  public:
-    using IndependentSet::IndependentSet;
-
     /**
      * Constructor injecting a pre-calculated PEO.
-     * @param graph The input chordal graph.
-     * @param peo A valid perfect elimination ordering.
+     * @param graph Input chordal graph, which must outlive the algorithm.
+     * @param peo Valid perfect elimination ordering, which must outlive the algorithm.
      */
-    ChordalIndependentSet(const NetworKit::Graph &graph, const PerfectEliminationOrdering &peo);
+    ChordalIndependentSet(
+        const NetworKit::Graph &graph, const PerfectEliminationOrdering &peo);
+    ChordalIndependentSet(
+        const NetworKit::Graph&&, const PerfectEliminationOrdering&) = delete;
+    ChordalIndependentSet(
+        const NetworKit::Graph&, const PerfectEliminationOrdering&&) = delete;
 
     void run() override;
 
  private:
-    std::optional<PerfectEliminationOrdering> peo;
+    const PerfectEliminationOrdering& peo;
 };
 
 } /* namespace Koala */

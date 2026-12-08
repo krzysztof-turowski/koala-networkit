@@ -1,11 +1,15 @@
 #include "vertex_cover/planar/BakerVertexCover.hpp"
 
 #include <bit>
-
 #include <cstdint>
 #include <vector>
 
 namespace Koala {
+
+BakerLayerLayout BakerVertexCover::getLayerLayout(double epsilon, NetworKit::count n) {
+    const auto k = BakerLayerLayout::parameter(epsilon, n, 1);
+    return {k, k, 0, 1, 1};
+}
 
 void BakerVertexCover::create(
     const PlanarGraphTools::PlanarEdgeIndex &original_edges, Table &out) const {

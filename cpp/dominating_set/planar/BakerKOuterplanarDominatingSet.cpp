@@ -3,6 +3,7 @@
 namespace Koala {
 
 void BakerKOuterplanarDominatingSet::run() {
+    hasRun = false;
     dominating_set =
         BakerKOuterplanarScheme<BakerDominatingSet>::solve(graph);
     hasRun = true;

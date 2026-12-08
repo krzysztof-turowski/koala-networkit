@@ -46,13 +46,11 @@ class BakerPlanarDominatingSet final
     /**
      * Prepare the planar dominating set approximation.
      *
-     * @param graph Undirected planar graph (copied).
+     * @param graph Undirected planar graph, which must outlive the algorithm.
      * @param epsilon Positive, finite approximation tolerance.
      */
-    BakerPlanarDominatingSet(
-        NetworKit::Graph &graph, double epsilon)
-        : PlanarDominatingSet(graph),
-          BakerPlanarApproximationScheme(this->graph, epsilon) {}
+    BakerPlanarDominatingSet(const NetworKit::Graph &graph, double epsilon);
+    BakerPlanarDominatingSet(const NetworKit::Graph&&, double) = delete;
 
     /**
      * Solve the shifted bands and store the smallest union of band solutions.
@@ -82,11 +80,11 @@ class BodlaenderPlanarDominatingSet final
     /**
      * Prepare the planar dominating set approximation.
      *
-     * @param graph Undirected planar graph (copied).
+     * @param graph Undirected planar graph, which must outlive the algorithm.
      * @param epsilon Positive, finite approximation tolerance.
      */
-    BodlaenderPlanarDominatingSet(NetworKit::Graph &graph, double epsilon)
-        : PlanarDominatingSet(graph), BakerPlanarApproximationScheme(this->graph, epsilon) {}
+    BodlaenderPlanarDominatingSet(const NetworKit::Graph &graph, double epsilon);
+    BodlaenderPlanarDominatingSet(const NetworKit::Graph&&, double) = delete;
 
     /**
      * Solve the shifted bands and store the smallest union of band solutions.

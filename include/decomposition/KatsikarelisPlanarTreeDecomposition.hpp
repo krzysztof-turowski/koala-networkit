@@ -1,7 +1,5 @@
 #pragma once
 
-#include <optional>
-
 #include "decomposition/Treewidth.hpp"
 #include "graph/PlanarGraphTools.hpp"
 
@@ -22,17 +20,18 @@ namespace Koala {
  */
 class KatsikarelisPlanarTreeDecomposition final : public Treewidth {
  public:
-    using Treewidth::Treewidth;
-
     /**
      * Use the prescribed embedding for peeling.
      *
      * @param graph Undirected planar graph, which must outlive the algorithm.
-     * @param embedding Rotation system and exterior incidences (copied).
+     * @param embedding Rotation system and exterior incidences, which must outlive the algorithm.
      */
     KatsikarelisPlanarTreeDecomposition(
-        const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding)
-        : Treewidth(graph), embedding(embedding) {}
+        const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding);
+    KatsikarelisPlanarTreeDecomposition(
+        const NetworKit::Graph&&, const PlanarGraphTools::PlaneEmbedding&) = delete;
+    KatsikarelisPlanarTreeDecomposition(
+        const NetworKit::Graph&, const PlanarGraphTools::PlaneEmbedding&&) = delete;
 
     /** Construct a rooted tree decomposition. */
     void run() override;
@@ -46,7 +45,7 @@ class KatsikarelisPlanarTreeDecomposition final : public Treewidth {
     }
 
  private:
-    std::optional<PlanarGraphTools::PlaneEmbedding> embedding;
+    const PlanarGraphTools::PlaneEmbedding& embedding;
     NetworKit::count outerplanarity = 0;
 };
 }  // namespace Koala

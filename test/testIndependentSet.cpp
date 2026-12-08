@@ -1,3 +1,5 @@
+#include "independent_set/IndependentSet.hpp"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -10,7 +12,6 @@
 
 #include "independent_set/ChordalIndependentSet.hpp"
 #include "independent_set/CographIndependentSet.hpp"
-#include "independent_set/IndependentSet.hpp"
 #include "independent_set/KOuterplanarIndependentSet.hpp"
 #include "independent_set/PlanarIndependentSet.hpp"
 #include "recognition/ChordalGraphRecognition.hpp"
@@ -647,14 +648,12 @@ TEST(BakerKOuterplanarIndependentSetTest, DeepForestSharesBoundaryPaths) {
         forest.trees.begin(), forest.trees.end(),
         [](const auto &a, const auto &b) { return a.level < b.level; });
     const auto& root = deepest->vertices[deepest->root];
-    auto path = root.boundary.left;
+    const auto& path = root.boundary.left;
     const auto& parent = forest.trees[*deepest->enclosingTree];
     const auto& tail = parent.cut(*deepest->enclosingVertex, root.leftBoundaryIndex);
     EXPECT_EQ(std::next(path.begin()), tail.begin());
-    forest = {};
     auto it = path.begin();
     const auto end = path.end();
-    path = {};
     for (std::size_t i = 0; i < depth; ++i, ++it) {
         ASSERT_NE(it, end);
         EXPECT_EQ(*it / 3, depth - i - 1);

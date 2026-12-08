@@ -20,6 +20,7 @@ class Treewidth : public NetworKit::Algorithm {
      * @param graph Graph to decompose, which must outlive the algorithm.
      */
     explicit Treewidth(const NetworKit::Graph &graph);
+    explicit Treewidth(const NetworKit::Graph&&) = delete;
 
     /** Construct a rooted tree decomposition. */
     void run() override = 0;
@@ -27,7 +28,12 @@ class Treewidth : public NetworKit::Algorithm {
     /**
      * @return The computed rooted tree decomposition.
      */
-    const TreeDecomposition& getTreeDecomposition() const;
+    const TreeDecomposition& getTreeDecomposition() const &;
+
+    /**
+     * @return The computed decomposition. Run the algorithm again after moving the result out.
+     */
+    TreeDecomposition getTreeDecomposition() &&;
 
     /**
      * @return The width of the computed decomposition.

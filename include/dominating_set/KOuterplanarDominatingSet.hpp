@@ -2,8 +2,8 @@
 
 #include <networkit/graph/AdjListGraph.hpp>
 
-#include "dominating_set/PlanarDominatingSet.hpp"
 #include "dominating_set/planar/BakerDominatingSet.hpp"
+#include "dominating_set/PlanarDominatingSet.hpp"
 #include "techniques/baker/BakerKOuterplanarScheme.hpp"
 
 namespace Koala {
@@ -26,12 +26,12 @@ class BakerKOuterplanarDominatingSet final
     /**
      * Prepare the exact dominating set solver.
      *
-     * @param graph Undirected planar graph (copied).
+     * @param graph Undirected planar graph, which must outlive the algorithm.
      */
-    explicit BakerKOuterplanarDominatingSet(
-        NetworKit::Graph &graph)
+    explicit BakerKOuterplanarDominatingSet(const NetworKit::Graph &graph)
         : PlanarDominatingSet(graph),
           BakerKOuterplanarScheme<BakerDominatingSet>() {}
+    explicit BakerKOuterplanarDominatingSet(const NetworKit::Graph&&) = delete;
 
     /** Compute a minimum dominating set. */
     void run() override;

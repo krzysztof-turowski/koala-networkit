@@ -5,14 +5,14 @@
  *      Author: Piotr Kubaty
  */
 
+#include "dominating_set/DominatingSet.hpp"
+
 #include <set>
 #include <vector>
 
-#include "dominating_set/DominatingSet.hpp"
-
 namespace Koala {
 
-DominatingSet::DominatingSet(NetworKit::Graph &graph) : graph(graph) {}
+DominatingSet::DominatingSet(const NetworKit::Graph &graph) : graph(graph) {}
 
 const std::set<NetworKit::node>& DominatingSet::getDominatingSet() const {
     assureFinished();

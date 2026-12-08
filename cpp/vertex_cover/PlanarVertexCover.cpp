@@ -1,20 +1,42 @@
 #include "vertex_cover/PlanarVertexCover.hpp"
 
 #include <bit>
-
 #include <cstdint>
 #include <queue>
 #include <vector>
 
-#include <networkit/Globals.hpp>
 #include <networkit/auxiliary/Log.hpp>
+#include <networkit/Globals.hpp>
 #include <networkit/graph/GraphTools.hpp>
 
 #include "techniques/separator/MISP.hpp"
 
 namespace Koala {
-PlanarSeparatorVertexCover::PlanarSeparatorVertexCover(const NetworKit::Graph &G)
-    : PlanarVertexCover(G) {}
+
+BakerPlanarVertexCover::BakerPlanarVertexCover(const NetworKit::Graph &graph, double epsilon)
+    : PlanarVertexCover(graph),
+      BakerPlanarApproximationScheme(this->graph, epsilon) {}
+
+void BakerPlanarVertexCover::run() {
+    hasRun = false;
+    vertex_cover = solve();
+    hasRun = true;
+}
+
+BodlaenderPlanarVertexCover::BodlaenderPlanarVertexCover(
+    const NetworKit::Graph &graph, double epsilon)
+    : PlanarVertexCover(graph),
+      BakerPlanarApproximationScheme(this->graph, epsilon) {}
+
+void BodlaenderPlanarVertexCover::run() {
+    hasRun = false;
+    vertex_cover = solve();
+    hasRun = true;
+}
+
+PlanarSeparatorVertexCover::PlanarSeparatorVertexCover(
+    const NetworKit::Graph &graph)
+    : PlanarVertexCover(graph) {}
 
 std::vector<NetworKit::node> independent_set_solver(const NetworKit::Graph &cc) {
     std::vector<NetworKit::node> indp_set;
@@ -58,6 +80,8 @@ std::vector<NetworKit::node> independent_set_solver(const NetworKit::Graph &cc) 
 }
 
 void PlanarSeparatorVertexCover::run() {
+    hasRun = false;
+    vertex_cover.clear();
     const auto& G = graph;
     std::vector<bool> VC(G.upperNodeIdBound());
     std::vector<bool> U(G.upperNodeIdBound());

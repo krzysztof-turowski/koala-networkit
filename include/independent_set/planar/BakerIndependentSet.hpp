@@ -10,6 +10,7 @@
 #include <networkit/graph/AdjListGraph.hpp>
 
 #include "techniques/baker/BakerKOuterplanarScheme.hpp"
+#include "techniques/baker/BakerPlanarApproximationScheme.hpp"
 
 namespace Koala {
 
@@ -24,6 +25,9 @@ class BakerIndependentSet final {
     using Value = std::int64_t;
     using Table = BakerSliceTable<Value>;
     using Solution = std::vector<NetworKit::node>;
+
+    /** Return bands separated by one deleted level for independent set. */
+    static BakerLayerLayout getLayerLayout(double epsilon, NetworKit::count n);
 
     /**
      * @return True to maximize the independent-set cardinality.

@@ -4,5 +4,5 @@ koala_add_module(dominating_set
     planar/BodlaenderDominatingSet.cpp
     planar/BakerDominatingSet.cpp
     planar/BakerKOuterplanarDominatingSet.cpp
-    planar/BakerPlanarDominatingSet.cpp
+    PlanarDominatingSet.cpp
 )

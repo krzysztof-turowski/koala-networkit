@@ -1,8 +1,10 @@
+#include "decomposition/KatsikarelisPlanarTreeDecomposition.hpp"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <utility>
 
-#include "decomposition/KatsikarelisPlanarTreeDecomposition.hpp"
 #include "techniques/baker/BakerPlanarApproximationScheme.hpp"
 
 namespace Koala {
@@ -10,7 +12,20 @@ namespace Koala {
 // Exercise the planar template contract in a translation unit with neither exact solver.
 struct SelectAll {
     using Solution = std::vector<NetworKit::node>;
+    inline static NetworKit::count layout_calls = 0;
     bool isMaximization() const { return true; }
+    static BakerLayerLayout getLayerLayout(double epsilon, NetworKit::count n) {
+        ++layout_calls;
+        EXPECT_EQ(epsilon, 1.0);
+        EXPECT_EQ(n, 32u);
+        return {2, 1, 0, 0};
+    }
+};
+struct SelectAllOverlapping : SelectAll {
+    static BakerLayerLayout getLayerLayout(double epsilon, NetworKit::count n) {
+        const auto width = BakerLayerLayout::parameter(epsilon, n, 1);
+        return {width, width, 0, 1};
+    }
 };
 template <class Problem>
 struct SelectAllExact {
@@ -27,18 +42,23 @@ struct SelectAllExact {
     NetworKit::count getOuterplanarity() const { return h; }
     NetworKit::count h = 0;
 };
-class SelectAllApproximation : public BakerPlanarApproximationScheme<SelectAllExact, SelectAll> {
+template <class Problem>
+class SelectAllApproximation : public BakerPlanarApproximationScheme<SelectAllExact, Problem> {
  public:
-    explicit SelectAllApproximation(const NetworKit::Graph &graph)
-        : BakerPlanarApproximationScheme(graph, 1) {}
-    auto run(const BakerLayerLayout &layout) { return solve(layout); }
+    SelectAllApproximation(const NetworKit::Graph &graph, double epsilon)
+        : BakerPlanarApproximationScheme<SelectAllExact, Problem>(graph, epsilon) {}
+    auto run() { return this->solve(); }
 };
 
 TEST(Treewidth, IndependentPlanarSolverContract) {
     NetworKit::Graph graph(33);
     graph.removeNode(7);
-    SelectAllApproximation algorithm(graph);
-    auto result = algorithm.run({2, 1, 0, 0});
+    SelectAll::layout_calls = 0;
+    SelectAllApproximation<SelectAll> algorithm(graph, 1.0);
+    EXPECT_EQ(SelectAll::layout_calls, 0u);
+    auto result = algorithm.run();
+    EXPECT_EQ(algorithm.run(), result);
+    EXPECT_EQ(SelectAll::layout_calls, 2u);
     ASSERT_EQ(result.size(), 32u);
     EXPECT_EQ(result.back(), 32u);
     EXPECT_EQ(std::count(result.begin(), result.end(), 7u), 0);
@@ -50,11 +70,11 @@ TEST(Treewidth, FirstCoreSpanningAllLayersNeedsOneExactSolve) {
         for (NetworKit::node v = u + 1; v < 6; ++v)
             if (u / 2 != v / 2) octahedron.addEdge(u, v);
     ASSERT_EQ(PlanarGraphTools::computeLayers(octahedron).depth, 2u);
-    SelectAllApproximation algorithm(octahedron);
-    for (NetworKit::count width : {2u, 4u}) {
-        SelectAllExact<SelectAll>::calls = 0;
-        EXPECT_EQ(algorithm.run({width, width, 0, 1}).size(), octahedron.numberOfNodes());
-        EXPECT_EQ(SelectAllExact<SelectAll>::calls, 1u);
+    for (double epsilon : {0.5, 0.25}) {
+        SelectAllApproximation<SelectAllOverlapping> algorithm(octahedron, epsilon);
+        SelectAllExact<SelectAllOverlapping>::calls = 0;
+        EXPECT_EQ(algorithm.run().size(), octahedron.numberOfNodes());
+        EXPECT_EQ(SelectAllExact<SelectAllOverlapping>::calls, 1u);
     }
 }
 
@@ -129,7 +149,8 @@ TEST(Treewidth, ValidationAndOwnership) {
 
 TEST(Treewidth, EmptyAndLifecycle) {
     NetworKit::Graph graph;
-    KatsikarelisPlanarTreeDecomposition algorithm(graph);
+    const auto embedding = PlanarGraphTools::computeEmbedding(graph);
+    KatsikarelisPlanarTreeDecomposition algorithm(graph, embedding);
     Treewidth& base = algorithm;
     EXPECT_THROW(algorithm.getOuterplanarity(), std::runtime_error);
     EXPECT_THROW(base.getTreewidthSize(), std::runtime_error);
@@ -137,13 +158,24 @@ TEST(Treewidth, EmptyAndLifecycle) {
     base.check();
     EXPECT_EQ(algorithm.getOuterplanarity(), 0u);
     EXPECT_EQ(base.getTreewidthSize(), -1);
-    EXPECT_EQ(base.getTreeDecomposition().numberOfBags(), 1u);
-    for (NetworKit::count i = 0; i < 6; ++i) graph.addNode();
-    for (NetworKit::node u = 0; u < 3; ++u)
-        for (NetworKit::node v = 3; v < 6; ++v) graph.addEdge(u, v);
-    EXPECT_THROW(base.run(), std::invalid_argument);
+    auto decomposition = std::move(base).getTreeDecomposition();
+    EXPECT_EQ(decomposition.numberOfBags(), 1u);
     EXPECT_THROW(base.getTreeDecomposition(), std::runtime_error);
-    EXPECT_THROW(algorithm.getOuterplanarity(), std::runtime_error);
+    base.run();
+    base.check();
+
+    NetworKit::Graph nonplanar(6);
+    for (NetworKit::node u = 0; u < 3; ++u)
+        for (NetworKit::node v = 3; v < 6; ++v) nonplanar.addEdge(u, v);
+    PlanarGraphTools::PlaneEmbedding rotation;
+    for (auto u : nonplanar.nodeRange()) {
+        auto neighbors = nonplanar.neighborRange(u);
+        rotation.rotation.emplace_back(neighbors.begin(), neighbors.end());
+    }
+    KatsikarelisPlanarTreeDecomposition invalid(nonplanar, rotation);
+    EXPECT_THROW(invalid.run(), std::invalid_argument);
+    EXPECT_THROW(invalid.getTreeDecomposition(), std::runtime_error);
+    EXPECT_THROW(invalid.getOuterplanarity(), std::runtime_error);
 }
 
 // Vertex bags come first in the expanded graph's numbering. Each forest edge has a

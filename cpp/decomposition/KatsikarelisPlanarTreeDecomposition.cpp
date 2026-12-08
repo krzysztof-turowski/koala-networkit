@@ -263,11 +263,14 @@ static TreeDecomposition shrink_expanded_vertices(
     return join_components(std::move(result.bags), std::move(parents), result.roots);
 }
 
+KatsikarelisPlanarTreeDecomposition::KatsikarelisPlanarTreeDecomposition(
+    const NetworKit::Graph &graph, const PlanarGraphTools::PlaneEmbedding &embedding)
+    : Treewidth(graph), embedding(embedding) {}
+
 void KatsikarelisPlanarTreeDecomposition::run() {
     hasRun = false;
     decomposition = {};
-    auto layers = embedding ? PlanarGraphTools::computeLayers(graph, *embedding)
-                            : PlanarGraphTools::computeLayers(graph);
+    auto layers = PlanarGraphTools::computeLayers(graph, embedding);
     if (layers.depth <= 1) {
         decomposition = decompose_outerplanar(
             graph, PlanarGraphTools::PlaneMap(graph, layers.embedding));

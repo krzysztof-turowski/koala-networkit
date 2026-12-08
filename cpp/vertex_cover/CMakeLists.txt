@@ -3,6 +3,5 @@ koala_add_module(vertexCover
     planar/BodlaenderVertexCover.cpp
     planar/BakerVertexCover.cpp
     planar/BakerKOuterplanarVertexCover.cpp
-    planar/BakerPlanarVertexCover.cpp
     PlanarVertexCover.cpp
 )

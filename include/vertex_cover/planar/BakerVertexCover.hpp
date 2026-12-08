@@ -11,6 +11,7 @@
 #include <networkit/graph/AdjListGraph.hpp>
 
 #include "techniques/baker/BakerKOuterplanarScheme.hpp"
+#include "techniques/baker/BakerPlanarApproximationScheme.hpp"
 
 namespace Koala {
 
@@ -28,6 +29,9 @@ class BakerVertexCover final {
 
     static constexpr std::size_t EXCLUDED = 0;
     static constexpr std::size_t INCLUDED = 1;
+
+    /** Return bands with one shared level for vertex cover. */
+    static BakerLayerLayout getLayerLayout(double epsilon, NetworKit::count n);
 
     /**
      * @return False to minimize the vertex cover cardinality.

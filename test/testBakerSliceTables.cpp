@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <type_traits>
 #include <vector>
 
 #include "dominating_set/planar/BakerDominatingSet.hpp"
@@ -175,25 +174,6 @@ TEST(BakerBoundaryPathTest, PrependingPreservesTheSharedSuffix) {
         EXPECT_EQ(left.nodes(), (std::vector<NetworKit::node>{1, 3}));
         EXPECT_EQ(right.nodes(), (std::vector<NetworKit::node>{2, 3}));
     }
-}
-
-TEST(BakerExactSchemeTest, ConstructorOwnsSnapshotAcrossExplicitSolves) {
-    NetworKit::Graph graph(2);
-    graph.addEdge(0, 1);
-    BakerKOuterplanarScheme<BakerVertexCover> solver(graph);
-    static_assert(!std::is_copy_constructible_v<decltype(solver)>);
-    static_assert(!std::is_move_constructible_v<decltype(solver)>);
-    static_assert(!std::is_copy_assignable_v<decltype(solver)>);
-    static_assert(!std::is_move_assignable_v<decltype(solver)>);
-
-    graph.removeEdge(0, 1);
-    EXPECT_EQ(solver.solve().size(), 1u);
-    EXPECT_TRUE(solver.solve(graph).empty());
-    EXPECT_EQ(solver.solve().size(), 1u);
-
-    BakerKOuterplanarScheme<BakerIndependentSet> from_temporary(
-        NetworKit::Graph(2), BakerIndependentSet{});
-    EXPECT_EQ(from_temporary.solve().size(), 2u);
 }
 
 TEST(BakerSliceTablesTest, BinaryMembership) {

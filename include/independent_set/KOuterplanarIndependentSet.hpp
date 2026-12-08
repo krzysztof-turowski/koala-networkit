@@ -2,8 +2,8 @@
 
 #include <networkit/graph/AdjListGraph.hpp>
 
-#include "independent_set/PlanarIndependentSet.hpp"
 #include "independent_set/planar/BakerIndependentSet.hpp"
+#include "independent_set/PlanarIndependentSet.hpp"
 #include "techniques/baker/BakerKOuterplanarScheme.hpp"
 
 namespace Koala {
@@ -26,11 +26,12 @@ class BakerKOuterplanarIndependentSet final
     /**
      * Prepare the exact independent set solver.
      *
-     * @param graph Undirected planar graph (copied).
+     * @param graph Undirected planar graph, which must outlive the algorithm.
      */
     explicit BakerKOuterplanarIndependentSet(const NetworKit::Graph &graph)
         : PlanarIndependentSet(graph),
           BakerKOuterplanarScheme<BakerIndependentSet>() {}
+    explicit BakerKOuterplanarIndependentSet(const NetworKit::Graph&&) = delete;
 
     /**
      * Compute a maximum independent set.

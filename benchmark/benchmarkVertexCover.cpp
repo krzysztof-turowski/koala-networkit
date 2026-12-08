@@ -1,5 +1,4 @@
 #include <concepts>
-
 #include <cstdint>
 #include <iostream>
 #include <map>
@@ -8,6 +7,7 @@
 
 #include "benchmark/utils.hpp"
 #include "decomposition/KatsikarelisPlanarTreeDecomposition.hpp"
+#include "graph/PlanarGraphTools.hpp"
 #include "vertex_cover/FixedTreewidthVertexCover.hpp"
 #include "vertex_cover/KOuterplanarVertexCover.hpp"
 #include "vertex_cover/PlanarVertexCover.hpp"
@@ -47,7 +47,8 @@ void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsil
             run_algorithm<Koala::BakerKOuterplanarVertexCover>(graph);
             break;
         case Algorithm::FIXED_TREEWIDTH: {
-            Koala::KatsikarelisPlanarTreeDecomposition treewidth(graph);
+            const auto embedding = Koala::PlanarGraphTools::computeEmbedding(graph);
+            Koala::KatsikarelisPlanarTreeDecomposition treewidth(graph, embedding);
             treewidth.run();
             run_algorithm<Koala::BodlaenderFixedTreewidthVertexCover>(
                 graph, treewidth.getTreeDecomposition());

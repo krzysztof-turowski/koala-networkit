@@ -12,6 +12,7 @@
 #include <networkit/graph/AdjListGraph.hpp>
 
 #include "techniques/baker/BakerKOuterplanarScheme.hpp"
+#include "techniques/baker/BakerPlanarApproximationScheme.hpp"
 
 namespace Koala {
 
@@ -33,6 +34,9 @@ class BakerDominatingSet final {
     static constexpr std::size_t SELECTED = 0;
     static constexpr std::size_t CERTIFIED = 1;
     static constexpr std::size_t PENDING = 2;
+
+    /** Return core bands with a halo on each side for dominating set. */
+    static BakerLayerLayout getLayerLayout(double epsilon, NetworKit::count n);
 
     /**
      * Set the domination obligations for the next solve.

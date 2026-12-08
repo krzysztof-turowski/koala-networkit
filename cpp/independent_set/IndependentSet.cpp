@@ -5,12 +5,12 @@
  *      Author: Artur Salawa
  */
 
+#include "independent_set/IndependentSet.hpp"
+
 #include <algorithm>
 #include <bitset>
 #include <set>
 #include <vector>
-
-#include <independent_set/IndependentSet.hpp>
 
 namespace Koala {
 
@@ -35,25 +35,28 @@ void IndependentSet::check() const {
     });
 }
 
-std::vector<NetworKit::node> IndependentSet::getNeighbors(NetworKit::node v) const {
+std::vector<NetworKit::node> RecursiveIndependentSet::getNeighbors(
+    const NetworKit::Graph &G, NetworKit::node v) {
     return std::vector<NetworKit::node>(
-        graph.neighborRange(v).begin(), graph.neighborRange(v).end());
+        G.neighborRange(v).begin(), G.neighborRange(v).end());
 }
 
-std::vector<NetworKit::node> IndependentSet::getNeighborsPlus(NetworKit::node v) const {
-    std::vector<NetworKit::node> neighborsPlus = getNeighbors(v);
+std::vector<NetworKit::node> RecursiveIndependentSet::getNeighborsPlus(
+    const NetworKit::Graph &G, NetworKit::node v) {
+    std::vector<NetworKit::node> neighborsPlus = getNeighbors(G, v);
     neighborsPlus.push_back(v);
     return neighborsPlus;
 }
 
-std::vector<NetworKit::node> IndependentSet::getNeighbors2(NetworKit::node v) const {
-    std::vector<NetworKit::node> neighbors = getNeighbors(v), visitedNodes;
+std::vector<NetworKit::node> RecursiveIndependentSet::getNeighbors2(
+    const NetworKit::Graph &G, NetworKit::node v) {
+    std::vector<NetworKit::node> neighbors = getNeighbors(G, v), visitedNodes;
     for (auto n : neighbors) {
-        graph.forNeighborsOf(n, [&](NetworKit::node n2) {
+        G.forNeighborsOf(n, [&](NetworKit::node n2) {
             visitedNodes.push_back(n2);
         });
     }
-    std::vector<bool> visitedOnGraph(graph.upperNodeIdBound());
+    std::vector<bool> visitedOnGraph(G.upperNodeIdBound());
     visitedOnGraph[v] = true;
     for (auto x : neighbors) {
         visitedOnGraph[x] = true;
@@ -68,23 +71,23 @@ std::vector<NetworKit::node> IndependentSet::getNeighbors2(NetworKit::node v) co
     return neighbors2;
 }
 
-IndependentSet::EdgeSet IndependentSet::getConnectedEdges(
-        std::vector<NetworKit::node>& nodes) const {
+RecursiveIndependentSet::EdgeSet RecursiveIndependentSet::getConnectedEdges(
+    const NetworKit::Graph &G, const std::vector<NetworKit::node> &nodes) {
     EdgeSet connectedEdges(edgeComparator);
     for (auto u : nodes) {
-        graph.forNeighborsOf(u, [&](NetworKit::node v) {
+        G.forNeighborsOf(u, [&](NetworKit::node v) {
             connectedEdges.insert(NetworKit::Edge(u, v, true));
         });
     }
     return connectedEdges;
 }
 
-IndependentSet::EdgeSet IndependentSet::getInducedEdges(
-        std::vector<NetworKit::node>& nodes) const {
+RecursiveIndependentSet::EdgeSet RecursiveIndependentSet::getInducedEdges(
+    const NetworKit::Graph &G, const std::vector<NetworKit::node> &nodes) {
     EdgeSet connectedEdges(edgeComparator);
     std::set<NetworKit::node> nodeSet(nodes.begin(), nodes.end());
     for (auto u : nodes) {
-        graph.forNeighborsOf(u, [&](NetworKit::node v) {
+        G.forNeighborsOf(u, [&](NetworKit::node v) {
             if (nodeSet.contains(v)) {
                 connectedEdges.insert(NetworKit::Edge(u, v, true));
             }
@@ -93,10 +96,11 @@ IndependentSet::EdgeSet IndependentSet::getInducedEdges(
     return connectedEdges;
 }
 
-std::vector<NetworKit::node> IndependentSet::getMirrors(NetworKit::node v) const {
-    std::vector<NetworKit::node> mirrors, neighborsV = getNeighbors(v);
-    for (auto w : getNeighbors2(v)) {
-        std::vector<NetworKit::node> neighborsW = getNeighbors(w);
+std::vector<NetworKit::node> RecursiveIndependentSet::getMirrors(
+    const NetworKit::Graph &G, NetworKit::node v) {
+    std::vector<NetworKit::node> mirrors, neighborsV = getNeighbors(G, v);
+    for (auto w : getNeighbors2(G, v)) {
+        std::vector<NetworKit::node> neighborsW = getNeighbors(G, w);
         std::set<NetworKit::node> potentialClique(neighborsV.begin(), neighborsV.end());
         for (auto node : neighborsW) {
             potentialClique.erase(node);
@@ -104,7 +108,7 @@ std::vector<NetworKit::node> IndependentSet::getMirrors(NetworKit::node v) const
         bool clique = true;
         for (auto a : potentialClique) {
             for (auto b : potentialClique) {
-                if (a != b && !graph.hasEdge(a, b)) {
+                if (a != b && !G.hasEdge(a, b)) {
                     clique = false;
                 }
             }
@@ -116,26 +120,28 @@ std::vector<NetworKit::node> IndependentSet::getMirrors(NetworKit::node v) const
     return mirrors;
 }
 
-NetworKit::node IndependentSet::getMinimumDegreeNode() const {
-    assert(!graph.isEmpty());
-    return *std::min_element(graph.nodeRange().begin(), graph.nodeRange().end(),
-        [&](NetworKit::node v, NetworKit::node u) {return graph.degree(v) < graph.degree(u);});
+NetworKit::node RecursiveIndependentSet::getMinimumDegreeNode(const NetworKit::Graph &G) {
+    assert(!G.isEmpty());
+    return *std::min_element(G.nodeRange().begin(), G.nodeRange().end(),
+        [&](NetworKit::node v, NetworKit::node u) {return G.degree(v) < G.degree(u);});
 }
 
-NetworKit::node IndependentSet::getMaximumDegreeNode() const {
-    assert(!graph.isEmpty());
-    return *std::max_element(graph.nodeRange().begin(), graph.nodeRange().end(),
-        [&](NetworKit::node v, NetworKit::node u) {return graph.degree(v) < graph.degree(u);});
+NetworKit::node RecursiveIndependentSet::getMaximumDegreeNode(const NetworKit::Graph &G) {
+    assert(!G.isEmpty());
+    return *std::max_element(G.nodeRange().begin(), G.nodeRange().end(),
+        [&](NetworKit::node v, NetworKit::node u) {return G.degree(v) < G.degree(u);});
 }
 
-void IndependentSet::removeElements(std::vector<NetworKit::node> nodes) {
+void RecursiveIndependentSet::removeElements(
+    NetworKit::Graph &G, const std::vector<NetworKit::node> &nodes) {
     for (auto v : nodes) {
-        graph.removeNode(v);
+        G.removeNode(v);
     }
 }
 
-std::vector<NetworKit::node> IndependentSet::runIndependentSetDegree2() const {
-    NetworKit::Graph graphDeg2(graph);
+std::vector<NetworKit::node> RecursiveIndependentSet::runIndependentSetDegree2(
+    const NetworKit::Graph &G) {
+    NetworKit::Graph graphDeg2(G);
     std::vector<NetworKit::node> independentSet;
     auto solvePath = [&](NetworKit::node u) {  // u -> v -> w
         while (graphDeg2.hasNode(u) && graphDeg2.degree(u) <= 1) {
@@ -177,9 +183,8 @@ std::vector<NetworKit::node> IndependentSet::runIndependentSetDegree2() const {
 }
 
 void BruteForceIndependentSet::run() {
-    if (graph.isEmpty()) {
-        return;
-    }
+    hasRun = false;
+    independentSet.clear();
     std::vector<bool> testSet(graph.numberOfNodes(), false);
     std::size_t best = 0;
     for (uint64_t binary = 1, max = (1 << graph.numberOfNodes()); binary != max; ++binary) {

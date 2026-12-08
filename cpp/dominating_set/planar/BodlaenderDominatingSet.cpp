@@ -5,6 +5,11 @@
 
 namespace Koala {
 
+BakerLayerLayout BodlaenderDominatingSet::getLayerLayout(double epsilon, NetworKit::count n) {
+    const auto k = BakerLayerLayout::parameter(epsilon, n, 2);
+    return {k, k, 1, 1, k % 2 == 0 ? 2u : 1u};
+}
+
 void BodlaenderDominatingSet::prepare(const NetworKit::Graph &graph) {
     if (!required.empty() && required.size() < graph.upperNodeIdBound())
         throw std::invalid_argument("Incomplete ECC domination mask");

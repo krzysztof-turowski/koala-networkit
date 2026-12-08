@@ -1,11 +1,15 @@
 #include "independent_set/planar/BakerIndependentSet.hpp"
 
 #include <bit>
-
 #include <cstdint>
 #include <vector>
 
 namespace Koala {
+
+BakerLayerLayout BakerIndependentSet::getLayerLayout(double epsilon, NetworKit::count n) {
+    const auto k = BakerLayerLayout::parameter(epsilon, n, 1);
+    return {k + 1, k, 0, 0, 1};
+}
 
 void BakerIndependentSet::create(
     const PlanarGraphTools::PlanarEdgeIndex &original_edges, Table &out) const {

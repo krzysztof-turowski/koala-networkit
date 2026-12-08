@@ -11,16 +11,17 @@ namespace Koala {
  * Base class for vertex cover algorithms.
  *
  * Every edge must have at least one endpoint in the returned set.
- * The algorithm owns its input graph and exposes the selected vertices after run().
+ * The graph must outlive the algorithm. Keep it unchanged between run() and check().
  */
 class VertexCover : public NetworKit::Algorithm {
  public:
     /**
      * Construct a vertex-cover instance.
      *
-     * @param graph Input graph (copied).
+     * @param graph Input graph, which must outlive the algorithm.
      */
     explicit VertexCover(const NetworKit::Graph &graph);
+    explicit VertexCover(const NetworKit::Graph&&) = delete;
 
     /**
      * @return The computed vertex cover.
@@ -38,7 +39,7 @@ class VertexCover : public NetworKit::Algorithm {
     void check() const;
 
  protected:
-    NetworKit::Graph graph;
+    const NetworKit::Graph& graph;
     std::set<NetworKit::node> vertex_cover;
 };
 

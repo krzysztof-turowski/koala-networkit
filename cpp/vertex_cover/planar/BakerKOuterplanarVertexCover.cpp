@@ -3,8 +3,8 @@
 namespace Koala {
 
 void BakerKOuterplanarVertexCover::run() {
-    vertex_cover =
-        BakerKOuterplanarScheme<BakerVertexCover>::solve(graph);
+    hasRun = false;
+    vertex_cover = BakerKOuterplanarScheme<BakerVertexCover>::solve(graph);
     hasRun = true;
 }
 

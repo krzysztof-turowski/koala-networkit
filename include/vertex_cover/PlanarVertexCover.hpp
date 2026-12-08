@@ -7,9 +7,9 @@
 #include "techniques/baker/BakerKOuterplanarScheme.hpp"
 #include "techniques/baker/BakerPlanarApproximationScheme.hpp"
 #include "techniques/bodlaender/BodlaenderFixedTreewidthScheme.hpp"
-#include "vertex_cover/VertexCover.hpp"
 #include "vertex_cover/planar/BakerVertexCover.hpp"
 #include "vertex_cover/planar/BodlaenderVertexCover.hpp"
+#include "vertex_cover/VertexCover.hpp"
 
 namespace Koala {
 
@@ -47,13 +47,11 @@ class BakerPlanarVertexCover final
     /**
      * Prepare the planar vertex cover approximation.
      *
-     * @param graph Undirected planar graph (copied).
+     * @param graph Undirected planar graph, which must outlive the algorithm.
      * @param epsilon Positive, finite approximation tolerance.
      */
-    BakerPlanarVertexCover(
-        const NetworKit::Graph &graph, double epsilon)
-        : PlanarVertexCover(graph),
-          BakerPlanarApproximationScheme(this->graph, epsilon) {}
+    BakerPlanarVertexCover(const NetworKit::Graph &graph, double epsilon);
+    BakerPlanarVertexCover(const NetworKit::Graph&&, double) = delete;
 
     /**
      * Solve the shifted bands and store the smallest union of band covers.
@@ -82,11 +80,11 @@ class BodlaenderPlanarVertexCover final
     /**
      * Prepare the planar vertex cover approximation.
      *
-     * @param graph Undirected planar graph (copied).
+     * @param graph Undirected planar graph, which must outlive the algorithm.
      * @param epsilon Positive, finite approximation tolerance.
      */
-    BodlaenderPlanarVertexCover(const NetworKit::Graph &graph, double epsilon)
-        : PlanarVertexCover(graph), BakerPlanarApproximationScheme(this->graph, epsilon) {}
+    BodlaenderPlanarVertexCover(const NetworKit::Graph &graph, double epsilon);
+    BodlaenderPlanarVertexCover(const NetworKit::Graph&&, double) = delete;
 
     /**
      * Solve the shifted bands and store the smallest union of band covers.
@@ -98,7 +96,8 @@ class BodlaenderPlanarVertexCover final
 class PlanarSeparatorVertexCover : public PlanarVertexCover {
  public:
     /** Initialize the separator algorithm for the supplied planar graph. */
-    explicit PlanarSeparatorVertexCover(const NetworKit::Graph &G);
+    explicit PlanarSeparatorVertexCover(const NetworKit::Graph &graph);
+    explicit PlanarSeparatorVertexCover(const NetworKit::Graph&&) = delete;
 
     /** Compute an approximate vertex cover. */
     void run() override;

@@ -344,6 +344,7 @@ class BakerSliceOperations {
  public:
     /** Bind the adapter and use its state count as the table radix. */
     explicit BakerSliceOperations(const Problem &p) : problem(p), radix(p.stateCount()) {}
+    explicit BakerSliceOperations(const Problem&&) = delete;
 
     /** Populate the leaf table from assignments on the cut and its original edges. */
     void create(
@@ -414,6 +415,9 @@ class BakerSliceProgram {
     BakerSliceProgram(const NetworKit::Graph &graph, const Problem &p, const BakerForest &f)
         : G(graph), original_edges(graph), problem(p), operations(p), forest(f),
           radix(p.stateCount()) {}
+    BakerSliceProgram(const NetworKit::Graph&&, const Problem&, const BakerForest&) = delete;
+    BakerSliceProgram(const NetworKit::Graph&, const Problem&&, const BakerForest&) = delete;
+    BakerSliceProgram(const NetworKit::Graph&, const Problem&, const BakerForest&&) = delete;
 
     /** Evaluate each component root and return the combined solution. */
     typename Problem::Solution run() {
@@ -711,8 +715,7 @@ class BakerSliceProgram {
  *
  * The solver accepts undirected planar graphs without parallel edges. Loops constrain the
  * optimization but do not enter the rotation. Peeling starts at one prescribed face per
- * component, or a longest face by default. A graph bound at construction is copied. The solver
- * cannot be copied or moved.
+ * component, or a longest face by default. A constructor-bound graph must outlive the solver.
  *
  * For the built-in adapters with \f$r\f$ states, create at level \f$h\f$ takes
  * \f$O(r^{2h}+h r^{h+1})\f$ time. Adjust, extend, and contract take \f$O(r^{2h})\f$ each.
@@ -739,11 +742,13 @@ class BakerKOuterplanarScheme {
     BakerKOuterplanarScheme() = default;
 
     /**
-     * Copy the graph for solve().
+     * Bind the graph for solve().
      *
-     * @param graph Undirected planar graph without parallel edges.
+     * @param graph Undirected planar graph without parallel edges. It must outlive the solver.
      */
-    explicit BakerKOuterplanarScheme(const NetworKit::Graph &graph) : input(graph) {}
+    explicit BakerKOuterplanarScheme(const NetworKit::Graph &graph)
+        : input(&graph) {}
+    explicit BakerKOuterplanarScheme(const NetworKit::Graph&&) = delete;
 
     /**
      * Construct an unbound solver.
@@ -753,16 +758,17 @@ class BakerKOuterplanarScheme {
     explicit BakerKOuterplanarScheme(Problem p) : problem(std::move(p)) {}
 
     /**
-     * Bind a graph snapshot and its problem adapter.
+     * Bind the graph and store its problem adapter.
      *
-     * @param graph Undirected planar graph without parallel edges.
+     * @param graph Undirected planar graph without parallel edges. It must outlive the solver.
      * @param p Problem adapter to store.
      */
     BakerKOuterplanarScheme(const NetworKit::Graph &graph, Problem p)
-        : input(graph), problem(std::move(p)) {}
+        : input(&graph), problem(std::move(p)) {}
+    BakerKOuterplanarScheme(const NetworKit::Graph&&, Problem) = delete;
 
     /**
-     * Solve the stored graph snapshot.
+     * Solve the constructor-bound graph.
      *
      * @return An optimal solution in original vertex IDs.
      * @throws std::logic_error If the solver was constructed without a graph.
@@ -836,7 +842,7 @@ class BakerKOuterplanarScheme {
     BakerKOuterplanarScheme& operator=(const BakerKOuterplanarScheme&) = delete;
     BakerKOuterplanarScheme& operator=(BakerKOuterplanarScheme&&) = delete;
 
-    std::optional<NetworKit::Graph> input;
+    const NetworKit::Graph* input = nullptr;
     Problem problem;
     BakerForest forest;
 

@@ -41,13 +41,11 @@ class BakerPlanarIndependentSet final
     /**
      * Prepare the planar independent set approximation.
      *
-     * @param graph Undirected planar graph (copied).
+     * @param graph Undirected planar graph, which must outlive the algorithm.
      * @param epsilon Positive, finite approximation tolerance.
      */
-    BakerPlanarIndependentSet(
-        const NetworKit::Graph &graph, double epsilon)
-        : PlanarIndependentSet(graph),
-          BakerPlanarApproximationScheme(this->graph, epsilon) {}
+    BakerPlanarIndependentSet(const NetworKit::Graph &graph, double epsilon);
+    BakerPlanarIndependentSet(const NetworKit::Graph&&, double) = delete;
 
     /**
      * Solve the shifted bands and store the largest independent set.
@@ -77,11 +75,11 @@ class BodlaenderPlanarIndependentSet final
     /**
      * Prepare the planar independent set approximation.
      *
-     * @param graph Undirected planar graph (copied).
+     * @param graph Undirected planar graph, which must outlive the algorithm.
      * @param epsilon Positive, finite approximation tolerance.
      */
-    BodlaenderPlanarIndependentSet(const NetworKit::Graph &graph, double epsilon)
-        : PlanarIndependentSet(graph), BakerPlanarApproximationScheme(this->graph, epsilon) {}
+    BodlaenderPlanarIndependentSet(const NetworKit::Graph &graph, double epsilon);
+    BodlaenderPlanarIndependentSet(const NetworKit::Graph&&, double) = delete;
 
     /**
      * Solve the shifted bands and store the largest independent set.

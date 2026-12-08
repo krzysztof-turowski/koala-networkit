@@ -1,11 +1,13 @@
 #pragma once
 
 #include <algorithm>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <optional>
 #include <stdexcept>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "decomposition/KatsikarelisPlanarTreeDecomposition.hpp"
@@ -19,7 +21,8 @@ namespace Koala {
  * Each original edge is evaluated in the highest bag containing its endpoints. Child tables
  * are joined on common labels, retaining the best objective for each aggregate constraint
  * value. Backtracking from an accepting root entry recovers the optimal labeling.
- * The supplied-decomposition overload accepts undirected graphs without parallel edges.
+ * The supplied-decomposition overload borrows its tree and accepts undirected graphs without
+ * parallel edges. Keep that tree alive until the next solve or destruction of the solver.
  * Embedding overloads first construct a decomposition of the planar input.
  *
  * @tparam Problem Supplies label domains, constraint and objective monoids, and acceptance.
@@ -65,17 +68,18 @@ class BodlaenderFixedTreewidthScheme {
      * Optimize over feasible vertex and edge labelings.
      *
      * @param graph Undirected graph without parallel edges.
-     * @param td Rooted tree decomposition valid for graph.
+     * @param td Valid decomposition of graph. Keep it alive while the solver uses it.
      * @return The optimal labels, aggregate constraints, and objective.
      * @throws std::runtime_error If no feasible labeling exists.
      */
-    Result solveECC(const NetworKit::Graph &graph, const TreeDecomposition &td) {
+    Result solveECC(
+        const NetworKit::Graph &graph, std::reference_wrapper<const TreeDecomposition> td) {
         finished = false;
         outer.reset();
-        if (&td != &decomposition) decomposition = td;
-        auto owner = decomposition.vertexOwners(graph);
+        if (std::get_if<TreeDecomposition>(&decomposition) != &td.get()) decomposition = td;
+        auto owner = td.get().vertexOwners(graph);
         problem.prepare(graph);
-        Program program(problem, graph, decomposition, owner);
+        Program program(problem, graph, td.get(), owner);
         auto result = program.run();
         finished = true;
         return result;
@@ -85,10 +89,11 @@ class BodlaenderFixedTreewidthScheme {
      * Extract a problem solution from the optimal labeling.
      *
      * @param graph Undirected graph without parallel edges.
-     * @param td Rooted tree decomposition valid for graph.
+     * @param td Valid decomposition of graph. Keep it alive while the solver uses it.
      * @return The solution decoded by the problem adapter.
      */
-    typename Problem::Solution solve(const NetworKit::Graph &graph, const TreeDecomposition &td) {
+    typename Problem::Solution solve(
+        const NetworKit::Graph &graph, std::reference_wrapper<const TreeDecomposition> td) {
         return extract(graph, solveECC(graph, td));
     }
 
@@ -105,8 +110,11 @@ class BodlaenderFixedTreewidthScheme {
         outer.reset();
         TreeDecompositionAlgorithm constructor(graph, embedding);
         constructor.run();
-        auto solution = solve(graph, constructor.getTreeDecomposition());
-        outer = constructor.getOuterplanarity();
+        auto depth = constructor.getOuterplanarity();
+        auto& generated = decomposition.emplace<TreeDecomposition>(
+            std::move(constructor).getTreeDecomposition());
+        auto solution = solve(graph, generated);
+        outer = depth;
         return solution;
     }
 
@@ -133,7 +141,9 @@ class BodlaenderFixedTreewidthScheme {
      */
     const TreeDecomposition& getTreeDecomposition() const {
         if (!finished) throw std::runtime_error("No completed ECC decomposition");
-        return decomposition;
+        if (const auto* generated = std::get_if<TreeDecomposition>(&decomposition))
+            return *generated;
+        return std::get<std::reference_wrapper<const TreeDecomposition>>(decomposition);
     }
 
     /**
@@ -147,7 +157,8 @@ class BodlaenderFixedTreewidthScheme {
 
  private:
     Problem problem;
-    TreeDecomposition decomposition;
+    std::variant<std::monostate, std::reference_wrapper<const TreeDecomposition>,
+                 TreeDecomposition> decomposition;
     std::optional<NetworKit::count> outer;
     bool finished = false;
 

@@ -21,17 +21,21 @@ class BodlaenderFixedTreewidthDominatingSet final : public DominatingSet {
     /**
      * Prepare the exact dominating set solver.
      *
-     * @param graph Undirected graph (copied).
-     * @param decomposition Valid tree decomposition of graph (copied).
+     * @param graph Undirected graph, which must outlive the algorithm.
+     * @param decomposition Valid tree decomposition of graph, which must outlive the algorithm.
      */
     BodlaenderFixedTreewidthDominatingSet(
-        NetworKit::Graph &graph, const TreeDecomposition &decomposition)
+        const NetworKit::Graph &graph, const TreeDecomposition &decomposition)
         : DominatingSet(graph), decomposition(decomposition) {}
+    BodlaenderFixedTreewidthDominatingSet(
+        const NetworKit::Graph&&, const TreeDecomposition&) = delete;
+    BodlaenderFixedTreewidthDominatingSet(
+        const NetworKit::Graph&, const TreeDecomposition&&) = delete;
 
     /** Compute a minimum dominating set. */
     void run() override;
 
  private:
-    TreeDecomposition decomposition;
+    const TreeDecomposition& decomposition;
 };
 }  // namespace Koala

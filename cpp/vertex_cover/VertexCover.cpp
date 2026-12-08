@@ -1,6 +1,6 @@
-#include <cassert>
-
 #include "vertex_cover/VertexCover.hpp"
+
+#include <cassert>
 
 namespace Koala {
 

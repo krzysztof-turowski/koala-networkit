@@ -5,6 +5,7 @@
 #include <tuple>
 #include <vector>
 
+#include "techniques/baker/BakerPlanarApproximationScheme.hpp"
 #include "techniques/bodlaender/BodlaenderECC.hpp"
 
 namespace Koala {
@@ -25,6 +26,9 @@ class BodlaenderIndependentSet {
     using ConstraintValues = std::tuple<bool>;
     using ObjectiveMonoid = CardinalityMonoid<true>;
     using Solution = std::vector<NetworKit::node>;
+
+    /** Return bands separated by one deleted level for independent set. */
+    static BakerLayerLayout getLayerLayout(double epsilon, NetworKit::count n);
 
     /** Choose the incident edges used to count selected vertices. */
     void prepare(const NetworKit::Graph &graph) { cardinality.prepare(graph); }

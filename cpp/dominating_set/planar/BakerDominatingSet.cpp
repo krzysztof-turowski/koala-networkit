@@ -5,6 +5,11 @@
 
 namespace Koala {
 
+BakerLayerLayout BakerDominatingSet::getLayerLayout(double epsilon, NetworKit::count n) {
+    const auto k = BakerLayerLayout::parameter(epsilon, n, 2);
+    return {k, k, 1, 1, k % 2 == 0 ? 2u : 1u};
+}
+
 void BakerDominatingSet::create(
     const PlanarGraphTools::PlanarEdgeIndex &original_edges, Table &out) const {
     BakerSharedCut cut(original_edges, out.boundary);

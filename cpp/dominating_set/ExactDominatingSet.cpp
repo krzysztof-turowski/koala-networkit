@@ -5,19 +5,18 @@
  *      Author: Piotr Kubaty
  */
 
-#include <ranges>
+#include "dominating_set/ExactDominatingSet.hpp"
 
 #include <map>
+#include <ranges>
 #include <set>
 #include <stdexcept>
-#include <utility>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <boost/graph/adjacency_list.hpp>
 #include <boost/graph/max_cardinality_matching.hpp>
-
-#include <dominating_set/ExactDominatingSet.hpp>
 
 namespace Koala {
 
@@ -58,7 +57,12 @@ bool ExactDominatingSet::find_small_MODS_recursive(
 }
 
 void FominKratschWoegingerDominatingSet::run() {
-    hasRun = true;
+    hasRun = false;
+    bound.clear();
+    free.clear();
+    required.clear();
+    degree[0].clear();
+    degree[1].clear();
     graph.forNodes([this](NetworKit::node u) {
         bound.insert(u);
         if (graph.degree(u) == 1) {
@@ -72,6 +76,7 @@ void FominKratschWoegingerDominatingSet::run() {
         G_directed.addEdge(u, v), G_directed.addEdge(v, u);
     }
     dominating_set = find_big_MODS_recursive(G_directed);
+    hasRun = true;
 }
 
 std::set<NetworKit::node> FominKratschWoegingerDominatingSet::find_big_MODS_recursive(
@@ -249,7 +254,12 @@ void FominKratschWoegingerDominatingSet::retrieve_vertex(
 }
 
 void SchiermeyerDominatingSet::run() {
-    hasRun = true;
+    hasRun = false;
+    dominating_set.clear();
+    bound.clear();
+    free.clear();
+    required.clear();
+    neighborhood.clear();
     bound.insert(graph.nodeRange().begin(), graph.nodeRange().end());
     NetworKit::Graph core_graph = get_core_graph(graph, free, bound, required);
     if (bound.empty()) {
@@ -257,10 +267,10 @@ void SchiermeyerDominatingSet::run() {
         return;
     }
     auto unrequired = merge(free, bound);
-    if (find_small_MODS(core_graph, unrequired)) {
-        return;
+    if (!find_small_MODS(core_graph, unrequired)) {
+        find_big_MODS(core_graph, unrequired);
     }
-    find_big_MODS(core_graph, unrequired);
+    hasRun = true;
 }
 
 NetworKit::Graph SchiermeyerDominatingSet::get_core_graph(

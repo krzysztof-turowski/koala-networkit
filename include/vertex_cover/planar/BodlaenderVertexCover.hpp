@@ -5,6 +5,7 @@
 #include <tuple>
 #include <vector>
 
+#include "techniques/baker/BakerPlanarApproximationScheme.hpp"
 #include "techniques/bodlaender/BodlaenderECC.hpp"
 
 namespace Koala {
@@ -25,6 +26,9 @@ class BodlaenderVertexCover {
     using ConstraintValues = std::tuple<bool>;
     using ObjectiveMonoid = CardinalityMonoid<false>;
     using Solution = std::set<NetworKit::node>;
+
+    /** Return bands with one shared level for vertex cover. */
+    static BakerLayerLayout getLayerLayout(double epsilon, NetworKit::count n);
 
     /** Choose the incident edges used to count selected vertices. */
     void prepare(const NetworKit::Graph &graph) { cardinality.prepare(graph); }

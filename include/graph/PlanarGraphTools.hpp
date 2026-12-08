@@ -178,6 +178,7 @@ class PlanarEdgeIndex {
  public:
     /** Index the edges of a planar graph, which must outlive the index. */
     explicit PlanarEdgeIndex(const NetworKit::Graph &graph);
+    explicit PlanarEdgeIndex(const NetworKit::Graph&&) = delete;
 
     /** Return whether the indexed graph contains the edge, including a loop when u equals v. */
     bool hasEdge(NetworKit::node u, NetworKit::node v) const {

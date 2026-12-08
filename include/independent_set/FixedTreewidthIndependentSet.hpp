@@ -19,17 +19,21 @@ class BodlaenderFixedTreewidthIndependentSet final : public IndependentSet {
     /**
      * Prepare the exact independent set solver.
      *
-     * @param graph Undirected graph (copied).
-     * @param decomposition Valid tree decomposition of graph (copied).
+     * @param graph Undirected graph, which must outlive the algorithm.
+     * @param decomposition Valid tree decomposition of graph, which must outlive the algorithm.
      */
     BodlaenderFixedTreewidthIndependentSet(
         const NetworKit::Graph &graph, const TreeDecomposition &decomposition)
         : IndependentSet(graph), decomposition(decomposition) {}
+    BodlaenderFixedTreewidthIndependentSet(
+        const NetworKit::Graph&&, const TreeDecomposition&) = delete;
+    BodlaenderFixedTreewidthIndependentSet(
+        const NetworKit::Graph&, const TreeDecomposition&&) = delete;
 
     /** Compute a maximum independent set. */
     void run() override;
 
  private:
-    TreeDecomposition decomposition;
+    const TreeDecomposition& decomposition;
 };
 }  // namespace Koala
