@@ -4,22 +4,22 @@
 
 #include "dominating_set/PlanarDominatingSet.hpp"
 #include "dominating_set/planar/BakerDominatingSet.hpp"
-#include "techniques/baker/BakerKOuterplanarGraphScheme.hpp"
+#include "techniques/baker/BakerKOuterplanarScheme.hpp"
 
 namespace Koala {
 
 /**
  * Exact minimum dominating set algorithm for k-outerplanar graphs.
  */
-class BakerKOuterplanarGraphDominatingSet final
+class BakerKOuterplanarDominatingSet final
     : public PlanarDominatingSet,
-      public BakerKOuterplanarGraphScheme<BakerDominatingSet> {
+      public BakerKOuterplanarScheme<BakerDominatingSet> {
  public:
     /** Prepare the exact dominating set solver for the supplied planar graph. */
-    explicit BakerKOuterplanarGraphDominatingSet(
+    explicit BakerKOuterplanarDominatingSet(
         NetworKit::Graph &graph)
         : PlanarDominatingSet(graph),
-          BakerKOuterplanarGraphScheme<BakerDominatingSet>() {}
+          BakerKOuterplanarScheme<BakerDominatingSet>() {}
 
     /** Compute a minimum dominating set. */
     void run() override;

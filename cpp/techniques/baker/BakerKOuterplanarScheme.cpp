@@ -1,4 +1,4 @@
-#include "techniques/baker/BakerKOuterplanarGraphScheme.hpp"
+#include "techniques/baker/BakerKOuterplanarScheme.hpp"
 
 #include <algorithm>
 #include <deque>

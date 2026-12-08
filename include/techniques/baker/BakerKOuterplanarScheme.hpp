@@ -652,16 +652,16 @@ class BakerSliceProgram {
  * and O(n r^(2k)) space. Input-ID-indexed arrays additionally cost O(upperNodeIdBound()).
  */
 template <class Problem>
-class BakerKOuterplanarGraphScheme {
+class BakerKOuterplanarScheme {
  public:
     /** Construct an unbound exact solver. */
-    BakerKOuterplanarGraphScheme() = default;
+    BakerKOuterplanarScheme() = default;
     /** Store a snapshot of the graph for subsequent calls to solve(). */
-    explicit BakerKOuterplanarGraphScheme(const NetworKit::Graph &graph) : input(graph) {}
+    explicit BakerKOuterplanarScheme(const NetworKit::Graph &graph) : input(graph) {}
     /** Construct an unbound exact solver with the supplied problem adapter. */
-    explicit BakerKOuterplanarGraphScheme(Problem p) : problem(std::move(p)) {}
+    explicit BakerKOuterplanarScheme(Problem p) : problem(std::move(p)) {}
     /** Store a graph snapshot and the supplied problem adapter. */
-    BakerKOuterplanarGraphScheme(const NetworKit::Graph &graph, Problem p)
+    BakerKOuterplanarScheme(const NetworKit::Graph &graph, Problem p)
         : input(graph), problem(std::move(p)) {}
 
     /** Return an optimal solution for the graph bound at construction. */
@@ -695,10 +695,10 @@ class BakerKOuterplanarGraphScheme {
     const BakerForest& getBakerForest() const { return forest; }
 
  private:
-    BakerKOuterplanarGraphScheme(const BakerKOuterplanarGraphScheme&) = delete;
-    BakerKOuterplanarGraphScheme(BakerKOuterplanarGraphScheme&&) = delete;
-    BakerKOuterplanarGraphScheme& operator=(const BakerKOuterplanarGraphScheme&) = delete;
-    BakerKOuterplanarGraphScheme& operator=(BakerKOuterplanarGraphScheme&&) = delete;
+    BakerKOuterplanarScheme(const BakerKOuterplanarScheme&) = delete;
+    BakerKOuterplanarScheme(BakerKOuterplanarScheme&&) = delete;
+    BakerKOuterplanarScheme& operator=(const BakerKOuterplanarScheme&) = delete;
+    BakerKOuterplanarScheme& operator=(BakerKOuterplanarScheme&&) = delete;
 
     std::optional<NetworKit::Graph> input;
     Problem problem;

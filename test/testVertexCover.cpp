@@ -10,12 +10,11 @@
 #include <networkit/graph/AdjListGraph.hpp>
 
 #include "dominating_set/ExactDominatingSet.hpp"
+#include "dominating_set/KOuterplanarDominatingSet.hpp"
 #include "dominating_set/planar/BakerDominatingSet.hpp"
-#include "dominating_set/planar/BakerKOuterplanarGraphDominatingSet.hpp"
 #include "independent_set/IndependentSet.hpp"
-#include "vertex_cover/planar/BakerKOuterplanarGraphVertexCover.hpp"
-#include "vertex_cover/planar/BakerPlanarGraphVertexCover.hpp"
-#include "vertex_cover/planar/BodlaenderPlanarGraphVertexCover.hpp"
+#include "vertex_cover/KOuterplanarVertexCover.hpp"
+#include "vertex_cover/PlanarVertexCover.hpp"
 
 namespace Koala {
 namespace {
@@ -33,7 +32,7 @@ void expect_baker_bounds(const BakerForest &forest) {
 
 void expect_vertex_cover(
     const NetworKit::Graph &graph, NetworKit::count expected_size) {
-    BakerKOuterplanarGraphVertexCover vertex_cover(graph);
+    BakerKOuterplanarVertexCover vertex_cover(graph);
     vertex_cover.run();
     EXPECT_EQ(vertex_cover.getVertexCover().size(), expected_size);
     ::testing::Message cover_message;
@@ -65,7 +64,7 @@ void expect_optima(
     NetworKit::count dominating_set_size) {
     expect_vertex_cover(graph, vertex_cover_size);
 
-    BakerKOuterplanarGraphDominatingSet dominating_set(graph);
+    BakerKOuterplanarDominatingSet dominating_set(graph);
     dominating_set.run();
     EXPECT_EQ(dominating_set.getDominatingSet().size(), dominating_set_size);
     bool valid_dominating_set = true;
@@ -246,7 +245,7 @@ INSTANTIATE_TEST_SUITE_P(
          {0, 9}, {1, 9}, {3, 9}, {4, 9}, {5, 9}, {6, 9}, {8, 9}},
         4}));
 
-TEST(BakerKOuterplanarGraphCoverTest, DominatingAdapterHasThreeStates) {
+TEST(BakerKOuterplanarCoverTest, DominatingAdapterHasThreeStates) {
     BakerDominatingSet problem;
     EXPECT_EQ(problem.stateCount(), 3);
 
@@ -269,19 +268,19 @@ TEST(BakerKOuterplanarGraphCoverTest, DominatingAdapterHasThreeStates) {
     EXPECT_EQ(second, BakerDominatingSet::CERTIFIED);
 }
 
-TEST(BakerKOuterplanarGraphCoverTest, EmptyAndIsolatedVertices) {
+TEST(BakerKOuterplanarCoverTest, EmptyAndIsolatedVertices) {
     expect_optima(NetworKit::Graph(0), 0, 0);
     expect_optima(NetworKit::Graph(5), 0, 5);
 }
 
-TEST(BakerKOuterplanarGraphCoverTest, PathsCyclesAndBridges) {
+TEST(BakerKOuterplanarCoverTest, PathsCyclesAndBridges) {
     expect_optima(make_path(1), 0, 1);
     expect_optima(make_path(5), 2, 2);
     expect_optima(make_cycle(3), 2, 1);
     expect_optima(make_cycle(6), 3, 2);
 }
 
-TEST(BakerKOuterplanarGraphCoverTest, TriangleChains) {
+TEST(BakerKOuterplanarCoverTest, TriangleChains) {
     for (NetworKit::count number_of_triangles = 1;
          number_of_triangles <= 7; ++number_of_triangles) {
         SCOPED_TRACE(number_of_triangles);
@@ -291,7 +290,7 @@ TEST(BakerKOuterplanarGraphCoverTest, TriangleChains) {
     }
 }
 
-TEST(BakerKOuterplanarGraphCoverTest, SquareChains) {
+TEST(BakerKOuterplanarCoverTest, SquareChains) {
     for (NetworKit::count number_of_squares = 1;
          number_of_squares <= 7; ++number_of_squares) {
         SCOPED_TRACE(number_of_squares);
@@ -301,7 +300,7 @@ TEST(BakerKOuterplanarGraphCoverTest, SquareChains) {
     }
 }
 
-TEST(BakerKOuterplanarGraphCoverTest, StarGraph) {
+TEST(BakerKOuterplanarCoverTest, StarGraph) {
     NetworKit::Graph graph(6);
     for (NetworKit::node leaf = 1; leaf < 6; ++leaf) {
         graph.addEdge(0, leaf);
@@ -309,7 +308,7 @@ TEST(BakerKOuterplanarGraphCoverTest, StarGraph) {
     expect_optima(std::move(graph), 1, 1);
 }
 
-TEST(BakerKOuterplanarGraphCoverTest, DisconnectedGraph) {
+TEST(BakerKOuterplanarCoverTest, DisconnectedGraph) {
     NetworKit::Graph graph(6);
     graph.addEdge(0, 1);
     graph.addEdge(1, 2);
@@ -318,7 +317,7 @@ TEST(BakerKOuterplanarGraphCoverTest, DisconnectedGraph) {
     expect_optima(std::move(graph), 3, 3);
 }
 
-TEST(BakerKOuterplanarGraphCoverTest, WheelUsesNestedSlices) {
+TEST(BakerKOuterplanarCoverTest, WheelUsesNestedSlices) {
     NetworKit::Graph graph(8);
     for (NetworKit::node rim = 1; rim < 8; ++rim) {
         graph.addEdge(0, rim);
@@ -331,13 +330,13 @@ TEST(BakerKOuterplanarGraphCoverTest, WheelUsesNestedSlices) {
     expect_optima(std::move(graph), 5, 1);
 }
 
-TEST(BakerKOuterplanarGraphCoverTest, SelfLoopIsOriginal) {
+TEST(BakerKOuterplanarCoverTest, SelfLoopIsOriginal) {
     NetworKit::Graph graph(1);
     graph.addEdge(0, 0);
     expect_optima(std::move(graph), 1, 1);
 }
 
-TEST(BakerKOuterplanarGraphCoverTest, PreservesSparseNodeIdentifiers) {
+TEST(BakerKOuterplanarCoverTest, PreservesSparseNodeIdentifiers) {
     NetworKit::Graph graph(8);
     graph.addEdge(0, 3);
     graph.addEdge(3, 7);
@@ -347,7 +346,7 @@ TEST(BakerKOuterplanarGraphCoverTest, PreservesSparseNodeIdentifiers) {
     expect_optima(std::move(graph), 1, 1);
 }
 
-TEST(BakerKOuterplanarGraphCoverTest, MatchesExistingExactAlgorithms) {
+TEST(BakerKOuterplanarCoverTest, MatchesExistingExactAlgorithms) {
     const std::vector<std::pair<NetworKit::node, NetworKit::node>> edges = {
         {0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 5}, {0, 6}, {0, 7},
         {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 6}, {6, 7}, {7, 1}
@@ -369,7 +368,7 @@ TEST(BakerKOuterplanarGraphCoverTest, MatchesExistingExactAlgorithms) {
     }
 }
 
-TEST(BakerKOuterplanarGraphCoverTest, MatchesExactAlgorithmsOnNestedGraphs) {
+TEST(BakerKOuterplanarCoverTest, MatchesExactAlgorithmsOnNestedGraphs) {
     const std::vector<std::pair<NetworKit::node, NetworKit::node>> edges = {
         {0, 1}, {1, 2}, {2, 0},
         {3, 0}, {3, 1}, {3, 2},
@@ -397,7 +396,7 @@ TEST(BakerKOuterplanarGraphCoverTest, MatchesExactAlgorithmsOnNestedGraphs) {
     }
 }
 
-TEST(BakerKOuterplanarGraphCoverTest, RejectsNonplanarGraph) {
+TEST(BakerKOuterplanarCoverTest, RejectsNonplanarGraph) {
     NetworKit::Graph graph(6);
     for (NetworKit::node left = 0; left < 3; ++left) {
         for (NetworKit::node right = 3; right < 6; ++right) {
@@ -405,13 +404,13 @@ TEST(BakerKOuterplanarGraphCoverTest, RejectsNonplanarGraph) {
         }
     }
 
-    BakerKOuterplanarGraphVertexCover vertex_cover(graph);
+    BakerKOuterplanarVertexCover vertex_cover(graph);
     EXPECT_THROW(vertex_cover.run(), std::invalid_argument);
-    BakerKOuterplanarGraphDominatingSet dominating_set(graph);
+    BakerKOuterplanarDominatingSet dominating_set(graph);
     EXPECT_THROW(dominating_set.run(), std::invalid_argument);
 }
 
-TEST(BakerPlanarGraphVertexCoverTest, TriangleAndSquareChains) {
+TEST(BakerPlanarVertexCoverTest, TriangleAndSquareChains) {
     constexpr NetworKit::count parameter = 2;
     for (NetworKit::count number_of_faces = 1;
          number_of_faces <= 4; ++number_of_faces) {
@@ -423,7 +422,7 @@ TEST(BakerPlanarGraphVertexCoverTest, TriangleAndSquareChains) {
                      make_square_chain(number_of_faces),
                      2 * number_of_faces}}) {
             SCOPED_TRACE(number_of_faces);
-            BakerPlanarGraphVertexCover algorithm(graph, 0.5);
+            BakerPlanarVertexCover algorithm(graph, 0.5);
             algorithm.run();
             algorithm.check();
 
@@ -433,9 +432,9 @@ TEST(BakerPlanarGraphVertexCoverTest, TriangleAndSquareChains) {
     }
 }
 
-TEST(BakerPlanarGraphVertexCoverTest, UsesInheritedOuterFace) {
+TEST(BakerPlanarVertexCoverTest, UsesInheritedOuterFace) {
     const auto graph = make_outer_face_regression_graph();
-    BakerPlanarGraphVertexCover algorithm(graph, 1.0);
+    BakerPlanarVertexCover algorithm(graph, 1.0);
     ASSERT_NO_THROW(algorithm.run());
     algorithm.check();
 }

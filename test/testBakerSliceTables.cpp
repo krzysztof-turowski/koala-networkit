@@ -180,7 +180,7 @@ TEST(BakerBoundaryPathTest, PrependingPreservesTheSharedSuffix) {
 TEST(BakerExactSchemeTest, ConstructorOwnsSnapshotAcrossExplicitSolves) {
     NetworKit::Graph graph(2);
     graph.addEdge(0, 1);
-    BakerKOuterplanarGraphScheme<BakerVertexCover> solver(graph);
+    BakerKOuterplanarScheme<BakerVertexCover> solver(graph);
     static_assert(!std::is_copy_constructible_v<decltype(solver)>);
     static_assert(!std::is_move_constructible_v<decltype(solver)>);
     static_assert(!std::is_copy_assignable_v<decltype(solver)>);
@@ -191,7 +191,7 @@ TEST(BakerExactSchemeTest, ConstructorOwnsSnapshotAcrossExplicitSolves) {
     EXPECT_TRUE(solver.solve(graph).empty());
     EXPECT_EQ(solver.solve().size(), 1u);
 
-    BakerKOuterplanarGraphScheme<BakerIndependentSet> from_temporary(
+    BakerKOuterplanarScheme<BakerIndependentSet> from_temporary(
         NetworKit::Graph(2), BakerIndependentSet{});
     EXPECT_EQ(from_temporary.solve().size(), 2u);
 }
@@ -277,7 +277,7 @@ TEST(BakerSliceTablesTest, MinimizationWithNegativeInfeasibleValue) {
     triangle.addEdge(1, 2);
     triangle.addEdge(2, 0);
     evaluations = 0;
-    BakerKOuterplanarGraphScheme<decltype(problem)> solver(problem);
+    BakerKOuterplanarScheme<decltype(problem)> solver(problem);
     const auto solution = solver.solve(triangle);
     EXPECT_EQ(solution.size(), 2u);
     EXPECT_GT(evaluations, 0u);

@@ -10,12 +10,10 @@
 #include "decomposition/KatsikarelisPlanarTreeDecomposition.hpp"
 #include "independent_set/ChordalIndependentSet.hpp"
 #include "independent_set/CographIndependentSet.hpp"
+#include "independent_set/FixedTreewidthIndependentSet.hpp"
 #include "independent_set/IndependentSet.hpp"
+#include "independent_set/KOuterplanarIndependentSet.hpp"
 #include "independent_set/PlanarIndependentSet.hpp"
-#include "independent_set/planar/BakerKOuterplanarGraphIndependentSet.hpp"
-#include "independent_set/planar/BakerPlanarGraphIndependentSet.hpp"
-#include "independent_set/planar/BodlaenderFixedTreewidthIndependentSet.hpp"
-#include "independent_set/planar/BodlaenderPlanarGraphIndependentSet.hpp"
 #include "recognition/ChordalGraphRecognition.hpp"
 #include "recognition/CographRecognition.hpp"
 
@@ -113,7 +111,7 @@ void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsil
         run_algorithm<Koala::CographIndependentSet>(graph);
         break;
     case Algorithm::KOUTERPLANAR:
-        run_algorithm<Koala::BakerKOuterplanarGraphIndependentSet>(graph);
+        run_algorithm<Koala::BakerKOuterplanarIndependentSet>(graph);
         break;
     case Algorithm::FIXED_TREEWIDTH: {
         Koala::KatsikarelisPlanarTreeDecomposition treewidth(graph);
@@ -123,10 +121,10 @@ void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsil
         break;
     }
     case Algorithm::BAKER_PTAS:
-        run_algorithm<Koala::BakerPlanarGraphIndependentSet>(graph, epsilon);
+        run_algorithm<Koala::BakerPlanarIndependentSet>(graph, epsilon);
         break;
     case Algorithm::BODLAENDER_PTAS:
-        run_algorithm<Koala::BodlaenderPlanarGraphIndependentSet>(graph, epsilon);
+        run_algorithm<Koala::BodlaenderPlanarIndependentSet>(graph, epsilon);
         break;
     case Algorithm::CHORDAL:
         run_algorithm<Koala::ChordalIndependentSet>(graph);

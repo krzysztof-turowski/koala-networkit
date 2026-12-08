@@ -8,11 +8,9 @@
 
 #include "benchmark/utils.hpp"
 #include "decomposition/KatsikarelisPlanarTreeDecomposition.hpp"
+#include "vertex_cover/FixedTreewidthVertexCover.hpp"
+#include "vertex_cover/KOuterplanarVertexCover.hpp"
 #include "vertex_cover/PlanarVertexCover.hpp"
-#include "vertex_cover/planar/BakerKOuterplanarGraphVertexCover.hpp"
-#include "vertex_cover/planar/BakerPlanarGraphVertexCover.hpp"
-#include "vertex_cover/planar/BodlaenderFixedTreewidthVertexCover.hpp"
-#include "vertex_cover/planar/BodlaenderPlanarGraphVertexCover.hpp"
 
 template <typename T, typename... Args>
 NetworKit::count run_algorithm(NetworKit::Graph &graph, const Args &...args) {
@@ -46,7 +44,7 @@ std::map<std::string, Algorithm> ALGORITHM = {
 void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsilon) {
     switch (algorithm) {
         case Algorithm::KOUTERPLANAR:
-            run_algorithm<Koala::BakerKOuterplanarGraphVertexCover>(graph);
+            run_algorithm<Koala::BakerKOuterplanarVertexCover>(graph);
             break;
         case Algorithm::FIXED_TREEWIDTH: {
             Koala::KatsikarelisPlanarTreeDecomposition treewidth(graph);
@@ -56,10 +54,10 @@ void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsil
             break;
         }
         case Algorithm::BAKER_PTAS:
-            run_algorithm<Koala::BakerPlanarGraphVertexCover>(graph, epsilon);
+            run_algorithm<Koala::BakerPlanarVertexCover>(graph, epsilon);
             break;
         case Algorithm::BODLAENDER_PTAS:
-            run_algorithm<Koala::BodlaenderPlanarGraphVertexCover>(graph, epsilon);
+            run_algorithm<Koala::BodlaenderPlanarVertexCover>(graph, epsilon);
             break;
         case Algorithm::PLANAR_SEPARATOR:
             run_algorithm<Koala::PlanarSeparatorVertexCover>(graph);

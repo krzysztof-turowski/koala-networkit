@@ -1,6 +1,4 @@
-#include "vertex_cover/planar/BakerPlanarGraphVertexCover.hpp"
-
-#include "vertex_cover/planar/BodlaenderPlanarGraphVertexCover.hpp"
+#include "vertex_cover/PlanarVertexCover.hpp"
 
 namespace Koala {
 
@@ -9,12 +7,12 @@ static BakerLayerLayout getLayerLayout(double epsilon, NetworKit::count n) {
     return {k, k, 0, 1, 1};
 }
 
-void BakerPlanarGraphVertexCover::run() {
+void BakerPlanarVertexCover::run() {
     vertex_cover = solve(getLayerLayout(getEpsilon(), G.numberOfNodes()));
     hasRun = true;
 }
 
-void BodlaenderPlanarGraphVertexCover::run() {
+void BodlaenderPlanarVertexCover::run() {
     hasRun = false;
     vertex_cover = solve(getLayerLayout(getEpsilon(), G.numberOfNodes()));
     hasRun = true;

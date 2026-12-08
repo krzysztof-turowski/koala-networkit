@@ -1,6 +1,6 @@
 #include "independent_set/planar/BodlaenderIndependentSet.hpp"
 
-#include "independent_set/planar/BodlaenderFixedTreewidthIndependentSet.hpp"
+#include "independent_set/FixedTreewidthIndependentSet.hpp"
 #include "techniques/bodlaender/BodlaenderFixedTreewidthScheme.hpp"
 
 namespace Koala {

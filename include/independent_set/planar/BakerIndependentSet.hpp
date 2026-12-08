@@ -9,7 +9,7 @@
 
 #include <networkit/graph/AdjListGraph.hpp>
 
-#include "techniques/baker/BakerKOuterplanarGraphScheme.hpp"
+#include "techniques/baker/BakerKOuterplanarScheme.hpp"
 
 namespace Koala {
 

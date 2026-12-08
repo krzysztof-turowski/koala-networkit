@@ -5,6 +5,6 @@ koala_add_module(independentSet
     ChordalIndependentSet.cpp
     planar/BodlaenderIndependentSet.cpp
     planar/BakerIndependentSet.cpp
-    planar/BakerKOuterplanarGraphIndependentSet.cpp
-    planar/BakerPlanarGraphIndependentSet.cpp
+    planar/BakerKOuterplanarIndependentSet.cpp
+    planar/BakerPlanarIndependentSet.cpp
 )

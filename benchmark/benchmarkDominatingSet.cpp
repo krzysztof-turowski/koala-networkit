@@ -11,11 +11,9 @@
 #include "benchmark/utils.hpp"
 #include "decomposition/KatsikarelisPlanarTreeDecomposition.hpp"
 #include "dominating_set/ExactDominatingSet.hpp"
+#include "dominating_set/FixedTreewidthDominatingSet.hpp"
+#include "dominating_set/KOuterplanarDominatingSet.hpp"
 #include "dominating_set/PlanarDominatingSet.hpp"
-#include "dominating_set/planar/BakerKOuterplanarGraphDominatingSet.hpp"
-#include "dominating_set/planar/BakerPlanarGraphDominatingSet.hpp"
-#include "dominating_set/planar/BodlaenderFixedTreewidthDominatingSet.hpp"
-#include "dominating_set/planar/BodlaenderPlanarGraphDominatingSet.hpp"
 #include "set_cover/BranchAndReduceSetCover.hpp"
 
 template <typename T, typename... Args>
@@ -82,7 +80,7 @@ void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsil
         run_algorithm<Koala::BranchAndReduceDominatingSet<Koala::RooijBodlaenderSetCover>>(graph);
         break;
     case Algorithm::KOUTERPLANAR:
-        run_algorithm<Koala::BakerKOuterplanarGraphDominatingSet>(graph);
+        run_algorithm<Koala::BakerKOuterplanarDominatingSet>(graph);
         break;
     case Algorithm::FIXED_TREEWIDTH: {
         Koala::KatsikarelisPlanarTreeDecomposition treewidth(graph);
@@ -92,10 +90,10 @@ void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm, double epsil
         break;
     }
     case Algorithm::BAKER_PTAS:
-        run_algorithm<Koala::BakerPlanarGraphDominatingSet>(graph, epsilon);
+        run_algorithm<Koala::BakerPlanarDominatingSet>(graph, epsilon);
         break;
     case Algorithm::BODLAENDER_PTAS:
-        run_algorithm<Koala::BodlaenderPlanarGraphDominatingSet>(graph, epsilon);
+        run_algorithm<Koala::BodlaenderPlanarDominatingSet>(graph, epsilon);
         break;
     default:
         throw std::invalid_argument("Unknown algorithm");

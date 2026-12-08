@@ -1,6 +1,6 @@
 #include "dominating_set/planar/BodlaenderDominatingSet.hpp"
 
-#include "dominating_set/planar/BodlaenderFixedTreewidthDominatingSet.hpp"
+#include "dominating_set/FixedTreewidthDominatingSet.hpp"
 #include "techniques/bodlaender/BodlaenderFixedTreewidthScheme.hpp"
 
 namespace Koala {

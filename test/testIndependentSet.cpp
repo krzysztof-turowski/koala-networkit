@@ -11,9 +11,8 @@
 #include "independent_set/ChordalIndependentSet.hpp"
 #include "independent_set/CographIndependentSet.hpp"
 #include "independent_set/IndependentSet.hpp"
-#include "independent_set/planar/BakerKOuterplanarGraphIndependentSet.hpp"
-#include "independent_set/planar/BakerPlanarGraphIndependentSet.hpp"
-#include "independent_set/planar/BodlaenderPlanarGraphIndependentSet.hpp"
+#include "independent_set/KOuterplanarIndependentSet.hpp"
+#include "independent_set/PlanarIndependentSet.hpp"
 #include "recognition/ChordalGraphRecognition.hpp"
 #include "recognition/CographRecognition.hpp"
 #include "test/helpers.hpp"
@@ -372,7 +371,7 @@ void verify_baker_forest(const Koala::BakerForest &forest) {
 
 void verify_baker_independent_set(
     const NetworKit::Graph &graph, NetworKit::count expected_size) {
-    Koala::BakerKOuterplanarGraphIndependentSet algorithm(graph);
+    Koala::BakerKOuterplanarIndependentSet algorithm(graph);
     algorithm.run();
     algorithm.check();
     EXPECT_EQ(algorithm.getIndependentSet().size(), expected_size);
@@ -445,11 +444,11 @@ INSTANTIATE_TEST_SUITE_P(
          {1, 9}, {2, 9}, {3, 9}, {4, 9}, {5, 9}, {6, 9}, {8, 9}},
         7}));
 
-TEST(BakerKOuterplanarGraphIndependentSetTest, EmptyAndIsolatedVertices) {
+TEST(BakerKOuterplanarIndependentSetTest, EmptyAndIsolatedVertices) {
     verify_baker_independent_set(NetworKit::Graph(0), 0);
 
     NetworKit::Graph isolated_vertices(5);
-    Koala::BakerKOuterplanarGraphIndependentSet algorithm(isolated_vertices);
+    Koala::BakerKOuterplanarIndependentSet algorithm(isolated_vertices);
     algorithm.run();
     algorithm.check();
     EXPECT_EQ(algorithm.getIndependentSet().size(), 5);
@@ -457,12 +456,12 @@ TEST(BakerKOuterplanarGraphIndependentSetTest, EmptyAndIsolatedVertices) {
     EXPECT_EQ(algorithm.getBakerForest().roots.size(), 5);
 }
 
-TEST(BakerKOuterplanarGraphIndependentSetTest, BridgesAndFakeEdges) {
+TEST(BakerKOuterplanarIndependentSetTest, BridgesAndFakeEdges) {
     NetworKit::Graph path(3);
     path.addEdge(0, 1);
     path.addEdge(1, 2);
 
-    Koala::BakerKOuterplanarGraphIndependentSet algorithm(path);
+    Koala::BakerKOuterplanarIndependentSet algorithm(path);
     algorithm.run();
     algorithm.check();
     EXPECT_EQ(algorithm.getIndependentSet().size(), 2);
@@ -478,7 +477,7 @@ TEST(BakerKOuterplanarGraphIndependentSetTest, BridgesAndFakeEdges) {
     verify_baker_forest(algorithm.getBakerForest());
 }
 
-TEST(BakerKOuterplanarGraphIndependentSetTest, ManyBridgesRemainLinearSize) {
+TEST(BakerKOuterplanarIndependentSetTest, ManyBridgesRemainLinearSize) {
     constexpr NetworKit::count number_of_vertices = 256;
     NetworKit::Graph path(number_of_vertices);
     for (NetworKit::node vertex = 1;
@@ -486,7 +485,7 @@ TEST(BakerKOuterplanarGraphIndependentSetTest, ManyBridgesRemainLinearSize) {
         path.addEdge(vertex - 1, vertex);
     }
 
-    Koala::BakerKOuterplanarGraphIndependentSet algorithm(path);
+    Koala::BakerKOuterplanarIndependentSet algorithm(path);
     algorithm.run();
     algorithm.check();
     EXPECT_EQ(
@@ -504,14 +503,14 @@ TEST(BakerKOuterplanarGraphIndependentSetTest, ManyBridgesRemainLinearSize) {
     verify_baker_forest(algorithm.getBakerForest());
 }
 
-TEST(BakerKOuterplanarGraphIndependentSetTest, SelfLoopIsAnOriginalConstraint) {
+TEST(BakerKOuterplanarIndependentSetTest, SelfLoopIsAnOriginalConstraint) {
     NetworKit::Graph graph(2);
     graph.addEdge(0, 0);
     graph.addEdge(0, 1);
     verify_baker_independent_set(graph, 1);
 }
 
-TEST(BakerKOuterplanarGraphIndependentSetTest, PreservesSparseNodeIdentifiers) {
+TEST(BakerKOuterplanarIndependentSetTest, PreservesSparseNodeIdentifiers) {
     NetworKit::Graph graph(6);
     graph.removeNode(1);
     graph.removeNode(3);
@@ -521,7 +520,7 @@ TEST(BakerKOuterplanarGraphIndependentSetTest, PreservesSparseNodeIdentifiers) {
     verify_baker_independent_set(graph, 2);
 }
 
-TEST(BakerKOuterplanarGraphIndependentSetTest, DividingPointsSeparateOriginalSpokes) {
+TEST(BakerKOuterplanarIndependentSetTest, DividingPointsSeparateOriginalSpokes) {
     // Inside square 0,1,2,3 the path 4,5,6 runs from corner 0 towards corner 2.
     // The two sides of each bridge see corners 1 and 3. Vertex 5 occurs twice
     // on the inner component's exterior. Exercise both orientations of the drawing.
@@ -588,7 +587,7 @@ TEST(BakerKOuterplanarGraphIndependentSetTest, DividingPointsSeparateOriginalSpo
                 auto probe = graph;
                 for (auto w : probe.nodeRange())
                     if (w != u && w != v) probe.addEdge(w, w);
-                Koala::BakerKOuterplanarGraphScheme<Koala::BakerIndependentSet> solver;
+                Koala::BakerKOuterplanarScheme<Koala::BakerIndependentSet> solver;
                 EXPECT_EQ(
                     solver.solve(probe, embedding, {0, 1, 2, 3}).size(),
                     graph.hasEdge(u, v) ? 1u : 2u);
@@ -597,7 +596,7 @@ TEST(BakerKOuterplanarGraphIndependentSetTest, DividingPointsSeparateOriginalSpo
     }
 }
 
-TEST(BakerKOuterplanarGraphIndependentSetTest, Figure13SplitOnClosedEnclosingWalk) {
+TEST(BakerKOuterplanarIndependentSetTest, Figure13SplitOnClosedEnclosingWalk) {
     // Two quadrilaterals joined by a triangulated annulus (graph6 G@qZ^k).
     Koala::PlanarGraphTools::PlaneEmbedding embedding{{{4, 5, 7}, {7, 6, 4}, {6, 7, 3}, {2, 7, 5},
         {1, 6, 5, 0}, {0, 4, 6, 3, 7}, {4, 1, 7, 2, 5}, {0, 5, 3, 2, 6, 1}}};
@@ -606,7 +605,7 @@ TEST(BakerKOuterplanarGraphIndependentSetTest, Figure13SplitOnClosedEnclosingWal
         for (auto v : embedding.rotation[u])
             if (u < v) graph.addEdge(u, v);
 
-    Koala::BakerKOuterplanarGraphScheme<Koala::BakerIndependentSet> solver;
+    Koala::BakerKOuterplanarScheme<Koala::BakerIndependentSet> solver;
     auto solution = solver.solve(graph, embedding, {7, 1, 4, 0});
     // {0,1,2} is independent. The cliques {0,4,5}, {1,6,7}, {2,3} bound its size.
     ASSERT_EQ(solution.size(), 3u);
@@ -639,7 +638,7 @@ TEST(BakerKOuterplanarGraphIndependentSetTest, Figure13SplitOnClosedEnclosingWal
     EXPECT_EQ(leaf.middleBoundaryIndex - leaf.leftBoundaryIndex, 2u);
 }
 
-TEST(BakerKOuterplanarGraphIndependentSetTest, DeepForestSharesBoundaryPaths) {
+TEST(BakerKOuterplanarIndependentSetTest, DeepForestSharesBoundaryPaths) {
     constexpr NetworKit::count depth = 1024;
     auto graph = make_triangle_chain(depth);
     auto forest = Koala::buildBakerForest(graph, {0, 1, 2});
@@ -663,7 +662,7 @@ TEST(BakerKOuterplanarGraphIndependentSetTest, DeepForestSharesBoundaryPaths) {
     EXPECT_EQ(it, end);
 }
 
-TEST(BakerKOuterplanarGraphIndependentSetTest, ChainsOfTriangles) {
+TEST(BakerKOuterplanarIndependentSetTest, ChainsOfTriangles) {
     for (NetworKit::count number_of_triangles = 1;
          number_of_triangles <= 7; ++number_of_triangles) {
         SCOPED_TRACE(number_of_triangles);
@@ -673,7 +672,7 @@ TEST(BakerKOuterplanarGraphIndependentSetTest, ChainsOfTriangles) {
     }
 }
 
-TEST(BakerKOuterplanarGraphIndependentSetTest, ChainsOfSquares) {
+TEST(BakerKOuterplanarIndependentSetTest, ChainsOfSquares) {
     for (NetworKit::count number_of_squares = 1;
          number_of_squares <= 7; ++number_of_squares) {
         SCOPED_TRACE(number_of_squares);
@@ -683,10 +682,10 @@ TEST(BakerKOuterplanarGraphIndependentSetTest, ChainsOfSquares) {
 }
 
 TEST(
-    BakerKOuterplanarGraphIndependentSetTest,
+    BakerKOuterplanarIndependentSetTest,
     MaterializesOrderedFaceTreesAndBoundaryIndices) {
     const auto graph = make_triangle_chain(7);
-    Koala::BakerKOuterplanarGraphIndependentSet algorithm(graph);
+    Koala::BakerKOuterplanarIndependentSet algorithm(graph);
     algorithm.run();
     algorithm.check();
     verify_baker_forest(algorithm.getBakerForest());
@@ -706,10 +705,10 @@ TEST(
 }
 
 TEST(
-    BakerKOuterplanarGraphIndependentSetTest,
+    BakerKOuterplanarIndependentSetTest,
     NestedSingletonComponentUsesExplicitTree) {
     const auto graph = make_wheel_eight();
-    Koala::BakerKOuterplanarGraphIndependentSet algorithm(graph);
+    Koala::BakerKOuterplanarIndependentSet algorithm(graph);
     algorithm.run();
     algorithm.check();
     EXPECT_EQ(algorithm.getIndependentSet().size(), 3);
@@ -729,11 +728,11 @@ TEST(
 }
 
 TEST(
-    BakerKOuterplanarGraphIndependentSetTest,
+    BakerKOuterplanarIndependentSetTest,
     LongAnnulusUsesMaterializedSliceMaps) {
     constexpr NetworKit::count cycle_size = 32;
     const auto graph = make_concentric_cycles(cycle_size);
-    Koala::BakerKOuterplanarGraphIndependentSet algorithm(graph);
+    Koala::BakerKOuterplanarIndependentSet algorithm(graph);
     algorithm.run();
     algorithm.check();
     EXPECT_EQ(algorithm.getIndependentSet().size(), cycle_size);
@@ -742,7 +741,7 @@ TEST(
 }
 
 TEST(
-    BakerKOuterplanarGraphIndependentSetTest,
+    BakerKOuterplanarIndependentSetTest,
     MatchesBruteForceOnWheelSubgraphs) {
     const std::vector<std::pair<NetworKit::node, NetworKit::node>> edges{
         {0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 6}, {6, 0},
@@ -760,7 +759,7 @@ TEST(
 
         Koala::BruteForceIndependentSet brute_force(graph);
         brute_force.run();
-        Koala::BakerKOuterplanarGraphIndependentSet baker(graph);
+        Koala::BakerKOuterplanarIndependentSet baker(graph);
         baker.run();
         baker.check();
         EXPECT_EQ(
@@ -770,7 +769,7 @@ TEST(
     }
 }
 
-TEST(BakerKOuterplanarGraphIndependentSetTest, DisconnectedPlanarGraph) {
+TEST(BakerKOuterplanarIndependentSetTest, DisconnectedPlanarGraph) {
     NetworKit::Graph graph(8);
     graph.addEdge(0, 1);
     graph.addEdge(1, 2);
@@ -782,18 +781,18 @@ TEST(BakerKOuterplanarGraphIndependentSetTest, DisconnectedPlanarGraph) {
     verify_baker_independent_set(graph, 4);
 }
 
-TEST(BakerKOuterplanarGraphIndependentSetTest, RejectsNonplanarGraph) {
+TEST(BakerKOuterplanarIndependentSetTest, RejectsNonplanarGraph) {
     NetworKit::Graph graph(6);
     for (NetworKit::node first = 0; first < 3; ++first) {
         for (NetworKit::node second = 3; second < 6; ++second) {
             graph.addEdge(first, second);
         }
     }
-    Koala::BakerKOuterplanarGraphIndependentSet algorithm(graph);
+    Koala::BakerKOuterplanarIndependentSet algorithm(graph);
     EXPECT_THROW(algorithm.run(), std::invalid_argument);
 }
 
-TEST(BakerPlanarGraphIndependentSetTest, TriangleAndSquareChains) {
+TEST(BakerPlanarIndependentSetTest, TriangleAndSquareChains) {
     constexpr NetworKit::count parameter = 2;
     for (NetworKit::count number_of_faces = 1;
          number_of_faces <= 4; ++number_of_faces) {
@@ -801,7 +800,7 @@ TEST(BakerPlanarGraphIndependentSetTest, TriangleAndSquareChains) {
                  std::pair{make_triangle_chain(number_of_faces), number_of_faces},
                  std::pair{make_square_chain(number_of_faces), 2 * number_of_faces}}) {
             SCOPED_TRACE(number_of_faces);
-            Koala::BakerPlanarGraphIndependentSet algorithm(graph, 0.5);
+            Koala::BakerPlanarIndependentSet algorithm(graph, 0.5);
             algorithm.run();
             algorithm.check();
 
@@ -811,15 +810,15 @@ TEST(BakerPlanarGraphIndependentSetTest, TriangleAndSquareChains) {
     }
 }
 
-TEST(BakerPlanarGraphIndependentSetTest, EmptyAndInvalidInput) {
+TEST(BakerPlanarIndependentSetTest, EmptyAndInvalidInput) {
     NetworKit::Graph empty_graph(0);
-    Koala::BakerPlanarGraphIndependentSet empty_algorithm(empty_graph, 0.5);
+    Koala::BakerPlanarIndependentSet empty_algorithm(empty_graph, 0.5);
     empty_algorithm.run();
     empty_algorithm.check();
     EXPECT_TRUE(empty_algorithm.getIndependentSet().empty());
 
     EXPECT_THROW(
-        Koala::BakerPlanarGraphIndependentSet(empty_graph, 0.0),
+        Koala::BakerPlanarIndependentSet(empty_graph, 0.0),
         std::invalid_argument);
 
     NetworKit::Graph nonplanar_graph(6);
@@ -828,12 +827,12 @@ TEST(BakerPlanarGraphIndependentSetTest, EmptyAndInvalidInput) {
             nonplanar_graph.addEdge(first, second);
         }
     }
-    Koala::BakerPlanarGraphIndependentSet nonplanar_algorithm(
+    Koala::BakerPlanarIndependentSet nonplanar_algorithm(
         nonplanar_graph, 0.5);
     EXPECT_THROW(nonplanar_algorithm.run(), std::invalid_argument);
 }
 
-TEST(BakerPlanarGraphIndependentSetTest, TranslatesSparseNodeIdentifiers) {
+TEST(BakerPlanarIndependentSetTest, TranslatesSparseNodeIdentifiers) {
     NetworKit::Graph graph(8);
     graph.addEdge(0, 3);
     graph.addEdge(3, 7);
@@ -841,7 +840,7 @@ TEST(BakerPlanarGraphIndependentSetTest, TranslatesSparseNodeIdentifiers) {
         graph.removeNode(removed);
     }
 
-    Koala::BakerPlanarGraphIndependentSet algorithm(graph, 0.5);
+    Koala::BakerPlanarIndependentSet algorithm(graph, 0.5);
     algorithm.run();
     algorithm.check();
     EXPECT_GE(algorithm.getIndependentSet().size(), 2);
@@ -850,17 +849,17 @@ TEST(BakerPlanarGraphIndependentSetTest, TranslatesSparseNodeIdentifiers) {
     }
 }
 
-TEST(BakerPlanarGraphIndependentSetTest, UsesInheritedOuterFace) {
+TEST(BakerPlanarIndependentSetTest, UsesInheritedOuterFace) {
     const auto graph = make_outer_face_regression_graph();
-    Koala::BakerPlanarGraphIndependentSet algorithm(graph, 1.0);
+    Koala::BakerPlanarIndependentSet algorithm(graph, 1.0);
     ASSERT_NO_THROW(algorithm.run());
     algorithm.check();
 }
 
-TEST(BakerKOuterplanarGraphIndependentSetTest, PrescribedFaceAndRepeatedSolve) {
+TEST(BakerKOuterplanarIndependentSetTest, PrescribedFaceAndRepeatedSolve) {
     auto graph = make_wheel_eight();
     const auto embedding = Koala::buildBakerForest(graph).embedding;
-    Koala::BakerKOuterplanarGraphScheme<Koala::BakerIndependentSet> exact(graph);
+    Koala::BakerKOuterplanarScheme<Koala::BakerIndependentSet> exact(graph);
     const std::vector<NetworKit::node> rim{6, 2, 4, 0, 3, 5, 1};
     Koala::BodlaenderFixedTreewidthScheme<Koala::BodlaenderIndependentSet> ecc;
     auto ecc_result = ecc.solve(graph, embedding, rim);
@@ -876,10 +875,10 @@ TEST(BakerKOuterplanarGraphIndependentSetTest, PrescribedFaceAndRepeatedSolve) {
     EXPECT_THROW(exact.solve(graph, incomplete, rim), std::invalid_argument);
 }
 
-TEST(BakerPlanarGraphIndependentSetTest, DeepInputSplitsBeforeBuildingSlices) {
+TEST(BakerPlanarIndependentSetTest, DeepInputSplitsBeforeBuildingSlices) {
     constexpr NetworKit::count rings = 100;
     const auto graph = make_triangle_chain(rings);
-    Koala::BakerPlanarGraphIndependentSet algorithm(graph, 1.0);
+    Koala::BakerPlanarIndependentSet algorithm(graph, 1.0);
     algorithm.run();
     algorithm.check();
     EXPECT_GE(2 * algorithm.getIndependentSet().size(), rings);

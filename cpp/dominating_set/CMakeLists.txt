@@ -3,6 +3,6 @@ koala_add_module(dominating_set
     ExactDominatingSet.cpp
     planar/BodlaenderDominatingSet.cpp
     planar/BakerDominatingSet.cpp
-    planar/BakerKOuterplanarGraphDominatingSet.cpp
-    planar/BakerPlanarGraphDominatingSet.cpp
+    planar/BakerKOuterplanarDominatingSet.cpp
+    planar/BakerPlanarDominatingSet.cpp
 )

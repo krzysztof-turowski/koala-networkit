@@ -2,7 +2,7 @@
 
 #include <networkit/graph/AdjListGraph.hpp>
 
-#include "techniques/baker/BakerKOuterplanarGraphScheme.hpp"
+#include "techniques/baker/BakerKOuterplanarScheme.hpp"
 #include "vertex_cover/PlanarVertexCover.hpp"
 #include "vertex_cover/planar/BakerVertexCover.hpp"
 
@@ -11,15 +11,15 @@ namespace Koala {
 /**
  * Exact minimum vertex cover algorithm for k-outerplanar graphs.
  */
-class BakerKOuterplanarGraphVertexCover final
+class BakerKOuterplanarVertexCover final
     : public PlanarVertexCover,
-      public BakerKOuterplanarGraphScheme<BakerVertexCover> {
+      public BakerKOuterplanarScheme<BakerVertexCover> {
  public:
     /** Prepare the exact vertex cover solver for the supplied planar graph. */
-    explicit BakerKOuterplanarGraphVertexCover(
+    explicit BakerKOuterplanarVertexCover(
         const NetworKit::Graph &graph)
         : PlanarVertexCover(graph),
-          BakerKOuterplanarGraphScheme<BakerVertexCover>() {}
+          BakerKOuterplanarScheme<BakerVertexCover>() {}
 
     /** Compute a minimum vertex cover. */
     void run() override;

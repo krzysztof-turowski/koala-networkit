@@ -8,15 +8,12 @@
 #include <utility>
 #include <vector>
 
-#include "dominating_set/planar/BakerPlanarGraphDominatingSet.hpp"
-#include "dominating_set/planar/BodlaenderFixedTreewidthDominatingSet.hpp"
-#include "dominating_set/planar/BodlaenderPlanarGraphDominatingSet.hpp"
-#include "independent_set/planar/BakerPlanarGraphIndependentSet.hpp"
-#include "independent_set/planar/BodlaenderFixedTreewidthIndependentSet.hpp"
-#include "independent_set/planar/BodlaenderPlanarGraphIndependentSet.hpp"
-#include "vertex_cover/planar/BakerPlanarGraphVertexCover.hpp"
-#include "vertex_cover/planar/BodlaenderFixedTreewidthVertexCover.hpp"
-#include "vertex_cover/planar/BodlaenderPlanarGraphVertexCover.hpp"
+#include "dominating_set/FixedTreewidthDominatingSet.hpp"
+#include "dominating_set/PlanarDominatingSet.hpp"
+#include "independent_set/FixedTreewidthIndependentSet.hpp"
+#include "independent_set/PlanarIndependentSet.hpp"
+#include "vertex_cover/FixedTreewidthVertexCover.hpp"
+#include "vertex_cover/PlanarVertexCover.hpp"
 
 namespace Koala {
 
@@ -267,7 +264,7 @@ TEST(Bodlaender, NonplanarInputAndDeepTree) {
     BodlaenderFixedTreewidthIndependentSet exact(graph, td);
     exact.run();
     EXPECT_EQ(exact.getIndependentSet().size(), 3u);
-    BodlaenderPlanarGraphIndependentSet planar(graph, 1.0);
+    BodlaenderPlanarIndependentSet planar(graph, 1.0);
     EXPECT_THROW(planar.run(), std::invalid_argument);
 }
 
@@ -288,16 +285,16 @@ static void check_planar_graph_snapshot(Getter get_solution) {
 }
 
 TEST(PlanarApproximation, SolveAndCheckUseTheConstructorSnapshot) {
-    check_planar_graph_snapshot<BakerPlanarGraphIndependentSet>(&IndependentSet::getIndependentSet);
-    check_planar_graph_snapshot<BodlaenderPlanarGraphIndependentSet>(
+    check_planar_graph_snapshot<BakerPlanarIndependentSet>(&IndependentSet::getIndependentSet);
+    check_planar_graph_snapshot<BodlaenderPlanarIndependentSet>(
         &IndependentSet::getIndependentSet);
-    check_planar_graph_snapshot<BakerPlanarGraphDominatingSet>(&DominatingSet::getDominatingSet);
-    check_planar_graph_snapshot<BodlaenderPlanarGraphDominatingSet>(
+    check_planar_graph_snapshot<BakerPlanarDominatingSet>(&DominatingSet::getDominatingSet);
+    check_planar_graph_snapshot<BodlaenderPlanarDominatingSet>(
         &DominatingSet::getDominatingSet);
-    check_planar_graph_snapshot<BakerPlanarGraphVertexCover>(&VertexCover::getVertexCover);
-    check_planar_graph_snapshot<BodlaenderPlanarGraphVertexCover>(&VertexCover::getVertexCover);
+    check_planar_graph_snapshot<BakerPlanarVertexCover>(&VertexCover::getVertexCover);
+    check_planar_graph_snapshot<BodlaenderPlanarVertexCover>(&VertexCover::getVertexCover);
 
-    BodlaenderPlanarGraphIndependentSet from_temporary(NetworKit::Graph(2), 1.0);
+    BodlaenderPlanarIndependentSet from_temporary(NetworKit::Graph(2), 1.0);
     from_temporary.run();
     EXPECT_EQ(from_temporary.getIndependentSet().size(), 2u);
     from_temporary.check();
@@ -313,9 +310,9 @@ TEST(Bodlaender, PlanarApproximationGuarantees) {
     graph.removeNode(7);
     auto opt = brute_force(graph);
     for (double epsilon : {0.01, 0.8, 1.0, 1.5, 2.0}) {
-        BodlaenderPlanarGraphIndependentSet independent(graph, epsilon);
-        BodlaenderPlanarGraphVertexCover cover(graph, epsilon);
-        BodlaenderPlanarGraphDominatingSet dom(graph, epsilon);
+        BodlaenderPlanarIndependentSet independent(graph, epsilon);
+        BodlaenderPlanarVertexCover cover(graph, epsilon);
+        BodlaenderPlanarDominatingSet dom(graph, epsilon);
         independent.run();
         independent.check();
         cover.run();
@@ -327,6 +324,6 @@ TEST(Bodlaender, PlanarApproximationGuarantees) {
         EXPECT_LE(cover.getVertexCover().size(), (1 + epsilon) * opt.cover);
         EXPECT_LE(dom.getDominatingSet().size(), (1 + epsilon) * opt.dominating);
     }
-    EXPECT_THROW(BodlaenderPlanarGraphVertexCover(graph, 0), std::invalid_argument);
+    EXPECT_THROW(BodlaenderPlanarVertexCover(graph, 0), std::invalid_argument);
 }
 }  // namespace Koala
