@@ -1,11 +1,12 @@
-#include "pathwidth/CographPathwidth.hpp"
+#include "pathwidth/Pathwidth.hpp"
 
 namespace Koala {
-    Pathwidth::Pathwidth(NetworKit::Graph &Graph)
-            : graph(Graph) {}
 
-    NetworKit::count Pathwidth::getPathwidthSize() {
-        assureFinished();
-        return width;
-    }
+Pathwidth::Pathwidth(const NetworKit::Graph &graph) : graph(graph) {}
+
+NetworKit::count Pathwidth::getPathwidthSize() {
+    assureFinished();
+    return width;
+}
+
 } /* namespace Koala */

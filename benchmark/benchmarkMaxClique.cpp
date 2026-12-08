@@ -1,22 +1,24 @@
+#include <cstdint>
 #include <iostream>
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
-#include <benchmark/utils.hpp>
-#include <clique/ChordalClique.hpp>
-#include <clique/CographClique.hpp>
-#include <recognition/ChordalGraphRecognition.hpp>
-#include <recognition/CographRecognition.hpp>
+#include "benchmark/utils.hpp"
+#include "clique/ChordalClique.hpp"
+#include "clique/CographClique.hpp"
+#include "recognition/ChordalGraphRecognition.hpp"
+#include "recognition/CographRecognition.hpp"
 
-template<typename T>
+template <typename T>
 int run_algorithm(NetworKit::Graph &G) {
     std::vector<NetworKit::node> max_clique;
     if constexpr (std::is_same_v<T, Koala::CographMaxClique>) {
         auto recognition = Koala::HabibPaulCographRecognition(G);
         recognition.run();
-        Koala::CographMaxClique algorithm = T(G, recognition.cotree);
+        Koala::CographMaxClique algorithm = T(G, recognition.getCotree());
         algorithm.run();
         max_clique = algorithm.getMaxClique();
     } else if constexpr (std::is_same_v<T, Koala::ChordalMaxClique>) {
@@ -41,9 +43,7 @@ int run_algorithm(NetworKit::Graph &G) {
 enum class Algorithm : uint32_t { COGRAPH, CHORDAL };
 
 std::map<std::string, Algorithm> ALGORITHM = {
-    { "cograph", Algorithm::COGRAPH },
-    { "chordal", Algorithm::CHORDAL }
-};
+    {"cograph", Algorithm::COGRAPH}, {"chordal", Algorithm::CHORDAL}};
 
 void choose_algorithm(NetworKit::Graph &G, Algorithm algorithm) {
     switch (algorithm) {
@@ -70,9 +70,9 @@ int main(int argc, const char *argv[]) {
     }
     Koala::Benchmark::executeForEachGraph(
         argv[2], [&](const std::string &label, NetworKit::Graph G) {
-        std::cout << label << " " << std::flush;
-        choose_algorithm(G, algorithm->second);
-        std::cout << std::endl;
-    });
+            std::cout << label << " " << std::flush;
+            choose_algorithm(G, algorithm->second);
+            std::cout << std::endl;
+        });
     return 0;
 }

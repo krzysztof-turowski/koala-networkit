@@ -11,17 +11,18 @@ namespace Koala {
 
 ChordalMaxClique::ChordalMaxClique(
     const NetworKit::Graph &graph, const PerfectEliminationOrdering &peo)
-    : MaxClique(graph), peo(peo) {
-}
+    : MaxClique(graph), peo(peo) {}
 
 void ChordalMaxClique::run() {
     hasRun = true;
-    NetworKit::count n = graph->numberOfNodes();
+    NetworKit::count n = graph.numberOfNodes();
 
-    if (n == 0) return;
+    if (n == 0) {
+        return;
+    }
 
     if (!peo.has_value()) {
-        MaximumCardinalitySearchChordalGraphRecognition recognizer(*graph);
+        MaximumCardinalitySearchChordalGraphRecognition recognizer(graph);
         recognizer.run();
         peo = recognizer.getPEO();
     }
@@ -33,7 +34,7 @@ void ChordalMaxClique::run() {
         NetworKit::node v = peo->alpha_inv[i];
         NetworKit::count n_plus_size = 0;
 
-        for (auto w : graph->neighborRange(v)) {
+        for (auto w : graph.neighborRange(v)) {
             if (peo->alpha[w] > i) {
                 n_plus_size++;
             }
@@ -48,7 +49,7 @@ void ChordalMaxClique::run() {
     max_clique.clear();
     if (v_max != NetworKit::none) {
         max_clique.push_back(v_max);
-        for (auto w : graph->neighborRange(v_max)) {
+        for (auto w : graph.neighborRange(v_max)) {
             if (peo->alpha[w] > peo->alpha[v_max]) {
                 max_clique.push_back(w);
             }

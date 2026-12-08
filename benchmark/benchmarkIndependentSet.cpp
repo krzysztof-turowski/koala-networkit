@@ -29,7 +29,7 @@ NetworKit::count run_algorithm(NetworKit::Graph &graph, const Args &...args) {
     if constexpr (std::derived_from<T, Koala::CographIndependentSet>) {
         Koala::HabibPaulCographRecognition recognition(graph);
         recognition.run();
-        return run(T(graph, recognition.cotree));
+        return run(T(graph, recognition.getCotree()));
     } else if constexpr (std::derived_from<T, Koala::ChordalIndependentSet>) {
         Koala::MaximumCardinalitySearchChordalGraphRecognition recognition(graph);
         recognition.run();

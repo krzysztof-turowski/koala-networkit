@@ -7,6 +7,8 @@
 
 #include "independent_set/IndependentSet.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <limits>
 #include <map>
 #include <set>
@@ -30,21 +32,21 @@ std::vector<NetworKit::node> Mis1IndependentSet::recursive(NetworKit::Graph &G) 
     if (G.isEmpty()) {
         return {};
     }
-    int selectedToSet = -1;
-    std::vector<NetworKit::node> largestSet;
+    int selected_to_set = -1;
+    std::vector<NetworKit::node> largest_set;
     for (auto u : getNeighborsPlus(G, getMinimumDegreeNode(G))) {
-        auto neighborsPlus = getNeighborsPlus(G, u);
-        EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
-        removeElements(G, neighborsPlus);
-        auto bestWithU = recursive(G);
-        if (bestWithU.size() >= largestSet.size()) {
-            largestSet = bestWithU;
-            selectedToSet = u;
+        auto neighbors_plus = getNeighborsPlus(G, u);
+        EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
+        removeElements(G, neighbors_plus);
+        auto best_with_u = recursive(G);
+        if (best_with_u.size() >= largest_set.size()) {
+            largest_set = best_with_u;
+            selected_to_set = u;
         }
-        restoreElements(G, neighborsPlus, connectedEdges);
+        restoreElements(G, neighbors_plus, connected_edges);
     }
-    largestSet.push_back(selectedToSet);
-    return largestSet;
+    largest_set.push_back(selected_to_set);
+    return largest_set;
 }
 
 std::vector<NetworKit::node> Mis2IndependentSet::recursive(NetworKit::Graph &G) {
@@ -56,52 +58,52 @@ std::vector<NetworKit::node> Mis2IndependentSet::recursive(NetworKit::Graph &G) 
     switch (G.degree(v)) {
     case 0:
     case 1: {
-        auto neighborsPlus = getNeighborsPlus(G, v);
-        EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
+        auto neighbors_plus = getNeighborsPlus(G, v);
+        EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
 
-        removeElements(G, neighborsPlus);
-        auto independentSet = recursive(G);
-        independentSet.push_back(v);
-        restoreElements(G, neighborsPlus, connectedEdges);
-        return independentSet;
+        removeElements(G, neighbors_plus);
+        auto independent_set = recursive(G);
+        independent_set.push_back(v);
+        restoreElements(G, neighbors_plus, connected_edges);
+        return independent_set;
     }
     case 2: {
         auto u1 = G.getIthNeighbor(v, 0), u2 = G.getIthNeighbor(v, 1);
         if (G.hasEdge(u1, u2)) {
-            auto neighborsPlus = getNeighborsPlus(G, v);
-            EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
+            auto neighbors_plus = getNeighborsPlus(G, v);
+            EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
 
-            removeElements(G, neighborsPlus);
-            auto independentSet = recursive(G);
-            independentSet.push_back(v);
-            restoreElements(G, neighborsPlus, connectedEdges);
-            return independentSet;
+            removeElements(G, neighbors_plus);
+            auto independent_set = recursive(G);
+            independent_set.push_back(v);
+            restoreElements(G, neighbors_plus, connected_edges);
+            return independent_set;
         } else {
             auto neighbors2 = getNeighbors2(G, v);
             if (neighbors2.size() == 1) {  // book adds second branch but IMO it is obsolete
                 NetworKit::node w = *neighbors2.begin();
-                std::vector<NetworKit::node> nodesToBeRemoved{v, u1, u2, w};
-                EdgeSet connectedEdges = getConnectedEdges(G, nodesToBeRemoved);
-                removeElements(G, nodesToBeRemoved);
-                auto independentSet = recursive(G);
-                independentSet.push_back(u1), independentSet.push_back(u2);
-                restoreElements(G, nodesToBeRemoved, connectedEdges);
-                return independentSet;
+                std::vector<NetworKit::node> nodes_to_be_removed{v, u1, u2, w};
+                EdgeSet connected_edges = getConnectedEdges(G, nodes_to_be_removed);
+                removeElements(G, nodes_to_be_removed);
+                auto independent_set = recursive(G);
+                independent_set.push_back(u1), independent_set.push_back(u2);
+                restoreElements(G, nodes_to_be_removed, connected_edges);
+                return independent_set;
             } else {
-                auto neighborsPlus = getNeighborsPlus(G, v);
-                EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
-                removeElements(G, neighborsPlus);
-                auto setWithV = recursive(G);
-                setWithV.push_back(v);
-                restoreElements(G, neighborsPlus, connectedEdges);
-                auto vWithMirrors = getMirrors(G, v);
-                vWithMirrors.push_back(v);
-                connectedEdges = getConnectedEdges(G, vWithMirrors);
-                removeElements(G, vWithMirrors);
-                auto setWithoutV = recursive(G);
-                restoreElements(G, vWithMirrors, connectedEdges);
+                auto neighbors_plus = getNeighborsPlus(G, v);
+                EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
+                removeElements(G, neighbors_plus);
+                auto set_with_v = recursive(G);
+                set_with_v.push_back(v);
+                restoreElements(G, neighbors_plus, connected_edges);
+                auto v_with_mirrors = getMirrors(G, v);
+                v_with_mirrors.push_back(v);
+                connected_edges = getConnectedEdges(G, v_with_mirrors);
+                removeElements(G, v_with_mirrors);
+                auto set_without_v = recursive(G);
+                restoreElements(G, v_with_mirrors, connected_edges);
 
-                return setWithV.size() > setWithoutV.size() ? setWithV : setWithoutV;
+                return set_with_v.size() > set_without_v.size() ? set_with_v : set_without_v;
             }
         }
         break;
@@ -111,103 +113,104 @@ std::vector<NetworKit::node> Mis2IndependentSet::recursive(NetworKit::Graph &G) 
         auto u2 = G.getIthNeighbor(v, 1);
         auto u3 = G.getIthNeighbor(v, 2);
         if (!G.hasEdge(u1, u2) && !G.hasEdge(u2, u3) && !G.hasEdge(u1, u3)) {
-            std::vector<NetworKit::node> vMirrors = getMirrors(G, v);
-            if (!vMirrors.empty()) {
-                std::vector<NetworKit::node> neighborsPlus{v, u1, u2, u3};
-                EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
-                removeElements(G, neighborsPlus);
-                auto setWithV = recursive(G);
-                setWithV.push_back(v);
-                restoreElements(G, neighborsPlus, connectedEdges);
+            std::vector<NetworKit::node> v_mirrors = getMirrors(G, v);
+            if (!v_mirrors.empty()) {
+                std::vector<NetworKit::node> neighbors_plus{v, u1, u2, u3};
+                EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
+                removeElements(G, neighbors_plus);
+                auto set_with_v = recursive(G);
+                set_with_v.push_back(v);
+                restoreElements(G, neighbors_plus, connected_edges);
 
-                auto vWithMirrors = getMirrors(G, v);
-                vWithMirrors.push_back(v);
-                connectedEdges = getConnectedEdges(G, vWithMirrors);
-                removeElements(G, vWithMirrors);
-                auto setWithoutV = recursive(G);
-                restoreElements(G, vWithMirrors, connectedEdges);
+                auto v_with_mirrors = getMirrors(G, v);
+                v_with_mirrors.push_back(v);
+                connected_edges = getConnectedEdges(G, v_with_mirrors);
+                removeElements(G, v_with_mirrors);
+                auto set_without_v = recursive(G);
+                restoreElements(G, v_with_mirrors, connected_edges);
 
-                return setWithV.size() > setWithoutV.size() ? setWithV : setWithoutV;
+                return set_with_v.size() > set_without_v.size() ? set_with_v : set_without_v;
             } else {
-                std::vector<NetworKit::node> vNeighborsPlus = {v, u1, u2, u3};
+                std::vector<NetworKit::node> v_neighbors_plus = {v, u1, u2, u3};
                 G.removeNode(v);
-                auto u1NeighborsPlus = getNeighborsPlus(G, u1);  // without v
-                auto u2NeighborsPlus = getNeighborsPlus(G, u2);  // without v
-                auto u3NeighborsPlus = getNeighborsPlus(G, u3);  // without v
+                auto u1_neighbors_plus = getNeighborsPlus(G, u1);  // without v
+                auto u2_neighbors_plus = getNeighborsPlus(G, u2);  // without v
+                auto u3_neighbors_plus = getNeighborsPlus(G, u3);  // without v
                 G.restoreNode(v);
                 G.addEdge(v, u1), G.addEdge(v, u2), G.addEdge(v, u3);
 
-                auto delVerticesCase1 = vNeighborsPlus;
-                auto delVerticesCase2 = std::vector<NetworKit::node>{v};
-                delVerticesCase2.insert(
-                    delVerticesCase2.end(), u1NeighborsPlus.begin(), u1NeighborsPlus.end());
-                delVerticesCase2.insert(
-                    delVerticesCase2.end(), u2NeighborsPlus.begin(), u2NeighborsPlus.end());
-                std::vector<NetworKit::node> delVerticesCase3 = {v, u2};
-                delVerticesCase3.insert(
-                    delVerticesCase3.end(), u1NeighborsPlus.begin(), u1NeighborsPlus.end());
-                delVerticesCase3.insert(
-                    delVerticesCase3.end(), u3NeighborsPlus.begin(), u3NeighborsPlus.end());
-                std::vector<NetworKit::node> delVerticesCase4 = {v, u1};
-                delVerticesCase4.insert(
-                    delVerticesCase4.end(), u2NeighborsPlus.begin(), u2NeighborsPlus.end());
-                delVerticesCase4.insert(
-                    delVerticesCase4.end(), u3NeighborsPlus.begin(), u3NeighborsPlus.end());
+                auto del_vertices_case1 = v_neighbors_plus;
+                auto del_vertices_case2 = std::vector<NetworKit::node>{v};
+                del_vertices_case2.insert(
+                    del_vertices_case2.end(), u1_neighbors_plus.begin(), u1_neighbors_plus.end());
+                del_vertices_case2.insert(
+                    del_vertices_case2.end(), u2_neighbors_plus.begin(), u2_neighbors_plus.end());
+                std::vector<NetworKit::node> del_vertices_case3 = {v, u2};
+                del_vertices_case3.insert(
+                    del_vertices_case3.end(), u1_neighbors_plus.begin(), u1_neighbors_plus.end());
+                del_vertices_case3.insert(
+                    del_vertices_case3.end(), u3_neighbors_plus.begin(), u3_neighbors_plus.end());
+                std::vector<NetworKit::node> del_vertices_case4 = {v, u1};
+                del_vertices_case4.insert(
+                    del_vertices_case4.end(), u2_neighbors_plus.begin(), u2_neighbors_plus.end());
+                del_vertices_case4.insert(
+                    del_vertices_case4.end(), u3_neighbors_plus.begin(), u3_neighbors_plus.end());
 
-                EdgeSet connectedEdgesCase1 = getConnectedEdges(G, delVerticesCase1);
-                EdgeSet connectedEdgesCase2 = getConnectedEdges(G, delVerticesCase2);
-                EdgeSet connectedEdgesCase3 = getConnectedEdges(G, delVerticesCase3);
-                EdgeSet connectedEdgesCase4 = getConnectedEdges(G, delVerticesCase4);
+                EdgeSet connected_edges_case1 = getConnectedEdges(G, del_vertices_case1);
+                EdgeSet connected_edges_case2 = getConnectedEdges(G, del_vertices_case2);
+                EdgeSet connected_edges_case3 = getConnectedEdges(G, del_vertices_case3);
+                EdgeSet connected_edges_case4 = getConnectedEdges(G, del_vertices_case4);
 
-                removeElements(G, delVerticesCase1);
-                auto setCase1 = recursive(G);
-                setCase1.push_back(v);
-                restoreElements(G, delVerticesCase1, connectedEdgesCase1);
+                removeElements(G, del_vertices_case1);
+                auto set_case1 = recursive(G);
+                set_case1.push_back(v);
+                restoreElements(G, del_vertices_case1, connected_edges_case1);
 
-                removeElements(G, delVerticesCase2);
-                auto setCase2 = recursive(G);
-                setCase2.push_back(u1), setCase2.push_back(u2);
-                restoreElements(G, delVerticesCase2, connectedEdgesCase2);
+                removeElements(G, del_vertices_case2);
+                auto set_case2 = recursive(G);
+                set_case2.push_back(u1), set_case2.push_back(u2);
+                restoreElements(G, del_vertices_case2, connected_edges_case2);
 
-                removeElements(G, delVerticesCase3);
-                auto setCase3 = recursive(G);
-                setCase3.push_back(u1), setCase3.push_back(u3);
-                restoreElements(G, delVerticesCase3, connectedEdgesCase3);
+                removeElements(G, del_vertices_case3);
+                auto set_case3 = recursive(G);
+                set_case3.push_back(u1), set_case3.push_back(u3);
+                restoreElements(G, del_vertices_case3, connected_edges_case3);
 
-                removeElements(G, delVerticesCase4);
-                auto setCase4 = recursive(G);
-                setCase4.push_back(u2), setCase4.push_back(u3);
-                restoreElements(G, delVerticesCase4, connectedEdgesCase4);
+                removeElements(G, del_vertices_case4);
+                auto set_case4 = recursive(G);
+                set_case4.push_back(u2), set_case4.push_back(u3);
+                restoreElements(G, del_vertices_case4, connected_edges_case4);
 
                 std::vector<std::vector<NetworKit::node>> solutions{
-                    setCase1, setCase2, setCase3, setCase4};
+                    set_case1, set_case2, set_case3, set_case4};
                 return *std::max_element(
                     solutions.begin(), solutions.end(),
-                    [](std::vector<NetworKit::node> a, std::vector<NetworKit::node> b)
-                    {return a.size() < b.size();});
+                    [](std::vector<NetworKit::node> a, std::vector<NetworKit::node> b) {
+                        return a.size() < b.size();
+                    });
             }
         } else if (G.hasEdge(u1, u2) && G.hasEdge(u2, u3) && G.hasEdge(u1, u3)) {
-            auto neighborsPlus = getNeighborsPlus(G, v);
-            EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
-            removeElements(G, neighborsPlus);
-            std::vector<NetworKit::node> setWithV = recursive(G);
-            setWithV.push_back(v);
-            restoreElements(G, neighborsPlus, connectedEdges);
-            return setWithV;
+            auto neighbors_plus = getNeighborsPlus(G, v);
+            EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
+            removeElements(G, neighbors_plus);
+            std::vector<NetworKit::node> set_with_v = recursive(G);
+            set_with_v.push_back(v);
+            restoreElements(G, neighbors_plus, connected_edges);
+            return set_with_v;
         } else {  // G[{u1,u2,u3}] has 1 or 2 edges
-            auto neighborsPlus = getNeighborsPlus(G, v);
-            EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
-            removeElements(G, neighborsPlus);
-            auto setWithV = recursive(G);
-            setWithV.push_back(v);
-            restoreElements(G, neighborsPlus, connectedEdges);
-            auto vWithMirrors = getMirrors(G, v);
-            vWithMirrors.push_back(v);
-            connectedEdges = getConnectedEdges(G, vWithMirrors);
-            removeElements(G, vWithMirrors);
-            auto setWithoutV = recursive(G);
-            restoreElements(G, vWithMirrors, connectedEdges);
-            return setWithV.size() > setWithoutV.size() ? setWithV : setWithoutV;
+            auto neighbors_plus = getNeighborsPlus(G, v);
+            EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
+            removeElements(G, neighbors_plus);
+            auto set_with_v = recursive(G);
+            set_with_v.push_back(v);
+            restoreElements(G, neighbors_plus, connected_edges);
+            auto v_with_mirrors = getMirrors(G, v);
+            v_with_mirrors.push_back(v);
+            connected_edges = getConnectedEdges(G, v_with_mirrors);
+            removeElements(G, v_with_mirrors);
+            auto set_without_v = recursive(G);
+            restoreElements(G, v_with_mirrors, connected_edges);
+            return set_with_v.size() > set_without_v.size() ? set_with_v : set_without_v;
         }
         break;
     }
@@ -217,80 +220,81 @@ std::vector<NetworKit::node> Mis2IndependentSet::recursive(NetworKit::Graph &G) 
 
     v = getMaximumDegreeNode(G);
     if (G.degree(v) >= 6) {
-        auto neighborsPlus = getNeighborsPlus(G, v);
-        EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
-        removeElements(G, neighborsPlus);
-        auto setWithV = recursive(G);
-        setWithV.push_back(v);
-        restoreElements(G, neighborsPlus, connectedEdges);
-        auto justV = std::vector<NetworKit::node>{v};
-        connectedEdges = getConnectedEdges(G, justV);
-        removeElements(G, justV);
-        auto setWithoutV = recursive(G);
-        restoreElements(G, justV, connectedEdges);
+        auto neighbors_plus = getNeighborsPlus(G, v);
+        EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
+        removeElements(G, neighbors_plus);
+        auto set_with_v = recursive(G);
+        set_with_v.push_back(v);
+        restoreElements(G, neighbors_plus, connected_edges);
+        auto just_v = std::vector<NetworKit::node>{v};
+        connected_edges = getConnectedEdges(G, just_v);
+        removeElements(G, just_v);
+        auto set_without_v = recursive(G);
+        restoreElements(G, just_v, connected_edges);
 
-        return setWithV.size() > setWithoutV.size() ? setWithV : setWithoutV;
+        return set_with_v.size() > set_without_v.size() ? set_with_v : set_without_v;
     }
 
     std::vector<bool> visited(G.upperNodeIdBound(), false);
     Koala::Traversal::DFSFrom(
-        G, *G.nodeRange().begin(),
-        [&](auto v) { visited[v] = true; }, [&](auto) { return true; });
-    std::vector<NetworKit::node> component, theRest, allVertices;
-    G.forNodes([&](NetworKit::node u) {
-        if (visited[u]) {
-            component.push_back(u);
-        } else {
-            theRest.push_back(u);
-        }
-        allVertices.push_back(u);
-    });
+        G, *G.nodeRange().begin(), [&](auto v) { visited[v] = true; }, [&](auto) { return true; });
+    std::vector<NetworKit::node> component, the_rest, all_vertices;
+    G.forNodes(
+        [&](NetworKit::node u) {
+            if (visited[u]) {
+                component.push_back(u);
+            } else {
+                the_rest.push_back(u);
+            }
+            all_vertices.push_back(u);
+        });
 
-    if (component.size() != allVertices.size()) {
-        std::vector<NetworKit::Edge> allEdges(G.edgeRange().begin(), G.edgeRange().end());
+    if (component.size() != all_vertices.size()) {
+        std::vector<NetworKit::Edge> all_edges(G.edgeRange().begin(), G.edgeRange().end());
 
-        removeElements(G, theRest);
-        auto setComponent = recursive(G);
+        removeElements(G, the_rest);
+        auto set_component = recursive(G);
         removeElements(G, component);
-        restoreElements(G, allVertices, allEdges);
+        restoreElements(G, all_vertices, all_edges);
 
         removeElements(G, component);
-        auto setTheRest = recursive(G);
-        removeElements(G, theRest);
-        restoreElements(G, allVertices, allEdges);
+        auto set_the_rest = recursive(G);
+        removeElements(G, the_rest);
+        restoreElements(G, all_vertices, all_edges);
 
-        setComponent.insert(setComponent.end(), setTheRest.begin(), setTheRest.end());
-        return setComponent;
+        set_component.insert(set_component.end(), set_the_rest.begin(), set_the_rest.end());
+        return set_component;
     }
 
-    bool hasDegree4 = false, hasDegree5 = false;
-    G.forNodes([&](NetworKit::node u) {  // all must be 4 or 5
-        if (G.degree(u) == 4) {
-            hasDegree4 = true;
-        } else {
-            hasDegree5 = true;
-        }
-    });
+    bool has_degree4 = false, has_degree5 = false;
+    G.forNodes(
+        [&](NetworKit::node u) {  // all must be 4 or 5
+            if (G.degree(u) == 4) {
+                has_degree4 = true;
+            } else {
+                has_degree5 = true;
+            }
+        });
 
-    if (!(hasDegree4 && hasDegree5)) {
-        std::vector<NetworKit::node> neighborsPlus = getNeighborsPlus(G, v);
-        EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
-        removeElements(G, neighborsPlus);
-        auto setWithV = recursive(G);
-        setWithV.push_back(v);
-        restoreElements(G, neighborsPlus, connectedEdges);
+    if (!(has_degree4 && has_degree5)) {
+        std::vector<NetworKit::node> neighbors_plus = getNeighborsPlus(G, v);
+        EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
+        removeElements(G, neighbors_plus);
+        auto set_with_v = recursive(G);
+        set_with_v.push_back(v);
+        restoreElements(G, neighbors_plus, connected_edges);
 
-        auto vWithMirrors = getMirrors(G, v);
-        vWithMirrors.push_back(v);
-        connectedEdges = getConnectedEdges(G, vWithMirrors);
-        removeElements(G, vWithMirrors);
-        auto setWithoutV = recursive(G);
-        restoreElements(G, vWithMirrors, connectedEdges);
+        auto v_with_mirrors = getMirrors(G, v);
+        v_with_mirrors.push_back(v);
+        connected_edges = getConnectedEdges(G, v_with_mirrors);
+        removeElements(G, v_with_mirrors);
+        auto set_without_v = recursive(G);
+        restoreElements(G, v_with_mirrors, connected_edges);
 
-        return setWithV.size() > setWithoutV.size() ? setWithV : setWithoutV;
+        return set_with_v.size() > set_without_v.size() ? set_with_v : set_without_v;
     }
     NetworKit::node w;
-    for (const auto &[a, b] : G.edgeRange()) {
+    for (const auto& [a, b] : G.edgeRange()) {
         if (G.degree(a) != G.degree(b)) {
             if (G.degree(a) == 5) {
                 v = a, w = b;
@@ -301,42 +305,42 @@ std::vector<NetworKit::node> Mis2IndependentSet::recursive(NetworKit::Graph &G) 
         }
     }
 
-    auto vNeighborsPlus = getNeighborsPlus(G, v);  // for case 1
-    auto vMirrors = getMirrors(G, v);  // for case 2
-    auto wNeighborsPlus = getNeighborsPlus(G, w);
-    std::set<NetworKit::node> case2TemporarySet(vMirrors.begin(), vMirrors.end());
-    case2TemporarySet.insert(wNeighborsPlus.begin(), wNeighborsPlus.end());
-    std::vector<NetworKit::node> vMirrorsWNeighborsPlus(
-        case2TemporarySet.begin(), case2TemporarySet.end());
+    auto v_neighbors_plus = getNeighborsPlus(G, v);  // for case 1
+    auto v_mirrors = getMirrors(G, v);               // for case 2
+    auto w_neighbors_plus = getNeighborsPlus(G, w);
+    std::set<NetworKit::node> case2_temporary_set(v_mirrors.begin(), v_mirrors.end());
+    case2_temporary_set.insert(w_neighbors_plus.begin(), w_neighbors_plus.end());
+    std::vector<NetworKit::node> v_mirrors_wneighbors_plus(
+        case2_temporary_set.begin(), case2_temporary_set.end());
 
-    auto vMirrorsPlusW = vMirrors;  // for case 3
-    vMirrorsPlusW.push_back(v), vMirrorsPlusW.push_back(w);
+    auto v_mirrors_plus_w = v_mirrors;  // for case 3
+    v_mirrors_plus_w.push_back(v), v_mirrors_plus_w.push_back(w);
 
-    EdgeSet connectedEdgesCase1 = getConnectedEdges(G, vNeighborsPlus);
-    EdgeSet connectedEdgesCase2 = getConnectedEdges(G, vMirrorsWNeighborsPlus);
-    EdgeSet connectedEdgesCase3 = getConnectedEdges(G, vMirrorsPlusW);
+    EdgeSet connected_edges_case1 = getConnectedEdges(G, v_neighbors_plus);
+    EdgeSet connected_edges_case2 = getConnectedEdges(G, v_mirrors_wneighbors_plus);
+    EdgeSet connected_edges_case3 = getConnectedEdges(G, v_mirrors_plus_w);
 
-    removeElements(G, vNeighborsPlus);
-    auto setCase1 = recursive(G);
-    setCase1.push_back(v);
-    restoreElements(G, vNeighborsPlus, connectedEdgesCase1);
+    removeElements(G, v_neighbors_plus);
+    auto set_case1 = recursive(G);
+    set_case1.push_back(v);
+    restoreElements(G, v_neighbors_plus, connected_edges_case1);
 
-    removeElements(G, vMirrorsWNeighborsPlus);
-    auto setCase2 = recursive(G);
-    setCase2.push_back(w);
-    restoreElements(G, vMirrorsWNeighborsPlus, connectedEdgesCase2);
+    removeElements(G, v_mirrors_wneighbors_plus);
+    auto set_case2 = recursive(G);
+    set_case2.push_back(w);
+    restoreElements(G, v_mirrors_wneighbors_plus, connected_edges_case2);
 
-    removeElements(G, vMirrorsPlusW);
-    auto setCase3 = recursive(G);
-    restoreElements(G, vMirrorsPlusW, connectedEdgesCase3);
+    removeElements(G, v_mirrors_plus_w);
+    auto set_case3 = recursive(G);
+    restoreElements(G, v_mirrors_plus_w, connected_edges_case3);
 
-    if (setCase1.size() >= setCase2.size() && setCase1.size() >= setCase3.size()) {
-        return setCase1;
+    if (set_case1.size() >= set_case2.size() && set_case1.size() >= set_case3.size()) {
+        return set_case1;
     }
-    if (setCase2.size() >= setCase1.size() && setCase2.size() >= setCase3.size()) {
-        return setCase2;
+    if (set_case2.size() >= set_case1.size() && set_case2.size() >= set_case3.size()) {
+        return set_case2;
     }
-    return setCase3;
+    return set_case3;
 }
 
 std::vector<NetworKit::node> Mis3IndependentSet::recursive(NetworKit::Graph &G) {
@@ -347,39 +351,39 @@ std::vector<NetworKit::node> Mis3IndependentSet::recursive(NetworKit::Graph &G) 
     switch (G.degree(u)) {
     case 0: {
         G.removeNode(u);
-        std::vector<NetworKit::node> independentSet = recursive(G);
-        independentSet.push_back(u);
+        std::vector<NetworKit::node> independent_set = recursive(G);
+        independent_set.push_back(u);
         G.restoreNode(u);
-        return independentSet;
+        return independent_set;
     }
     case 1: {
-        std::vector<NetworKit::node> neighborsPlus = getNeighborsPlus(G, u);
-        EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
+        std::vector<NetworKit::node> neighbors_plus = getNeighborsPlus(G, u);
+        EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
 
-        removeElements(G, neighborsPlus);
-        auto independentSet = recursive(G);
-        independentSet.push_back(u);
-        restoreElements(G, neighborsPlus, connectedEdges);
-        return independentSet;
+        removeElements(G, neighbors_plus);
+        auto independent_set = recursive(G);
+        independent_set.push_back(u);
+        restoreElements(G, neighbors_plus, connected_edges);
+        return independent_set;
     }
     default:
         auto v = getMaximumDegreeNode(G);
         if (G.degree(v) >= 3) {
             auto v = getMaximumDegreeNode(G);
-            std::vector<NetworKit::node> neighborsPlus = getNeighborsPlus(G, v);
-            EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
-            removeElements(G, neighborsPlus);
-            auto setWithV = recursive(G);
-            setWithV.push_back(v);
-            restoreElements(G, neighborsPlus, connectedEdges);
+            std::vector<NetworKit::node> neighbors_plus = getNeighborsPlus(G, v);
+            EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
+            removeElements(G, neighbors_plus);
+            auto set_with_v = recursive(G);
+            set_with_v.push_back(v);
+            restoreElements(G, neighbors_plus, connected_edges);
 
-            auto justV = std::vector<NetworKit::node>{v};
-            connectedEdges = getConnectedEdges(G, justV);
-            removeElements(G, justV);
-            auto setWithoutV = recursive(G);
-            restoreElements(G, justV, connectedEdges);
+            auto just_v = std::vector<NetworKit::node>{v};
+            connected_edges = getConnectedEdges(G, just_v);
+            removeElements(G, just_v);
+            auto set_without_v = recursive(G);
+            restoreElements(G, just_v, connected_edges);
 
-            return setWithV.size() > setWithoutV.size() ? setWithV : setWithoutV;
+            return set_with_v.size() > set_without_v.size() ? set_with_v : set_without_v;
         } else {
             return runIndependentSetDegree2(G);
         }
@@ -393,26 +397,27 @@ std::vector<NetworKit::node> Mis4IndependentSet::recursive(NetworKit::Graph &G) 
 
     auto v = getMaximumDegreeNode(G);
     if (G.degree(v) >= 3) {
-        G.forNodes([&](NetworKit::node u) {
-            if (G.degree(u) >= 3) {
-                v = u;
-            }
-        });
+        G.forNodes(
+            [&](NetworKit::node u) {
+                if (G.degree(u) >= 3) {
+                    v = u;
+                }
+            });
 
-        auto neighborsPlus = getNeighborsPlus(G, v);
-        EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
-        removeElements(G, neighborsPlus);
-        auto setWithV = recursive(G);
-        setWithV.push_back(v);
-        restoreElements(G, neighborsPlus, connectedEdges);
+        auto neighbors_plus = getNeighborsPlus(G, v);
+        EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
+        removeElements(G, neighbors_plus);
+        auto set_with_v = recursive(G);
+        set_with_v.push_back(v);
+        restoreElements(G, neighbors_plus, connected_edges);
 
-        auto justV = std::vector<NetworKit::node>{v};
-        connectedEdges = getConnectedEdges(G, justV);
-        removeElements(G, justV);
-        auto setWithoutV = recursive(G);
-        restoreElements(G, justV, connectedEdges);
+        auto just_v = std::vector<NetworKit::node>{v};
+        connected_edges = getConnectedEdges(G, just_v);
+        removeElements(G, just_v);
+        auto set_without_v = recursive(G);
+        restoreElements(G, just_v, connected_edges);
 
-        return setWithV.size() > setWithoutV.size() ? setWithV : setWithoutV;
+        return set_with_v.size() > set_without_v.size() ? set_with_v : set_without_v;
     } else {
         return runIndependentSetDegree2(G);
     }
@@ -425,19 +430,19 @@ std::vector<NetworKit::node> Mis5IndependentSet::recursive(NetworKit::Graph &G) 
 
     auto v = getMaximumDegreeNode(G);
     if (G.degree(v) >= 3) {
-        auto neighborsPlus = getNeighborsPlus(G, v);
-        EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
-        removeElements(G, neighborsPlus);
-        auto setWithV = recursive(G);
-        setWithV.push_back(v);
-        restoreElements(G, neighborsPlus, connectedEdges);
+        auto neighbors_plus = getNeighborsPlus(G, v);
+        EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
+        removeElements(G, neighbors_plus);
+        auto set_with_v = recursive(G);
+        set_with_v.push_back(v);
+        restoreElements(G, neighbors_plus, connected_edges);
 
-        auto justV = std::vector<NetworKit::node>{v};
-        connectedEdges = getConnectedEdges(G, justV);
-        removeElements(G, justV);
-        auto setWithoutV = recursive(G);
-        restoreElements(G, justV, connectedEdges);
-        return setWithV.size() > setWithoutV.size() ? setWithV : setWithoutV;
+        auto just_v = std::vector<NetworKit::node>{v};
+        connected_edges = getConnectedEdges(G, just_v);
+        removeElements(G, just_v);
+        auto set_without_v = recursive(G);
+        restoreElements(G, just_v, connected_edges);
+        return set_with_v.size() > set_without_v.size() ? set_with_v : set_without_v;
     } else {
         return runIndependentSetDegree2(G);
     }
@@ -449,57 +454,58 @@ std::vector<NetworKit::node> MeasureAndConquerIndependentSet::recursive(NetworKi
     }
     std::vector<bool> visited(G.upperNodeIdBound(), false);
     Koala::Traversal::DFSFrom(
-        G, *G.nodeRange().begin(),
-        [&](auto v) { visited[v] = true; }, [&](auto) { return true; });
-    std::vector<NetworKit::node> component, theRest, allVertices;
-    G.forNodes([&](NetworKit::node u) {
-        if (visited[u]) {
-            component.push_back(u);
-        } else {
-            theRest.push_back(u);
-        }
-        allVertices.push_back(u);
-    });
+        G, *G.nodeRange().begin(), [&](auto v) { visited[v] = true; }, [&](auto) { return true; });
+    std::vector<NetworKit::node> component, the_rest, all_vertices;
+    G.forNodes(
+        [&](NetworKit::node u) {
+            if (visited[u]) {
+                component.push_back(u);
+            } else {
+                the_rest.push_back(u);
+            }
+            all_vertices.push_back(u);
+        });
 
-    if (component.size() != allVertices.size()) {
-        std::vector<NetworKit::Edge> allEdges(G.edgeRange().begin(), G.edgeRange().end());
+    if (component.size() != all_vertices.size()) {
+        std::vector<NetworKit::Edge> all_edges(G.edgeRange().begin(), G.edgeRange().end());
 
-        removeElements(G, theRest);
-        std::vector<NetworKit::node> setComponent = recursive(G);
+        removeElements(G, the_rest);
+        std::vector<NetworKit::node> set_component = recursive(G);
         removeElements(G, component);
-        restoreElements(G, allVertices, allEdges);
+        restoreElements(G, all_vertices, all_edges);
 
         removeElements(G, component);
-        std::vector<NetworKit::node> setTheRest = recursive(G);
-        removeElements(G, theRest);
-        restoreElements(G, allVertices, allEdges);
+        std::vector<NetworKit::node> set_the_rest = recursive(G);
+        removeElements(G, the_rest);
+        restoreElements(G, all_vertices, all_edges);
 
-        setComponent.insert(setComponent.end(), setTheRest.begin(), setTheRest.end());
-        return setComponent;
+        set_component.insert(set_component.end(), set_the_rest.begin(), set_the_rest.end());
+        return set_component;
     }
 
     struct NodeNeighbors {
         NetworKit::node index;
         std::set<NetworKit::node> neighbors;
     };
-    std::vector<NodeNeighbors> nodeNeighbors;
-    G.forNodes([&](NetworKit::node v) {
-        std::vector<NetworKit::node> vec = getNeighborsPlus(G, v);
-        nodeNeighbors.push_back({v, std::set<NetworKit::node>(vec.begin(), vec.end())});
-    });
+    std::vector<NodeNeighbors> node_neighbors;
+    G.forNodes(
+        [&](NetworKit::node v) {
+            std::vector<NetworKit::node> vec = getNeighborsPlus(G, v);
+            node_neighbors.push_back({v, std::set<NetworKit::node>(vec.begin(), vec.end())});
+        });
 
-    for (auto &nodeV : nodeNeighbors) {
-        for (auto &nodeW : nodeNeighbors) {
-            if (nodeV.index != nodeW.index) {
+    for (auto& node_v : node_neighbors) {
+        for (auto& node_w : node_neighbors) {
+            if (node_v.index != node_w.index) {
                 if (std::includes(
-                        nodeV.neighbors.begin(), nodeV.neighbors.end(),
-                        nodeW.neighbors.begin(), nodeW.neighbors.end())) {
-                    std::vector<NetworKit::node> justV = {nodeV.index};
-                    EdgeSet connectedEdges = getConnectedEdges(G, justV);
-                    removeElements(G, justV);
-                    std::vector<NetworKit::node> setWithoutV = recursive(G);
-                    restoreElements(G, justV, connectedEdges);
-                    return setWithoutV;
+                        node_v.neighbors.begin(), node_v.neighbors.end(), node_w.neighbors.begin(),
+                        node_w.neighbors.end())) {
+                    std::vector<NetworKit::node> just_v = {node_v.index};
+                    EdgeSet connected_edges = getConnectedEdges(G, just_v);
+                    removeElements(G, just_v);
+                    std::vector<NetworKit::node> set_without_v = recursive(G);
+                    restoreElements(G, just_v, connected_edges);
+                    return set_without_v;
                 }
             }
         }
@@ -511,92 +517,92 @@ std::vector<NetworKit::node> MeasureAndConquerIndependentSet::recursive(NetworKi
     // N(v), the algorithm selects one such node v of minimum degree and folds it
     for (auto v : G.nodeRange()) {
         if (G.degree(v) <= 4) {
-            std::vector<NetworKit::node> vNeighbors = getNeighbors(G, v);
-            EdgeSet inducedEdges = getInducedEdges(G, vNeighbors);
-            bool shallFold = false;
+            std::vector<NetworKit::node> v_neighbors = getNeighbors(G, v);
+            EdgeSet induced_edges = getInducedEdges(G, v_neighbors);
+            bool shall_fold = false;
             switch (G.degree(v)) {
             case 0: {
                 G.removeNode(v);
-                std::vector<NetworKit::node> setWithV = recursive(G);
-                setWithV.push_back(v);
+                std::vector<NetworKit::node> set_with_v = recursive(G);
+                set_with_v.push_back(v);
                 G.restoreNode(v);
-                return setWithV;
+                return set_with_v;
                 break;
             }
             case 1: {
                 throw std::domain_error("Invalid vertex with degree 1");
             }
             case 2: {
-                // this also works: shallFold = true;
-                if (inducedEdges.empty()) {
-                    auto u1 = vNeighbors[0];
-                    auto u2 = vNeighbors[1];
+                // this also works: shall_fold = true;
+                if (induced_edges.empty()) {
+                    auto u1 = v_neighbors[0];
+                    auto u2 = v_neighbors[1];
                     auto u12 = u1;
-                    std::vector<NetworKit::node> vNeighbors2 = getNeighbors2(G, v);
+                    std::vector<NetworKit::node> v_neighbors2 = getNeighbors2(G, v);
 
-                    std::vector<NetworKit::node> neighborsPlus = getNeighborsPlus(G, v);
-                    EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
-                    removeElements(G, neighborsPlus);
+                    std::vector<NetworKit::node> neighbors_plus = getNeighborsPlus(G, v);
+                    EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
+                    removeElements(G, neighbors_plus);
                     G.restoreNode(u12);
-                    for (auto u : vNeighbors2) {
+                    for (auto u : v_neighbors2) {
                         G.addEdge(u12, u);
                     }
 
-                    std::vector<NetworKit::node> resultSet = recursive(G);
-                    bool newNodeChosen = false;
-                    for (std::size_t i = 0; i < resultSet.size(); ++i) {
-                        if (resultSet[i] == u12) {
-                            resultSet.push_back(u2);
-                            newNodeChosen = true;
+                    std::vector<NetworKit::node> result_set = recursive(G);
+                    bool new_node_chosen = false;
+                    for (std::size_t i = 0; i < result_set.size(); ++i) {
+                        if (result_set[i] == u12) {
+                            result_set.push_back(u2);
+                            new_node_chosen = true;
                             break;
                         }
                     }
-                    if (!newNodeChosen) {
-                        resultSet.push_back(v);
+                    if (!new_node_chosen) {
+                        result_set.push_back(v);
                     }
 
                     G.removeNode(u12);
-                    restoreElements(G, neighborsPlus, connectedEdges);
-                    return resultSet;
+                    restoreElements(G, neighbors_plus, connected_edges);
+                    return result_set;
                 } else {
-                    std::vector<NetworKit::node> neighborsPlus = getNeighborsPlus(G, v);
-                    EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
-                    removeElements(G, neighborsPlus);
-                    std::vector<NetworKit::node> setWithV = recursive(G);
-                    setWithV.push_back(v);
-                    restoreElements(G, neighborsPlus, connectedEdges);
-                    return setWithV;
+                    std::vector<NetworKit::node> neighbors_plus = getNeighborsPlus(G, v);
+                    EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
+                    removeElements(G, neighbors_plus);
+                    std::vector<NetworKit::node> set_with_v = recursive(G);
+                    set_with_v.push_back(v);
+                    restoreElements(G, neighbors_plus, connected_edges);
+                    return set_with_v;
                 }
                 break;
             }
             case 3: {
-                if (!inducedEdges.empty()) {
-                    if (inducedEdges.size() == 1) {  // other cases removed by domination
-                        shallFold = true;
+                if (!induced_edges.empty()) {
+                    if (induced_edges.size() == 1) {  // other cases removed by domination
+                        shall_fold = true;
                     } else {
-                      throw std::domain_error(
-                          "Invalid vertex with degree 3 with more than one induced edge");
+                        throw std::domain_error(
+                            "Invalid vertex with degree 3 with more than one induced edge");
                     }
                 }
                 break;
             }
             case 4: {
-                if (6 - inducedEdges.size() <= 3) {  // at most 3 anti-edges from K4
+                if (6 - induced_edges.size() <= 3) {  // at most 3 anti-edges from K4
                     break;
                 }
-                if (inducedEdges.size() >= 4) {  // no triangle possible with 4 edges
-                    shallFold = true;
-                } else if (inducedEdges.size() == 3) {
+                if (induced_edges.size() >= 4) {  // no triangle possible with 4 edges
+                    shall_fold = true;
+                } else if (induced_edges.size() == 3) {
                     // FOLD <=> no induced vertex has degree 3
-                    bool hasDegree3 = false;
+                    bool has_degree3 = false;
                     std::map<NetworKit::node, int> counter;
-                    for (auto e : inducedEdges) {
+                    for (auto e : induced_edges) {
                         ++counter[e.u], ++counter[e.v];
                         if (counter[e.u] == 3 || counter[e.v] == 3) {
-                            hasDegree3 = true;
+                            has_degree3 = true;
                         }
                     }
-                    shallFold = !hasDegree3;
+                    shall_fold = !has_degree3;
                 }
                 break;
             }
@@ -604,102 +610,102 @@ std::vector<NetworKit::node> MeasureAndConquerIndependentSet::recursive(NetworKi
                 break;
             }
 
-            if (shallFold) {
+            if (shall_fold) {
                 struct FoldingNode {
-                    NetworKit::node oldU1, oldU2, u12;
+                    NetworKit::node old_u1, old_u2, u12;
                 };
-                std::vector<FoldingNode> foldingNodes;  // create one for each antiedge
-                std::vector<std::set<NetworKit::node>> vNeighborsNeighbors(
-                    G.upperNodeIdBound());
-                std::set<NetworKit::node> vNeighborsPlusSet(vNeighbors.begin(), vNeighbors.end());
-                vNeighborsPlusSet.insert(v);
+                std::vector<FoldingNode> folding_nodes;  // create one for each antiedge
+                std::vector<std::set<NetworKit::node>> v_neighbors_neighbors(G.upperNodeIdBound());
+                std::set<NetworKit::node> v_neighbors_plus_set(
+                    v_neighbors.begin(), v_neighbors.end());
+                v_neighbors_plus_set.insert(v);
 
-                for (auto u : vNeighbors) {
-                    std::vector<NetworKit::node> uNeighborsVect = getNeighbors(G, u);
-                    std::set<NetworKit::node> uNeighborsSet(
-                        uNeighborsVect.begin(), uNeighborsVect.end());
+                for (auto u : v_neighbors) {
+                    std::vector<NetworKit::node> u_neighbors_vect = getNeighbors(G, u);
+                    std::set<NetworKit::node> u_neighbors_set(
+                        u_neighbors_vect.begin(), u_neighbors_vect.end());
                     std::set_difference(
-                        uNeighborsSet.begin(), uNeighborsSet.end(),
-                        vNeighborsPlusSet.begin(), vNeighborsPlusSet.end(),
-                        std::inserter(vNeighborsNeighbors[u], vNeighborsNeighbors[u].end()));
+                        u_neighbors_set.begin(), u_neighbors_set.end(),
+                        v_neighbors_plus_set.begin(), v_neighbors_plus_set.end(),
+                        std::inserter(v_neighbors_neighbors[u], v_neighbors_neighbors[u].end()));
                 }
 
-                for (auto u : vNeighbors) {
-                    for (auto v : vNeighbors) {
+                for (auto u : v_neighbors) {
+                    for (auto v : v_neighbors) {
                         if (u < v) {
                             if (!G.hasEdge(u, v)) {
-                                foldingNodes.push_back({u, v, NetworKit::none});
+                                folding_nodes.push_back({u, v, NetworKit::none});
                             }
                         }
                     }
                 }
-                for (std::size_t i = 0; i < foldingNodes.size(); ++i) {
-                    foldingNodes[i].u12 = vNeighbors[i];
+                for (std::size_t i = 0; i < folding_nodes.size(); ++i) {
+                    folding_nodes[i].u12 = v_neighbors[i];
                 }
 
-                std::vector<NetworKit::node> neighborsPlus = getNeighborsPlus(G, v);
-                EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
-                removeElements(G, neighborsPlus);
+                std::vector<NetworKit::node> neighbors_plus = getNeighborsPlus(G, v);
+                EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
+                removeElements(G, neighbors_plus);
 
-                for (auto f : foldingNodes) {
+                for (auto f : folding_nodes) {
                     G.restoreNode(f.u12);
-                    for (auto node : vNeighborsNeighbors[f.oldU1]) {
+                    for (auto node : v_neighbors_neighbors[f.old_u1]) {
                         G.addEdge(f.u12, node);
                     }
-                    for (auto node : vNeighborsNeighbors[f.oldU2]) {
+                    for (auto node : v_neighbors_neighbors[f.old_u2]) {
                         if (!G.hasEdge(f.u12, node)) {
                             G.addEdge(f.u12, node);
                         }
                     }
                 }
-                for (auto f : foldingNodes) {
-                    for (auto g : foldingNodes) {
+                for (auto f : folding_nodes) {
+                    for (auto g : folding_nodes) {
                         if (f.u12 < g.u12) {
                             G.addEdge(f.u12, g.u12);
                         }
                     }
                 }
 
-                std::vector<NetworKit::node> resultSet = recursive(G);
-                bool newNodeChosen = false;
-                for (std::size_t i = 0; !newNodeChosen && i < resultSet.size(); ++i) {
-                    for (auto f : foldingNodes) {
-                        if (resultSet[i] == f.u12) {
-                            resultSet[i] = f.oldU1;
-                            resultSet.push_back(f.oldU2);
-                            newNodeChosen = true;
+                std::vector<NetworKit::node> result_set = recursive(G);
+                bool new_node_chosen = false;
+                for (std::size_t i = 0; !new_node_chosen && i < result_set.size(); ++i) {
+                    for (auto f : folding_nodes) {
+                        if (result_set[i] == f.u12) {
+                            result_set[i] = f.old_u1;
+                            result_set.push_back(f.old_u2);
+                            new_node_chosen = true;
                             break;
                         }
                     }
                 }
-                if (!newNodeChosen) {
-                    resultSet.push_back(v);
+                if (!new_node_chosen) {
+                    result_set.push_back(v);
                 }
-                for (auto f : foldingNodes) {
+                for (auto f : folding_nodes) {
                     G.removeNode(f.u12);
                 }
-                restoreElements(G, neighborsPlus, connectedEdges);
-                return resultSet;
+                restoreElements(G, neighbors_plus, connected_edges);
+                return result_set;
             }
         }
     }
 
     auto v = getMaximumDegreeNode(G);
-    auto neighborsPlus = getNeighborsPlus(G, v);
-    EdgeSet connectedEdges = getConnectedEdges(G, neighborsPlus);
-    removeElements(G, neighborsPlus);
-    auto setWithV = recursive(G);
-    setWithV.push_back(v);
-    restoreElements(G, neighborsPlus, connectedEdges);
+    auto neighbors_plus = getNeighborsPlus(G, v);
+    EdgeSet connected_edges = getConnectedEdges(G, neighbors_plus);
+    removeElements(G, neighbors_plus);
+    auto set_with_v = recursive(G);
+    set_with_v.push_back(v);
+    restoreElements(G, neighbors_plus, connected_edges);
 
-    auto vWithMirrors = getMirrors(G, v);
-    vWithMirrors.push_back(v);
-    connectedEdges = getConnectedEdges(G, vWithMirrors);
-    removeElements(G, vWithMirrors);
-    auto setWithoutV = recursive(G);
-    restoreElements(G, vWithMirrors, connectedEdges);
+    auto v_with_mirrors = getMirrors(G, v);
+    v_with_mirrors.push_back(v);
+    connected_edges = getConnectedEdges(G, v_with_mirrors);
+    removeElements(G, v_with_mirrors);
+    auto set_without_v = recursive(G);
+    restoreElements(G, v_with_mirrors, connected_edges);
 
-    return setWithV.size() > setWithoutV.size() ? setWithV : setWithoutV;
+    return set_with_v.size() > set_without_v.size() ? set_with_v : set_without_v;
 }
 
 }  // namespace Koala

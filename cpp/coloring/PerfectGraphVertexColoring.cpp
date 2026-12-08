@@ -6,28 +6,36 @@
  *      Ported by: Krzysztof Turowski (krzysztof.szymon.turowski@gmail.com)
  */
 
-extern "C" {
-#include <declarations.h>
-}
+#include "coloring/PerfectGraphVertexColoring.hpp"
 
+#include <algorithm>
+#include <cassert>
+#include <cstddef>
+#include <iterator>
 #include <map>
-#include <optional>
+#include <numeric>
+#include <stdexcept>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
 
-#include "graph/GraphTools.hpp"
+extern "C" {
+#include <declarations.h>
+}
 
-#include "coloring/PerfectGraphVertexColoring.hpp"
+#include "graph/GraphTools.hpp"
 
 constexpr int CACHE_LIMIT = 6;
 
 // Graph of n vertices and m edges. Arrays from and to of size m, from[i]->to[i] is i'th edge.
 // Nodes start at 1.
 double compute_theta(int n, int m, int *from, int *to) {
-    double pobj, dobj, *y, *a;
+    double pobj, dobj;
+    double* y;
+    double* a;
     struct blockmatrix C, X, Z;
-    struct constraintmatrix *constraints;
+    struct constraintmatrix* constraints;
 
     C.nblocks = 1;
     C.blocks = static_cast<blockrec*>(malloc(2 * sizeof(struct blockrec)));
@@ -39,14 +47,14 @@ double compute_theta(int n, int m, int *from, int *to) {
             C.blocks[1].data.mat[ijtok(i, j, n)] = 1.0;
         }
     }
-    a = static_cast<double*>(malloc((m + 2)* sizeof(double)));
+    a = static_cast<double*>(malloc((m + 2) * sizeof(double)));
     a[1] = 1.0;
-    constraints = static_cast<struct constraintmatrix*>(
-        malloc((m + 2) * sizeof(struct constraintmatrix)));
+    constraints =
+        static_cast<struct constraintmatrix*>(malloc((m + 2) * sizeof(struct constraintmatrix)));
     constraints[1].blocks = static_cast<struct sparseblock*>(malloc(sizeof(struct sparseblock)));
     constraints[1].blocks->blocknum = constraints[1].blocks->constraintnum = 1;
     constraints[1].blocks->numentries = constraints[1].blocks->blocksize = n;
-    constraints[1].blocks->next = constraints[1].blocks->nextbyblock = NULL;
+    constraints[1].blocks->next = constraints[1].blocks->nextbyblock = nullptr;
     constraints[1].blocks->entries = static_cast<double*>(malloc((n + 1) * sizeof(double)));
     constraints[1].blocks->iindices = static_cast<int*>(malloc((n + 1) * sizeof(int)));
     constraints[1].blocks->jindices = static_cast<int*>(malloc((n + 1) * sizeof(int)));
@@ -56,12 +64,12 @@ double compute_theta(int n, int m, int *from, int *to) {
     }
     for (int i = 2; i <= m + 1; i++) {
         a[i] = 0.0;
-        constraints[i].blocks = static_cast<struct sparseblock*>(
-            malloc(sizeof(struct sparseblock)));
+        constraints[i].blocks =
+            static_cast<struct sparseblock*>(malloc(sizeof(struct sparseblock)));
         constraints[i].blocks->blocknum = constraints[i].blocks->numentries = 1;
         constraints[i].blocks->blocksize = n;
         constraints[i].blocks->constraintnum = i;
-        constraints[i].blocks->next = constraints[i].blocks->nextbyblock = NULL;
+        constraints[i].blocks->next = constraints[i].blocks->nextbyblock = nullptr;
         constraints[i].blocks->entries = static_cast<double*>(malloc(2 * sizeof(double)));
         constraints[i].blocks->iindices = static_cast<int*>(malloc(2 * sizeof(int)));
         constraints[i].blocks->jindices = static_cast<int*>(malloc(2 * sizeof(int)));
@@ -81,20 +89,21 @@ double compute_theta(int n, int m, int *from, int *to) {
 
 std::vector<int> get_vector(const NetworKit::Graph &graph) {
     std::vector<int> out(graph.upperNodeIdBound(), 0);
-    graph.forNodes([&](NetworKit::node v) {
-        out[v] = 1;
-    });
+    graph.forNodes([&](NetworKit::node v) { out[v] = 1; });
     return out;
 }
 
 namespace Koala {
 
 void PerfectGraphVertexColoring::run() {
-    omega = get_omega(*graph);
-    for (int color = 1; graph->numberOfNodes() > 0; color++) {
-        for (const auto &v : get_stable_set_intersecting_all_maximum_cliques()) {
+    hasRun = false;
+    colors.clear();
+    NetworKit::Graph G(graph);
+    omega = get_omega(G);
+    for (int color = 1; G.numberOfNodes() > 0; color++) {
+        for (const auto& v : get_stable_set_intersecting_all_maximum_cliques(G)) {
             colors[v] = color;
-            graph->removeNode(v);
+            G.removeNode(v);
         }
     }
     hasRun = true;
@@ -102,18 +111,21 @@ void PerfectGraphVertexColoring::run() {
 
 void PerfectGraphVertexColoring::check() const {
     assureFinished();
-    int chi = std::max_element(
-        std::begin(colors), std::end(colors),
-        [] (const auto &a, const auto &b) { return a.second < b.second; })->second;
+    int chi =
+        std::max_element(
+            std::begin(colors), std::end(colors), [](const auto &a, const auto &b) {
+                return a.second < b.second;
+            })->second;
     assert(omega == chi);
 }
 
-std::vector<int> PerfectGraphVertexColoring::get_stable_set_intersecting_all_maximum_cliques() {
-    auto cliques = get_maximum_clique(*graph);
+std::vector<int> PerfectGraphVertexColoring::get_stable_set_intersecting_all_maximum_cliques(
+    const NetworKit::Graph &G) {
+    auto cliques = get_maximum_clique(G);
     int omega = std::accumulate(cliques.begin(), cliques.end(), 0);
     while (true) {
-        auto stable_set = get_maximum_weighted_stable_set(*graph, cliques);
-        NetworKit::Graph subgraph = *graph;
+        auto stable_set = get_maximum_weighted_stable_set(G, cliques);
+        NetworKit::Graph subgraph = G;
         for (auto v : stable_set) {
             subgraph.removeNode(v);
         }
@@ -127,8 +139,57 @@ std::vector<int> PerfectGraphVertexColoring::get_stable_set_intersecting_all_max
     }
 }
 
+std::vector<int> PerfectGraphVertexColoring::get_maximum_clique(const NetworKit::Graph &graph) {
+    return get_maximum_stable_set(Koala::GraphTools::toComplement(graph));
+}
+
+std::vector<int> PerfectGraphVertexColoring::get_maximum_weighted_stable_set(
+    const NetworKit::Graph &graph, const std::vector<int> &weights) {
+    std::vector<int> count(weights.size());
+    std::partial_sum(weights.begin(), weights.end(), count.begin());
+    NetworKit::Graph auxiliary_graph(count.back(), false, false);
+    graph.forEdges(
+        [&](NetworKit::node u, NetworKit::node v) {
+            for (int ni = u == 0 ? 0 : count[u - 1]; ni < count[u]; ni++) {
+                for (int nj = v == 0 ? 0 : count[v - 1]; nj < count[v]; nj++) {
+                    auxiliary_graph.addEdge(ni, nj);
+                }
+            }
+        });
+    auto stable_set = get_maximum_stable_set(auxiliary_graph);
+    std::vector<int> out;
+    int index = 0;
+    for (int i = 0; i < static_cast<int>(stable_set.size()); i++) {
+        if (stable_set[i]) {
+            index = std::find_if(count.begin() + index, count.end(), [&](int v) { return v > i; }) -
+                count.begin();
+            if (out.empty() || out.back() != index) {
+                out.push_back(index);
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<int> PerfectGraphVertexColoring::get_maximum_stable_set(const NetworKit::Graph &graph) {
+    std::vector<int> keep_nodes(get_vector(graph));
+    int theta = get_theta(graph, keep_nodes);
+    graph.forNodes(
+        [&](NetworKit::node v) {
+            keep_nodes[v] = 0;
+            if (get_theta(graph, keep_nodes) != theta) {
+                keep_nodes[v] = 1;
+            }
+        });
+    return keep_nodes;
+}
+
+int PerfectGraphVertexColoring::get_omega(const NetworKit::Graph &graph) {
+    return get_theta(Koala::GraphTools::toComplement(graph), get_vector(graph));
+}
+
 int PerfectGraphVertexColoring::get_theta(
-        const NetworKit::Graph &graph, const std::vector<int> &keep_nodes) {
+    const NetworKit::Graph &graph, const std::vector<int> &keep_nodes) {
     std::vector<int> indices(keep_nodes.size());
     std::partial_sum(keep_nodes.begin(), keep_nodes.end(), indices.begin());
     if (indices.empty() || indices.back() == 0) {
@@ -138,11 +199,12 @@ int PerfectGraphVertexColoring::get_theta(
         return 1;
     }
     std::vector<int> from, to;
-    graph.forEdges([&](NetworKit::node u, NetworKit::node v) {
-        if (keep_nodes[u] && keep_nodes[v]) {
-            from.push_back(indices[u]), to.push_back(indices[v]);
-        }
-    });
+    graph.forEdges(
+        [&](NetworKit::node u, NetworKit::node v) {
+            if (keep_nodes[u] && keep_nodes[v]) {
+                from.push_back(indices[u]), to.push_back(indices[v]);
+            }
+        });
     if (indices.back() == 2) {
         return 1 + (from.size() == 0);
     }
@@ -161,54 +223,6 @@ int PerfectGraphVertexColoring::get_theta(
         CACHE[e] = theta_int;
     }
     return theta_int;
-}
-
-int PerfectGraphVertexColoring::get_omega(const NetworKit::Graph &graph) {
-    return get_theta(Koala::GraphTools::toComplement(graph), get_vector(graph));
-}
-
-std::vector<int> PerfectGraphVertexColoring::get_maximum_clique(const NetworKit::Graph &graph) {
-    return get_maximum_stable_set(Koala::GraphTools::toComplement(graph));
-}
-
-std::vector<int> PerfectGraphVertexColoring::get_maximum_stable_set(
-        const NetworKit::Graph &graph) {
-    std::vector<int> keep_nodes(get_vector(graph));
-    int theta = get_theta(graph, keep_nodes);
-    graph.forNodes([&](NetworKit::node v) {
-        keep_nodes[v] = 0;
-        if (get_theta(graph, keep_nodes) != theta) {
-            keep_nodes[v] = 1;
-        }
-    });
-    return keep_nodes;
-}
-
-std::vector<int> PerfectGraphVertexColoring::get_maximum_weighted_stable_set(
-        const NetworKit::Graph &graph, const std::vector<int> &weights) {
-    std::vector<int> count(weights.size());
-    std::partial_sum(weights.begin(), weights.end(), count.begin());
-    NetworKit::Graph auxiliary_graph(count.back(), false, false);
-    graph.forEdges([&](NetworKit::node u, NetworKit::node v) {
-        for (int ni = u == 0 ? 0 : count[u - 1]; ni < count[u]; ni++) {
-            for (int nj = v == 0 ? 0 : count[v - 1]; nj < count[v]; nj++) {
-                auxiliary_graph.addEdge(ni, nj);
-            }
-        }
-    });
-    auto stable_set = get_maximum_stable_set(auxiliary_graph);
-    std::vector<int> out;
-    int index = 0;
-    for (int i = 0; i < static_cast<int>(stable_set.size()); i++) {
-        if (stable_set[i]) {
-            index = std::find_if(
-                count.begin() + index, count.end(), [&](int v) { return v > i; }) - count.begin();
-            if (out.empty() || out.back() != index) {
-                out.push_back(index);
-            }
-        }
-    }
-    return out;
 }
 
 } /* namespace Koala */

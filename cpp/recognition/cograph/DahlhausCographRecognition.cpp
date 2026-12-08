@@ -5,377 +5,344 @@
  *      Author: fixikmila
  */
 
-#include <algorithm>
-#include <optional>
+#include "recognition/CographRecognition.hpp"
+
+#include <numeric>
+#include <utility>
 #include <vector>
 
-#include <graph/GraphTools.hpp>
 #include <networkit/components/ConnectedComponents.hpp>
-#include <networkit/graph/GraphTools.hpp>
-#include <recognition/CographRecognition.hpp>
-#include <structures/Cotree.hpp>
-#include <structures/LCA.hpp>
+
+#include "graph/GraphTools.hpp"
 
 namespace Koala {
 
-namespace {
-
-std::vector<std::vector<NetworKit::node>> connected_components(
-        NetworKit::Graph &G, const std::vector<NetworKit::node> &nodes) {
-    if (nodes.empty()) {
-        return {};
-    }
-    auto induced = NetworKit::GraphTools::subgraphFromNodes(G, nodes.begin(), nodes.end());
-    NetworKit::ConnectedComponents connected_components(induced);
-    connected_components.run();
-    return connected_components.getComponents();
-}
-
-}  // namespace
+struct DahlhausCographRecognition::Branch {
+    NetworKit::node parent;
+    std::vector<NetworKit::node> vertices;
+};
 
 void DahlhausCographRecognition::run() {
-    is_cograph = State::COGRAPH;
-    hasRun = true;
-    T.clear();
-    T.reserve(graph.numberOfNodes() * 4);
-    covertex.assign(graph.upperNodeIdBound(), NetworKit::none);
-    auto root = build_cotree(graph);
-    T.setRoot(root);
-    if (is_cograph == State::COGRAPH) {
-        is_cograph = check_cotree() ? State::COGRAPH : State::NOT_COGRAPH;
-    }
-}
-
-inline void DahlhausCographRecognition::attach_to_cotree(
-        NodeType node_type, NetworKit::Graph &G, std::vector<NetworKit::node> &subtree_nodes) {
-    auto u2 = T.add(node_type);
-    T.addChild(u2, T.getRoot());
-    T.setRoot(u2);
-    if (subtree_nodes.empty()) {
-        return;
-    }
-    auto C = NetworKit::GraphTools::subgraphFromNodes(
-        G, subtree_nodes.begin(), subtree_nodes.end());
-    auto root = T.getRoot();
-    auto subtree_root = build_cotree(C);
-    if (is_cograph != State::COGRAPH) {
-        return;
-    }
-    T.setRoot(root);
-    if (node_type == NodeType::UNION_NODE) {
-        T.addChild(u2, subtree_root);
+    hasRun = false;
+    cotree.clear();
+    bool built = build_cotree();
+    // The local subgraph indices can now be overwritten with cotree leaf IDs.
+    auto leaf = std::move(index);
+    if (built && verify_cotree(leaf)) {
+        is_cograph = State::COGRAPH;
     } else {
-        auto u1 = T.add(NodeType::UNION_NODE);
-        T.addChild(u2, u1);
-        T.addChild(u1, subtree_root);
-    }
-    T.setRoot(u2);
-}
-
-void recompute_component(
-        std::vector<std::vector<NetworKit::node>> &components,
-        std::vector<NetworKit::count> &component) {
-    for (std::size_t i = 0; i < components.size(); i++) {
-        for (auto v : components[i]) {
-            component[v] = i;
-        }
-    }
-}
-
-std::vector<std::vector<NetworKit::node>> compute_gamma(
-        std::vector<bool> &vertices, std::vector<std::vector<NetworKit::node>> &components,
-        NetworKit::Graph &G) {
-    std::vector<NetworKit::count> component(G.upperNodeIdBound(), NetworKit::none);
-    recompute_component(components, component);
-    std::vector<std::vector<NetworKit::node>> gamma(components.size());
-    std::vector<NetworKit::count> last_component(G.upperNodeIdBound(), NetworKit::none);
-    for (std::size_t i = 0; i < components.size(); i++) {
-        for (auto v : components[i]) {
-            for (auto u : G.neighborRange(v)) {
-                if ((vertices[u] && component[u] == i) || last_component[u] == i) {
-                    continue;
-                }
-                last_component[u] = i;
-                gamma[i].push_back(u);
-            }
-        }
-    }
-    return gamma;
-}
-
-std::vector<std::vector<NetworKit::node>> compute_components_sorted(
-        NetworKit::count n, std::vector<std::vector<NetworKit::node>> &components,
-        std::vector<std::vector<NetworKit::node>> &gamma) {
-    std::vector<std::vector<NetworKit::count>> count_sort(n);
-    std::vector<std::vector<NetworKit::node>> components_sorted;
-    for (std::size_t i = 0; i < components.size(); i++) {
-        count_sort[gamma[i].size()].push_back(i);
-    }
-    for (auto it = count_sort.rbegin(); it != count_sort.rend(); ++it) {
-        for (auto value : *it) {
-            components_sorted.push_back(components[value]);
-        }
-    }
-    return components_sorted;
-}
-
-std::optional<std::vector<std::vector<NetworKit::node>>> compute_gamma_difference(
-        std::vector<std::vector<NetworKit::node>> &components,
-        std::vector<std::vector<NetworKit::node>> &gamma, NetworKit::Graph &G,
-        std::vector<bool> &vertices) {
-    std::vector<std::vector<NetworKit::node>> gamma_difference(components.size() + 1);
-    std::vector<NetworKit::node> last_position_where_met(
-        G.upperNodeIdBound(), NetworKit::none);
-    for (std::size_t i = 0; i < components.size(); i++) {
-        for (auto a : gamma[i]) {
-            if (last_position_where_met[a] != NetworKit::none
-                    && last_position_where_met[a] + 1 != i) {
-                return std::nullopt;
-            }
-            last_position_where_met[a] = i;
-        }
-    }
-    for (auto i : G.nodeRange()) {
-        if (vertices[i]) {
-            continue;
-        }
-        const auto position = last_position_where_met[i] == NetworKit::none
-                ? 0 : last_position_where_met[i] + 1;
-        gamma_difference[position].push_back(i);
-    }
-    return gamma_difference;
-}
-
-void reverse_cotree(Cotree &T, NetworKit::node v) {
-    if (T.getNode(v).type != NodeType::LEAF) {
-        T.getNode(v).type = T.getNode(v).type == NodeType::UNION_NODE
-            ? NodeType::COMPLEMENT_NODE : NodeType::UNION_NODE;
-    }
-    auto u = T.getNode(v).first_child;
-    while (u != NetworKit::none) {
-        reverse_cotree(T, u);
-        u = T.getNode(u).next_sibling;
-    }
-}
-
-void DahlhausCographRecognition::big_component(
-        NetworKit::Graph &G, std::vector<NetworKit::node> &component_nodes) {
-    NetworKit::count n = G.numberOfNodes();
-    for (auto c : Koala::GraphTools::complementComponents(G, component_nodes)) {
-        if (c.size() * A > 2 * n + A) {
-            is_cograph = State::NOT_COGRAPH;
-            return;
-        }
-        auto induced = NetworKit::GraphTools::subgraphFromNodes(G, c.begin(), c.end());
-        auto root = T.getRoot();
-        auto subtree_root = build_cotree(induced);
-        if (is_cograph != State::COGRAPH) {
-            return;
-        }
-        T.setRoot(root);
-        T.addChild(T.getRoot(), subtree_root);
-    }
-}
-
-void DahlhausCographRecognition::high_low_case(NetworKit::Graph &G) {
-    if (is_cograph != State::COGRAPH) {
-        return;
-    }
-    NetworKit::count n = G.numberOfNodes();
-    auto V = T.add(NodeType::UNION_NODE);
-    T.setRoot(V);
-    // compute low components
-    // sort and compute gamma difference
-    // 0-low components 1-high components
-    // if high component is big, then call big_components
-    std::vector<bool> low(G.upperNodeIdBound());
-    std::vector<NetworKit::node> low_vertices;
-    for (auto u : G.nodeRange()) {
-        if (G.degree(u) * A <= n) {
-            low[u] = true;
-            low_vertices.push_back(u);
-        }
-    }
-    auto components = connected_components(G, low_vertices);
-    auto gamma = compute_gamma(low, components, G);
-    components = compute_components_sorted(n, components, gamma);
-    gamma = compute_gamma(low, components, G);
-    auto gamma_difference = compute_gamma_difference(components, gamma, G, low);
-    if (!gamma_difference) {
+        cotree.clear();
         is_cograph = State::NOT_COGRAPH;
-        return;
     }
-    auto &gamma_difference_value = *gamma_difference;
-
-    for (std::size_t i = 0; i <= components.size(); i++) {
-        auto &difference = gamma_difference_value[i];
-        bool is_big_component = difference.size() * A > (A - 1) * n;
-        if (is_big_component) {
-            std::vector<bool> is_in_gamma_difference(G.upperNodeIdBound());
-            for (auto u : difference) {
-                is_in_gamma_difference[u] = true;
-            }
-            for (auto u : difference) {
-                NetworKit::count sum = 0;
-                for (auto v : G.neighborRange(u)) {
-                    if (!is_in_gamma_difference[v]) {
-                        continue;
-                    }
-                    sum++;
-                }
-                sum = difference.size() - 1 - sum;
-                if (sum * A >= n) {
-                    is_big_component = false;
-                    break;
-                }
-            }
-        }
-        if (is_big_component) {
-            std::vector<NetworKit::node> empty;
-            attach_to_cotree(NodeType::COMPLEMENT_NODE, G, empty);
-            big_component(G, difference);
-            if (is_cograph != State::COGRAPH) {
-                return;
-            }
-        } else {
-            attach_to_cotree(NodeType::COMPLEMENT_NODE, G, difference);
-        }
-        if (i == components.size()) {
-            break;
-        }
-        if (components[i].size() * A > 2 * n + A) {
-            is_cograph = State::NOT_COGRAPH;
-            return;
-        }
-        attach_to_cotree(NodeType::UNION_NODE, G, components[i]);
-    }
+    hasRun = true;
 }
 
-NetworKit::node DahlhausCographRecognition::build_cotree(NetworKit::Graph &G) {
-    NetworKit::count n = G.numberOfNodes();
-    T.reserve(3 * n);
+bool DahlhausCographRecognition::build_cotree() {
+    std::vector<NetworKit::node> vertices;
+    vertices.reserve(graph.numberOfNodes());
+    for (auto v : graph.nodeRange()) {
+        vertices.push_back(v);
+    }
+    if (vertices.empty()) {
+        return true;
+    }
+    auto bound = graph.upperNodeIdBound();
+    member.assign(bound, false);
+    neighbor.assign(bound, false);
+    degree.resize(bound);
+    index.assign(bound, NetworKit::none);
+    join_bucket.resize(bound);
+    bool built = decompose({NetworKit::none, std::move(vertices)});
+
+    // Only the vertex index buffer is needed in the verification phase.
+    std::vector<bool>().swap(member);
+    std::vector<bool>().swap(neighbor);
+    std::vector<NetworKit::count>().swap(degree);
+    std::vector<NetworKit::index>().swap(join_bucket);
+    return built;
+}
+
+bool DahlhausCographRecognition::decompose(const Branch &branch) {
+    NetworKit::count n = branch.vertices.size();
     if (n == 1) {
-        auto v = *G.nodeRange().begin();
-        auto cv = covertex[v] = T.add(NodeType::LEAF, v);
-        T.setRoot(cv);
-        return cv;
+        cotree.addLeaf(branch.parent, branch.vertices.front());
+        return true;
     }
-    if (is_cograph != State::COGRAPH) {
-        return T.getRoot();
+    // Inclusive middle-degree thresholds: ceil(n/A) and floor((A-1)n/A).
+    auto low = n / A + (n % A != 0);
+    auto high = n - low;
+    auto v = choose_pivot(branch.vertices, low, high);
+    std::vector<Branch> children;
+    if (v != NetworKit::none) {
+        children = pivot_branches(branch, v);
     }
-
-    auto node_range = G.nodeRange();
-    auto found = std::find_if(node_range.begin(), node_range.end(), [&](NetworKit::node u) {
-        auto size = G.degree(u);
-        return A * size >= n && size * A <= (A - 1) * n;
-    });
-    auto v = found != node_range.end() ? *found : NetworKit::none;
+    for (auto u : branch.vertices) {
+        member[u] = false;
+    }
     if (v == NetworKit::none) {
-        high_low_case(G);
-        return T.getRoot();
+        return large_component(branch, high);
     }
-    auto V = T.add(NodeType::LEAF, v);
-    covertex[v] = V;
-    T.setRoot(V);
-    std::vector<bool> is_neighbour(G.upperNodeIdBound());
-    std::vector<NetworKit::node> not_neighbours;
-    for (auto u : G.neighborRange(v)) {
-        is_neighbour[u] = true;
-    }
-    std::vector<bool> non_neighbours(G.upperNodeIdBound());
-    for (auto i : G.nodeRange()) {
-        if (i != v && !is_neighbour[i]) {
-            not_neighbours.push_back(i);
-            non_neighbours[i] = true;
-        }
-    }
-    auto components = connected_components(G, not_neighbours);
-    auto gamma = compute_gamma(non_neighbours, components, G);
-    components = compute_components_sorted(n, components, gamma);
-    gamma = compute_gamma(non_neighbours, components, G);
-    non_neighbours[v] = true;
-    auto gamma_difference = compute_gamma_difference(components, gamma, G, non_neighbours);
-    if (!gamma_difference) {
-        is_cograph = State::NOT_COGRAPH;
-        return T.getRoot();
-    }
-    for (std::size_t i = 0; i <= components.size(); i++) {
-        attach_to_cotree(NodeType::COMPLEMENT_NODE, G, (*gamma_difference)[i]);
-        if (i == components.size()) {
-            break;
-        }
-        attach_to_cotree(NodeType::UNION_NODE, G, components[i]);
-    }
-    return T.getRoot();
-}
-
-NetworKit::count count_edges(Cotree &T) {
-    NetworKit::count total_edges = 0;
-    std::vector<NetworKit::count> vertices(T.upperNodeIdBound(), 0);
-    std::vector<NetworKit::node> order, stack = {T.getRoot()};
-    while (!stack.empty()) {
-        auto v = stack.back();
-        stack.pop_back();
-        order.push_back(v);
-        auto child = T.getNode(v).first_child;
-        while (child != NetworKit::none) {
-            stack.push_back(child);
-            child = T.getNode(child).next_sibling;
-        }
-    }
-    for (auto it = order.rbegin(); it != order.rend(); ++it) {
-        auto v = *it;
-        if (T.getNode(v).type == NodeType::LEAF) {
-            vertices[v] = 1;
-            continue;
-        }
-        auto child = T.getNode(v).first_child;
-        NetworKit::count sum = 0;
-        while (child != NetworKit::none) {
-            if (T.getNode(v).type == NodeType::COMPLEMENT_NODE) {
-                total_edges += vertices[child] * sum;
+    for (const auto& child : children) {
+        if (child.vertices.size() > high) {
+            if (!large_component(child, high)) {
+                return false;
             }
-            sum += vertices[child];
-            vertices[v] += vertices[child];
-            child = T.getNode(child).next_sibling;
-        }
-    }
-    return total_edges;
-}
-
-std::vector<NetworKit::node> get_parents(Cotree &T) {
-    std::vector<NetworKit::node> parent(T.upperNodeIdBound(), NetworKit::none);
-    std::vector<NetworKit::node> stack = {T.getRoot()};
-    while (!stack.empty()) {
-        auto u = stack.back();
-        stack.pop_back();
-        auto child = T.getNode(u).first_child;
-        while (child != NetworKit::none) {
-            parent[child] = u;
-            stack.push_back(child);
-            child = T.getNode(child).next_sibling;
-        }
-    }
-    return parent;
-}
-
-bool DahlhausCographRecognition::check_cotree() {
-    if (count_edges(T) != graph.numberOfEdges()) {
-        return false;
-    }
-
-    LCA lca(get_parents(T), T.getRoot());
-    for (auto [u, v] : graph.edgeRange()) {
-        if (covertex[u] == NetworKit::none || covertex[v] == NetworKit::none) {
-            return false;
-        }
-        auto ancestor = lca.query(covertex[u], covertex[v]);
-        if (T.getNode(ancestor).type != NodeType::COMPLEMENT_NODE) {
+        } else if (!decompose(child)) {
             return false;
         }
     }
-
     return true;
 }
 
-}  // namespace Koala
+NetworKit::node DahlhausCographRecognition::choose_pivot(
+    const std::vector<NetworKit::node> &vertices, NetworKit::count low, NetworKit::count high) {
+    for (auto v : vertices) {
+        member[v] = true;
+    }
+    for (auto v : vertices) {
+        degree[v] = 0;
+        for (auto u : graph.neighborRange(v)) {
+            degree[v] += member[u];
+        }
+    }
+    for (auto v : vertices) {
+        if (low <= degree[v] && degree[v] <= high) {
+            return v;
+        }
+    }
+    // High/low case (lemmas 4-6): choose a low vertex whose
+    // neighborhood in H is largest. An all-high set is handled separately.
+    auto pivot = NetworKit::none;
+    NetworKit::count best = 0;
+    for (auto v : vertices) {
+        if (degree[v] < low) {
+            NetworKit::count score = 0;
+            for (auto u : graph.neighborRange(v)) {
+                score += member[u] && degree[u] > high;
+            }
+            if (pivot == NetworKit::none || score > best) {
+                best = score;
+                pivot = v;
+            }
+        }
+    }
+    return pivot;
+}
+
+bool DahlhausCographRecognition::large_component(const Branch &branch, NetworKit::count bound) {
+    // Page 39. V' contains only high vertices of the parent graph.
+    // Its complement components must satisfy the recursion size bound.
+    auto parent = cotree.ensureOperation(branch.parent, NodeType::JOIN_NODE);
+    for (auto& group : induced_components(branch.vertices, true)) {
+        if (group.size() > bound || !decompose({parent, std::move(group)})) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::vector<DahlhausCographRecognition::Branch> DahlhausCographRecognition::pivot_branches(
+    const Branch &branch, NetworKit::node v) {
+    auto groups = nonneighbor_components(branch.vertices, v);
+    auto by_size = order_by_gamma_size(groups, branch.vertices.size());
+    auto joins = neighborhood_differences(branch.vertices, groups, by_size);
+    for (auto u : graph.neighborRange(v)) {
+        neighbor[u] = false;
+    }
+    return construct_spine(branch.parent, v, groups, by_size, joins);
+}
+
+std::vector<std::vector<NetworKit::node>> DahlhausCographRecognition::nonneighbor_components(
+    const std::vector<NetworKit::node> &vertices, NetworKit::node v) {
+    for (auto u : graph.neighborRange(v)) {
+        neighbor[u] = true;
+    }
+    std::vector<NetworKit::node> outside;
+    for (auto u : vertices) {
+        if (!neighbor[u] && u != v) {
+            outside.push_back(u);
+        }
+        join_bucket[u] = NetworKit::none;
+    }
+    return induced_components(outside, false);
+}
+
+std::vector<std::vector<NetworKit::index>> DahlhausCographRecognition::order_by_gamma_size(
+    const std::vector<std::vector<NetworKit::node>> &groups, NetworKit::count n) {
+    // Count each distinct external neighbor across the whole component.
+    std::vector<std::vector<NetworKit::index>> by_size(n + 1);
+    for (NetworKit::index i = 0; i < groups.size(); ++i) {
+        NetworKit::count size = 0;
+        for (auto w : groups[i]) {
+            for (auto u : graph.neighborRange(w)) {
+                if (neighbor[u] && member[u] && join_bucket[u] != i) {
+                    ++size;
+                    join_bucket[u] = i;
+                }
+            }
+        }
+        by_size[size].push_back(i);
+    }
+    return by_size;
+}
+
+std::vector<std::vector<NetworKit::node>> DahlhausCographRecognition::neighborhood_differences(
+    const std::vector<NetworKit::node> &vertices,
+    const std::vector<std::vector<NetworKit::node>> &groups,
+    const std::vector<std::vector<NetworKit::index>> &by_size) {
+    // Lemmas 1-3. The first representative seeing u determines its join level.
+    for (auto u : vertices) {
+        join_bucket[u] = NetworKit::none;
+    }
+    for (NetworKit::index k = 0; k < by_size.size(); ++k) {
+        for (auto i : by_size[k]) {
+            for (auto u : graph.neighborRange(groups[i].front())) {
+                if (member[u] && neighbor[u] && join_bucket[u] == NetworKit::none) {
+                    join_bucket[u] = k;
+                }
+            }
+        }
+    }
+    std::vector<std::vector<NetworKit::node>> joins(by_size.size() + 1);
+    for (auto u : vertices) {
+        if (neighbor[u]) {
+            auto k = join_bucket[u] == NetworKit::none ? by_size.size() : join_bucket[u];
+            joins[k].push_back(u);
+        }
+    }
+    return joins;
+}
+
+std::vector<DahlhausCographRecognition::Branch> DahlhausCographRecognition::construct_spine(
+    NetworKit::node parent, NetworKit::node v, std::vector<std::vector<NetworKit::node>> &groups,
+    const std::vector<std::vector<NetworKit::index>> &by_size,
+    std::vector<std::vector<NetworKit::node>> &joins) {
+    std::vector<Branch> children;
+    for (NetworKit::index k = 0; k < joins.size(); ++k) {
+        if (!joins[k].empty()) {
+            parent = cotree.ensureOperation(parent, NodeType::JOIN_NODE);
+            children.push_back({parent, std::move(joins[k])});
+        }
+        if (k < by_size.size() && !by_size[k].empty()) {
+            parent = cotree.ensureOperation(parent, NodeType::UNION_NODE);
+            for (auto i : by_size[k]) {
+                children.push_back({parent, std::move(groups[i])});
+            }
+        }
+    }
+    cotree.addLeaf(parent, v);
+    return children;
+}
+
+std::vector<std::vector<NetworKit::node>> DahlhausCographRecognition::induced_components(
+    const std::vector<NetworKit::node> &vertices, bool complement) {
+    if (vertices.empty()) {
+        return {};
+    }
+    // Compact this one induced graph so component initialization costs
+    // its own size, including when many small siblings are processed.
+    NetworKit::Graph subgraph(vertices.size());
+    for (NetworKit::index i = 0; i < vertices.size(); ++i) {
+        index[vertices[i]] = i;
+    }
+    for (auto v : vertices) {
+        for (auto u : graph.neighborRange(v)) {
+            if (u < v && index[u] != NetworKit::none) {
+                subgraph.addEdge(index[u], index[v]);
+            }
+        }
+    }
+    for (auto v : vertices) {
+        index[v] = NetworKit::none;
+    }
+    std::vector<std::vector<NetworKit::node>> groups;
+    if (complement) {
+        std::vector<NetworKit::node> ids(vertices.size());
+        std::iota(ids.begin(), ids.end(), NetworKit::node{0});
+        groups = GraphTools::complementComponents(subgraph, ids);
+    } else {
+        NetworKit::ConnectedComponents cc(subgraph);
+        cc.run();
+        groups = cc.getComponents();
+    }
+    for (auto& group : groups) {
+        for (auto& v : group) {
+            v = vertices[v];
+        }
+    }
+    return groups;
+}
+
+// The builder labels the candidate's leaves bijectively with the vertices of G.
+bool DahlhausCographRecognition::verify_cotree(std::vector<NetworKit::node> &leaf) const {
+    // Page 40. Count all pairs whose LCA is a join and independently
+    // check every input edge. Fold the binary join products left to right.
+    std::vector<NetworKit::node> order;
+    if (cotree.getRoot() != NetworKit::none) {
+        order.push_back(cotree.getRoot());
+    }
+    for (NetworKit::index i = 0; i < order.size(); ++i) {
+        const auto& node = cotree.getNode(order[i]);
+        if (node.type == NodeType::LEAF) {
+            leaf[node.number] = order[i];
+        }
+        cotree.forChildren(order[i], [&](auto w) { order.push_back(w); });
+    }
+    std::vector<NetworKit::node> heavy(cotree.upperNodeIdBound(), NetworKit::none);
+    return represented_edge_count_matches(order, heavy) &&
+        every_edge_has_join_lca(order, heavy, leaf);
+}
+
+bool DahlhausCographRecognition::represented_edge_count_matches(
+    const std::vector<NetworKit::node> &order, std::vector<NetworKit::node> &heavy) const {
+    std::vector<NetworKit::count> size(cotree.upperNodeIdBound());
+    auto remaining = graph.numberOfEdges();
+    for (NetworKit::index i = order.size(); i-- > 0;) {
+        auto v = order[i];
+        const auto& node = cotree.getNode(v);
+        size[v] = node.type == NodeType::LEAF;
+        for (auto w = node.first_child; w != NetworKit::none; w = cotree.getNode(w).next_sibling) {
+            if (node.type == NodeType::JOIN_NODE) {
+                if (size[v] > remaining / size[w]) {
+                    return false;
+                }
+                remaining -= size[v] * size[w];
+            }
+            size[v] += size[w];
+            if (heavy[v] == NetworKit::none || size[w] > size[heavy[v]]) {
+                heavy[v] = w;
+            }
+        }
+    }
+    return remaining == 0;
+}
+
+bool DahlhausCographRecognition::every_edge_has_join_lca(
+    const std::vector<NetworKit::node> &order, const std::vector<NetworKit::node> &heavy,
+    const std::vector<NetworKit::node> &leaf) const {
+    std::vector<NetworKit::node> head(cotree.upperNodeIdBound());
+    std::vector<NetworKit::count> depth(cotree.upperNodeIdBound());
+    // Heavy paths answer edge LCA queries with O(n) words and O(log n)
+    // parent jumps. Process parents before their children.
+    for (auto v : order) {
+        auto p = cotree.getNode(v).parent;
+        head[v] = p != NetworKit::none && heavy[p] == v ? head[p] : v;
+        depth[v] = p == NetworKit::none ? 0 : depth[p] + 1;
+    }
+    for (auto [x, y] : graph.edgeRange()) {
+        auto u = leaf[x], v = leaf[y];
+        while (head[u] != head[v]) {
+            if (depth[head[u]] < depth[head[v]]) {
+                std::swap(u, v);
+            }
+            u = cotree.getNode(head[u]).parent;
+        }
+        auto lca = depth[u] < depth[v] ? u : v;
+        if (cotree.getNode(lca).type != NodeType::JOIN_NODE) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} /* namespace Koala */

@@ -1,17 +1,18 @@
 #include <iostream>
 #include <string>
+#include <type_traits>
 
-#include <benchmark/utils.hpp>
+#include "benchmark/utils.hpp"
 #include "pathwidth/CographPathwidth.hpp"
 #include "recognition/CographRecognition.hpp"
 
-template<typename T>
+template <typename T>
 int run_algorithm(NetworKit::Graph &G) {
     NetworKit::count pathwidth_size;
     if constexpr (std::is_same_v<T, Koala::CographPathwidth>) {
         auto recognition = Koala::HabibPaulCographRecognition(G);
         recognition.run();
-        Koala::CographPathwidth algorithm = T(G, recognition.cotree);
+        Koala::CographPathwidth algorithm = T(G, recognition.getCotree());
         algorithm.run();
         pathwidth_size = algorithm.getPathwidthSize();
     } else {
@@ -31,9 +32,9 @@ int main(int argc, const char *argv[]) {
     }
     Koala::Benchmark::executeForEachGraph(
         argv[1], [](const std::string &label, NetworKit::Graph G) {
-        std::cout << label << " " << std::flush;
-        run_algorithm<Koala::CographPathwidth>(G);
-        std::cout << std::endl;
-    });
+            std::cout << label << " " << std::flush;
+            run_algorithm<Koala::CographPathwidth>(G);
+            std::cout << std::endl;
+        });
     return 0;
 }

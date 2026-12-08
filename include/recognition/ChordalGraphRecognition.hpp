@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include <limits>
+#include <stdexcept>
 #include <vector>
 
 #include <networkit/base/Algorithm.hpp>
@@ -15,39 +15,52 @@
 
 namespace Koala {
 
-
 /**
  * @ingroup recognition
- * Represents a sequence of vertices. If the graph is chordal,
- * this will be a Perfect Elimination Ordering.
+ * Vertex ordering with positions numbered from one. In a perfect elimination ordering,
+ * the later neighbors of each vertex form a clique.
  */
 struct PerfectEliminationOrdering {
     std::vector<NetworKit::index> alpha;     // node -> position in ordering
     std::vector<NetworKit::node> alpha_inv;  // position in ordering -> node
 
+    /**
+     * Allocate the forward and inverse maps.
+     *
+     * @param n     Number of vertices to order.
+     * @param bound Exclusive upper bound on vertex IDs.
+     */
     explicit PerfectEliminationOrdering(NetworKit::count n = 0, NetworKit::count bound = 0);
 
+    /**
+     * Record a vertex and its inverse position.
+     *
+     * @param v   Vertex ID below the allocated bound.
+     * @param pos Position in the ordering, between one and the number of vertices.
+     */
     void set(NetworKit::node v, NetworKit::index pos);
 };
 
 /**
  * @ingroup recognition
- * Base class for chordal graph recognition algorithms.
+ * Base class for recognizing chordal graphs.
+ *
+ * A graph is chordal if every cycle of length at least four has a chord. The recognizer
+ * owns a copy of the input and supplies a perfect elimination ordering on acceptance.
  */
 class ChordalGraphRecognition : public NetworKit::Algorithm {
  public:
-    enum class State {
-        UNKNOWN,
-        CHORDAL,
-        NOT_CHORDAL
-    };
+    /**
+     * Classification of the input. UNKNOWN is the initial state before recognition.
+     */
+    enum class State { UNKNOWN, CHORDAL, NOT_CHORDAL };
 
     /**
-     * Given an input graph, set up the chordal graph recognition.
+     * Construct a chordality test.
      *
-     * @param graph The input graph.
+     * @param graph Undirected input graph to copy.
      */
-    explicit ChordalGraphRecognition(const NetworKit::Graph& graph);
+    explicit ChordalGraphRecognition(const NetworKit::Graph &graph);
 
     /**
      * Execute the chordal graph recognition procedure.
@@ -55,23 +68,18 @@ class ChordalGraphRecognition : public NetworKit::Algorithm {
     virtual void run() = 0;
 
     /**
-     * Return the result found by the algorithm.
-     *
-     * @return true if the graph is chordal, false otherwise.
+     * @return Whether the graph was accepted by run().
      */
     virtual bool isChordal() const;
 
     /**
-     * Return the graph type found by the algorithm.
-     *
-     * @return State of the graph.
+     * @return The classification from the most recent completed run().
      */
     virtual State getState() const;
 
     /**
-     * Returns the Perfect Elimination Ordering (PEO) of the graph.
-     * @throw std::logic_error if the graph is not chordal.
-     * @return A valid Perfect Elimination Ordering.
+     * @return The perfect elimination ordering of the accepted graph.
+     * @throws std::logic_error if recognition rejected the graph.
      */
     virtual const PerfectEliminationOrdering& getPEO() const;
 
@@ -83,9 +91,15 @@ class ChordalGraphRecognition : public NetworKit::Algorithm {
 
 /**
  * @ingroup recognition
- * The class for recognition of chordal graphs procedure from
- * Tarjan, Yannakakis, "Simple Linear-Time Algorithms to Test Chordality of Graphs,
- * Test Acyclicity of Hypergraphs, and Selectively Reduce Acyclic Hypergraphs".
+ * Tarjan–Yannakakis chordality test by maximum cardinality search.
+ *
+ * Order vertices by the number of previously chosen neighbors and check that eliminating
+ * them in reverse search order requires no fill edges.
+ *
+ * @see R. E. Tarjan and M. Yannakakis,
+ *      "Simple Linear-Time Algorithms to Test Chordality of Graphs, Test Acyclicity of
+ *      Hypergraphs, and Selectively Reduce Acyclic Hypergraphs", 1984.
+ *      https://doi.org/10.1137/0213035
  */
 class MaximumCardinalitySearchChordalGraphRecognition : public ChordalGraphRecognition {
  public:
@@ -105,7 +119,7 @@ class MaximumCardinalitySearchChordalGraphRecognition : public ChordalGraphRecog
     /**
      * Phase 2: Verify if the generated ordering has zero fill-in.
      */
-    bool isZeroFillIn(const PerfectEliminationOrdering& ordering) const;
+    bool isZeroFillIn(const PerfectEliminationOrdering &ordering) const;
 
     /**
      * Helper structure to maintain the array of sets in O(1) time
@@ -113,7 +127,7 @@ class MaximumCardinalitySearchChordalGraphRecognition : public ChordalGraphRecog
      */
     class SetArray {
      public:
-        explicit SetArray(const NetworKit::Graph& graph);
+        explicit SetArray(const NetworKit::Graph &graph);
         void add(NetworKit::node v, NetworKit::index set);
         void remove(NetworKit::node v, NetworKit::index set);
         NetworKit::node getHead(NetworKit::index set) const;
@@ -123,8 +137,8 @@ class MaximumCardinalitySearchChordalGraphRecognition : public ChordalGraphRecog
 
      private:
         struct VertexNode {
-            NetworKit::node prev{ NetworKit::none };
-            NetworKit::node next{ NetworKit::none };
+            NetworKit::node prev{NetworKit::none};
+            NetworKit::node next{NetworKit::none};
         };
 
         std::vector<NetworKit::node> head;
@@ -132,14 +146,17 @@ class MaximumCardinalitySearchChordalGraphRecognition : public ChordalGraphRecog
     };
 };
 
-
 /**
  * @ingroup recognition
- * The class for recognition of chordal graphs procedure from
- * Rose, Tarjan, Lueker, "Algorithmic Aspects of Vertex Elimination on Graphs"
- * using Lexicographic Breadth-First Search.
+ * Rose–Tarjan–Lueker chordality test by lexicographic breadth-first search.
+ *
+ * Reverse the LexBFS visitation order and check that it introduces no fill edges.
+ *
+ * @see D. J. Rose, R. E. Tarjan, and G. S. Lueker,
+ *      "Algorithmic Aspects of Vertex Elimination on Graphs", 1976.
+ *      https://doi.org/10.1137/0205021
  */
-class LexBFSChordalGraphRecognition : public ChordalGraphRecognition {
+class LexBFSChordalGraphRecognition final : public ChordalGraphRecognition {
  public:
     using ChordalGraphRecognition::ChordalGraphRecognition;
 
@@ -152,56 +169,12 @@ class LexBFSChordalGraphRecognition : public ChordalGraphRecognition {
     /**
      * Phase 1: Construct an ordering using LexBFS.
      */
-    PerfectEliminationOrdering getLexBFSOrdering() const;
+    PerfectEliminationOrdering get_lex_bfs_ordering() const;
 
     /**
      * Phase 2: Verify if the generated ordering has zero fill-in
      */
-    bool isZeroFillIn(const PerfectEliminationOrdering& ordering) const;
-
-    /**
-     * Helper structure to maintain the Queue of Sets in O(1) time
-     * using doubly linked lists of sets and doubly linked lists of vertices.
-     */
-    class SetQueue {
-     public:
-        explicit SetQueue(const NetworKit::Graph& graph);
-        NetworKit::node popVertex();
-        void moveToNewSet(NetworKit::node w);
-        void removeEmptySets();
-        bool isProcessed(NetworKit::node w) const;
-
-     private:
-        static constexpr NetworKit::index NO_SET = 0;
-        static constexpr NetworKit::index INITIAL_SET = 1;
-        static constexpr NetworKit::index PROCESSED_SET =
-            std::numeric_limits<NetworKit::index>::max();
-
-        void removeVertex(NetworKit::node v, NetworKit::index set);
-        void addVertex(NetworKit::node v, NetworKit::index set);
-        void removeSet(NetworKit::index set);
-
-        struct SetNode {
-            NetworKit::node head{ NetworKit::none };
-            NetworKit::index prev{ NO_SET };
-            NetworKit::index next{ NO_SET };
-            NetworKit::index split_into{ NO_SET };
-        };
-
-        struct VertexNode {
-            NetworKit::index set_id{ NO_SET };
-            NetworKit::node prev{ NetworKit::none };
-            NetworKit::node next{ NetworKit::none };
-        };
-
-        std::vector<SetNode> sets;
-        std::vector<VertexNode> vertices;
-
-        NetworKit::index first_set;
-        std::vector<NetworKit::index> free_sets;
-        std::vector<NetworKit::index> active_splits;
-    };
+    bool is_zero_fill_in(const PerfectEliminationOrdering &ordering) const;
 };
-
 
 } /* namespace Koala */
