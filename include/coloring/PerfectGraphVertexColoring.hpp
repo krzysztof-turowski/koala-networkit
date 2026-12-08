@@ -17,20 +17,29 @@ namespace Koala {
 
 /**
  * @ingroup coloring
- * The class for the perfect graph vertex coloring algorithm using SDP.
+ * Grötschel–Lovász–Schrijver coloring algorithm for perfect graphs.
  *
+ * Each color class is a stable set meeting every maximum clique in the remaining graph.
+ * The implementation evaluates the Lovász theta function with a numerical semidefinite
+ * solver and rounds the result to an integer.
+ *
+ * @see M. Grötschel, L. Lovász, and A. Schrijver,
+ *      "Polynomial Algorithms for Perfect Graphs", 1984.
+ *      https://doi.org/10.1016/S0304-0208(08)72943-8
  */
 class PerfectGraphVertexColoring : public VertexColoring {
  public:
     using VertexColoring::VertexColoring;
 
     /**
-     * Execute the Groetschel-Lovasz-Schrijver perfect graph vertex coloring algorithm using SDP.
+     * Compute a minimum coloring by removing one stable set per color.
      */
     void run();
 
     /**
-     * Verify the result found by the algorithm.
+     * Assert that the largest color label equals the computed clique number.
+     *
+     * @pre The computed coloring is nonempty.
      */
     void check() const;
 

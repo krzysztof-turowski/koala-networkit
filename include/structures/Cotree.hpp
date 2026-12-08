@@ -5,9 +5,19 @@
 #include <networkit/graph/AdjListGraph.hpp>
 
 namespace Koala {
+
+/**
+ * Kind of cotree node. A union adds no edges between children, while a join adds all
+ * such edges. COMPLEMENT_NODE is a compatibility spelling for JOIN_NODE.
+ */
 enum class NodeType { UNKNOWN, LEAF, UNION_NODE, JOIN_NODE, COMPLEMENT_NODE = JOIN_NODE };
 
-/** Store the operation or vertex label and sibling links of one cotree node. */
+/**
+ * Links and label of one cotree node.
+ *
+ * Links use cotree node IDs and NetworKit::none for absent relatives. The size field
+ * counts immediate children. For a leaf, number is the original graph vertex ID.
+ */
 class Conode {
  public:
     NetworKit::node first_child = NetworKit::none, next_sibling = NetworKit::none;
@@ -16,38 +26,71 @@ class Conode {
     NodeType type = NodeType::UNKNOWN;
     NetworKit::node number = NetworKit::none;
 
-    /** Create an unlinked, unlabeled node. */
+    /**
+     * Create an unlinked, unlabeled node.
+     */
     Conode() = default;
 
-    /** Initialize the first-child, next-sibling and parent links. */
+    /**
+     * Initialize the three supplied links, leaving the node unlabeled.
+     *
+     * @param child   First child.
+     * @param sibling Next sibling.
+     * @param p       Parent.
+     */
     Conode(NetworKit::node child, NetworKit::node sibling, NetworKit::node p) noexcept
         : first_child(child), next_sibling(sibling), parent(p) {}
 };
 
-/** Represent a rooted cograph decomposition with union and join nodes and labeled leaves. */
+/**
+ * Rooted decomposition of a cograph into disjoint unions and joins.
+ *
+ * Leaves carry graph vertex IDs. Two vertices are adjacent exactly when their leaves'
+ * least common ancestor is a join. Only nodes reachable from getRoot() participate in
+ * the represented graph. Detached nodes keep their IDs until clear() or canonicalize().
+ */
 class Cotree {
  public:
-    /** Reserve storage for n cotree nodes. */
+    /**
+     * Reserve storage without allocating node IDs.
+     *
+     * @param n Desired capacity in cotree nodes.
+     */
     void reserve(NetworKit::count n);
 
-    /** Remove all nodes and clear the root. */
+    /**
+     * Remove all nodes and clear the root.
+     */
     void clear();
 
-    /** Return the root identifier or NetworKit::none when no root is selected. */
+    /**
+     * @return The selected root, or NetworKit::none if no root is selected.
+     */
     NetworKit::node getRoot() const;
 
-    /** Return the exclusive upper bound on allocated cotree node identifiers. */
+    /**
+     * @return The exclusive upper bound on allocated node IDs, including detached nodes.
+     */
     NetworKit::node upperNodeIdBound() const;
 
-    /** Return the node record for the allocated identifier i. */
+    /**
+     * @param i An allocated cotree node ID.
+     * @return A mutable reference to its record.
+     */
     Conode& getNode(NetworKit::node i) { return nodes[i]; }
 
-    /** Return the node record for the allocated identifier i. */
+    /**
+     * @param i An allocated cotree node ID.
+     * @return A read-only reference to its record.
+     */
     const Conode& getNode(NetworKit::node i) const { return nodes[i]; }
 
     /**
-     * Call handle once per child of u, in sibling order.
-     * The handler must preserve the visited ID and the sibling chain being traversed.
+     * Visit the children in sibling order.
+     *
+     * @tparam F A callable accepting a cotree node ID.
+     * @param u      The parent to traverse.
+     * @param handle Called once per child. It must preserve the visited node and sibling chain.
      */
     template <typename F>
     void forChildren(NetworKit::node u, F &&handle) const {
@@ -56,47 +99,87 @@ class Cotree {
         }
     }
 
-    /** Return the ID of a new unattached node. For leaves, number labels the vertex. */
+    /**
+     * Allocate a detached node.
+     *
+     * @param type   Kind of node to create.
+     * @param number Original graph vertex ID for a leaf, ignored for internal nodes.
+     * @return The allocated node ID.
+     */
     NetworKit::node add(NodeType type, NetworKit::node number = NetworKit::none);
 
-    /** Insert a leaf under parent, or as the root when parent is none. */
+    /**
+     * Insert a leaf.
+     *
+     * @param parent Attachment point, or NetworKit::none to install a new root.
+     * @param vertex Original graph vertex ID.
+     * @return The new leaf ID.
+     */
     NetworKit::node addLeaf(NetworKit::node parent, NetworKit::node vertex);
 
-    /** Insert a union or join under parent, or as the root when parent is none. */
+    /**
+     * Insert an internal node even when the parent has the same operation.
+     *
+     * @param parent Attachment point, or NetworKit::none to install a new root.
+     * @param type   UNION_NODE or JOIN_NODE.
+     * @return The new operation node ID.
+     */
     NetworKit::node addOperation(NetworKit::node parent, NodeType type);
 
-    /** Reuse a parent of the same operation type, otherwise insert the operation. */
+    /**
+     * Reuse a matching parent operation or insert the requested operation beneath it.
+     *
+     * @param parent Attachment point, or NetworKit::none to install a new root.
+     * @param type   UNION_NODE or JOIN_NODE.
+     * @return The reused or newly allocated operation node ID.
+     */
     NetworKit::node ensureOperation(NetworKit::node parent, NodeType type);
 
     /**
-     * Select the subtree rooted at node, detaching it from its parent if necessary.
-     * Pass NetworKit::none to clear the root designation.
+     * Select a subtree as the represented tree, detaching its root from any parent.
+     *
+     * @param node New root, or NetworKit::none to clear the designation. Nodes stay allocated.
      */
     void setRoot(NetworKit::node node);
 
     /**
-     * Move child to the front of the child list of parent.
-     * To attach the designated root, select the new root first.
-     * The move must preserve acyclicity.
+     * Detach a node from any previous parent and prepend it to the new parent's children.
+     *
+     * @param parent New parent, outside the subtree being moved.
+     * @param child  Subtree to move. Select another root before moving the designated root.
      */
     void addChild(NetworKit::node parent, NetworKit::node child);
 
-    /** Detach child if it belongs to parent. */
+    /**
+     * Detach a subtree if it belongs to the given parent.
+     *
+     * @param parent Expected parent of the subtree.
+     * @param child  Root of the subtree to detach.
+     */
     void removeChild(NetworKit::node parent, NetworKit::node child);
 
     /**
-     * Put new_child in the list position of old_child and detach old_child.
-     * An already attached replacement is first unlinked from its current parent.
-     * Replacing a child with itself or naming a different parent has no effect.
-     * For a move, new_child must differ from the designated root and the resulting
-     * parent links must be acyclic.
+     * Replace a child in sibling order, detaching the old child and unlinking the replacement
+     * from any previous parent. Naming a different parent or the same child has no effect.
+     *
+     * @param parent    Expected parent of the old child.
+     * @param old_child Child to detach.
+     * @param new_child Replacement subtree. Preserve acyclicity and the designated root.
      */
     void replaceChild(NetworKit::node parent, NetworKit::node old_child, NetworKit::node new_child);
 
-    /** Move an existing child of parent to the head of its sibling list. */
+    /**
+     * Prepend a child to its sibling list if it belongs to the given parent.
+     *
+     * @param parent Expected parent.
+     * @param child  Child to move.
+     */
     void moveChildToFront(NetworKit::node parent, NetworKit::node child);
 
-    /** Suppress unary nodes and merge like operations. Node identifiers may change. */
+    /**
+     * Rebuild the selected tree, suppressing unary operations and merging adjacent like
+     * operations. Discard detached nodes. Existing node IDs and references may be invalidated.
+     */
     void canonicalize();
 
  private:

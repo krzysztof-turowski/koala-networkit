@@ -8,24 +8,38 @@
 
 namespace Koala {
 
-/** Find a maximum clique by evaluating the joins and unions of a cotree. */
+/**
+ * @ingroup clique
+ * Maximum clique in a cograph given its cotree.
+ *
+ * At a join, combine maximum cliques from all children. At a union, take one from
+ * a child with largest clique number.
+ *
+ * @see D. G. Corneil, H. Lerchs, and L. Stewart Burlingham,
+ *      "Complement reducible graphs", 1981.
+ *      https://doi.org/10.1016/0166-218X(81)90013-5
+ */
 class CographMaxClique final : public MaxClique {
  public:
     /**
-     * Use the supplied cotree representing the graph.
-     * @param graph Input graph, which must outlive the algorithm.
-     * @param cotree Cotree that must outlive the algorithm.
+     * Borrow the graph and its cotree. Both must outlive the algorithm.
+     *
+     * @param graph  Input cograph.
+     * @param cotree Cotree whose selected root represents exactly the input graph.
      */
     CographMaxClique(const NetworKit::Graph &graph, const Cotree &cotree)
         : MaxClique(graph), cotree(cotree) {}
 
-    /** Prevent borrowing a temporary graph. */
     CographMaxClique(const NetworKit::Graph&&, const Cotree&) = delete;
 
-    /** Prevent borrowing a temporary cotree. */
+    /**
+     * Prevent borrowing a temporary cotree.
+     */
     CographMaxClique(const NetworKit::Graph&, const Cotree&&) = delete;
 
-    /** Compute a maximum clique from the cotree. */
+    /**
+     * Compute a maximum clique from the cotree.
+     */
     void run() override;
 
  private:

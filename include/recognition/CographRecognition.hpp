@@ -20,40 +20,66 @@ namespace Koala {
 
 /**
  * @ingroup recognition
- * Exact cograph recognition on simple graphs with undirected storage.
- * Weights and edge IDs do not affect adjacency.
- * With B = upperNodeIdBound(), the three linear-time recognizers run in
- * O(B + m) time. Sequential Dahlhaus takes O(B + (n + m) log(n + 1)) time.
+ * Base class for recognizing cographs and constructing their canonical cotrees.
+ *
+ * A cograph has no induced path on four vertices. Recognition uses adjacency only,
+ * ignoring weights and edge IDs. After run(), isCograph() reports the decision and
+ * getCotree() supplies the decomposition on success. Keep the graph unchanged while
+ * using these results. Calling a result accessor before run() throws std::runtime_error.
+ *
+ * For \f$n\f$ vertices, \f$m\f$ edges, and vertex ID bound \f$B\f$, the incremental,
+ * three-sweep, and twin-elimination algorithms take \f$O(B + m)\f$ time. The sequential
+ * Dahlhaus algorithm takes \f$O(B + (n + m)\log(n + 1))\f$ time.
  */
 class CographRecognition : public NetworKit::Algorithm {
  public:
+    /**
+     * Classification of the input. UNKNOWN is the initial state before recognition.
+     */
     enum class State { UNKNOWN, COGRAPH, NOT_COGRAPH };
 
     /**
-     * Borrow the graph. It must outlive the recognizer and remain simple and undirected.
-     * Throw std::runtime_error for directed storage, loops, or parallel edges.
+     * Validate and borrow the input graph.
+     *
+     * @param graph A simple undirected graph that must remain simple and undirected and
+     *              outlive the recognizer.
+     * @throws std::runtime_error for directed storage, self-loops, or parallel edges.
      */
     explicit CographRecognition(const NetworKit::Graph &graph);
 
-    /** Prevent borrowing a temporary graph. */
     explicit CographRecognition(const NetworKit::Graph&&) = delete;
 
-    /** Recognize the current graph. Keep it unchanged while using the result. */
+    /**
+     * Recognize the current graph and construct its canonical cotree on acceptance.
+     */
     void run() override = 0;
 
-    /** Return the decision after run(). */
+    /**
+     * @return Whether the graph was accepted by the most recent run().
+     */
     virtual bool isCograph() const;
 
-    /** Return the classification after run(). */
+    /**
+     * @return The classification from the most recent completed run().
+     */
     virtual State getState() const;
 
-    /** Return the canonical cotree of the input after successful recognition. */
+    /**
+     * @return The canonical cotree for the accepted graph, with original vertex IDs on its leaves.
+     * @throws std::logic_error if recognition rejected the graph.
+     */
     const Cotree& getCotree() const;
 
-    /** Canonical cotree after successful recognition. */
+    /**
+     * Canonical cotree after successful recognition.
+     */
     Cotree cotree;
 
-    /** Independently verify the result by enumerating candidate induced four-vertex paths. */
+    /**
+     * Check the decision independently by searching for an induced four-vertex path.
+     *
+     * @throws std::logic_error if the decision disagrees with the search.
+     */
     void check() const;
 
  protected:
@@ -62,26 +88,50 @@ class CographRecognition : public NetworKit::Algorithm {
 };
 
 /**
- * Bretscher, Corneil, Habib and Paul (WG 2003), three LexBFS sweeps.
- * On rejection, there is no induced-P4 extraction.
+ * @ingroup recognition
+ * Three-sweep LexBFS recognition of cographs.
+ *
+ * An initial order breaks ties in a complement sweep, whose order breaks ties in the final
+ * graph sweep. Neighborhood inclusions in the latter two orders determine acceptance.
+ *
+ * @note This implements the WG 2003 variant and omits extraction of an induced
+ *       \f$P_4\f$ on rejection.
+ *
+ * @see A. Bretscher, D. Corneil, M. Habib, and C. Paul,
+ *      "A Simple Linear Time LexBFS Cograph Recognition Algorithm", WG 2003.
+ *      https://doi.org/10.1007/978-3-540-39890-5_11
  */
 class BretscherCorneilHabibPaulCographRecognition final : public CographRecognition {
  public:
     using CographRecognition::CographRecognition;
 
-    /** Test the LexBFS neighborhood inclusions and build the cotree on success. */
+    /**
+     * Test the LexBFS neighborhood inclusions and build the cotree on success.
+     */
     void run() override;
 };
 
 /**
- * Corneil, Perl and Stewart (1985), incremental cotree construction.
- * On rejection, there is no accepted prefix cotree preserved.
+ * @ingroup recognition
+ * Incremental cograph recognition by cotree insertion.
+ *
+ * For each new vertex, MARK propagates adjacency to the current cotree and FIND-LOWEST
+ * locates the attachment point. Successful recognition suppresses the unary join root
+ * used during insertion for disconnected graphs.
+ *
+ * @note Rejection ends the run without exposing the accepted prefix as a result.
+ *
+ * @see D. G. Corneil, Y. Perl, and L. K. Stewart,
+ *      "A Linear Recognition Algorithm for Cographs", 1985.
+ *      https://doi.org/10.1137/0214065
  */
 class CorneilPerlStewartCographRecognition final : public CographRecognition {
  public:
     using CographRecognition::CographRecognition;
 
-    /** Insert vertices in order, stopping at the first rejection. */
+    /**
+     * Insert vertices in order, stopping at the first rejection.
+     */
     void run() override;
 
  private:
@@ -103,12 +153,26 @@ class CorneilPerlStewartCographRecognition final : public CographRecognition {
     NetworKit::node add_leaf(NetworKit::node x);
 };
 
-/** Sequential execution of Dahlhaus (1995), section 3. */
+/**
+ * @ingroup recognition
+ * Sequential adaptation of Dahlhaus's parallel cograph recognition algorithm (Section 3).
+ *
+ * Balanced pivot and degree decompositions construct a candidate cotree. Verification
+ * counts its represented edges and uses heavy paths to check that the endpoints of every
+ * input edge have a join as their least common ancestor.
+ *
+ * @see E. Dahlhaus,
+ *      "Efficient parallel recognition algorithms of cographs and distance hereditary
+ *      graphs", 1995.
+ *      https://doi.org/10.1016/0166-218X(93)E0138-O
+ */
 class DahlhausCographRecognition final : public CographRecognition {
  public:
     using CographRecognition::CographRecognition;
 
-    /** Build the candidate cotree and verify that it represents the input graph. */
+    /**
+     * Build the candidate cotree and verify that it represents the input graph.
+     */
     void run() override;
 
  private:
@@ -162,18 +226,37 @@ class DahlhausCographRecognition final : public CographRecognition {
         const std::vector<NetworKit::node> &leaf) const;
 };
 
-/** Habib and Paul (2005), factorizing permutation and twin elimination. */
+/**
+ * @ingroup recognition
+ * Cograph recognition by partition refinement and twin elimination.
+ *
+ * Algorithm 2 orders the vertices. Algorithm 5 contracts successive twins in that order.
+ * On success the binary contraction tree is reduced to the canonical cotree.
+ *
+ * @see M. Habib and C. Paul,
+ *      "A simple linear time algorithm for cograph recognition", 2005.
+ *      https://doi.org/10.1016/j.dam.2004.01.011
+ */
 class HabibPaulCographRecognition final : public CographRecognition {
  public:
     using CographRecognition::CographRecognition;
 
-    /** Compute a factorizing permutation and test it by twin elimination. */
+    /**
+     * Compute a factorizing permutation and test it by twin elimination.
+     */
     void run() override;
 
-    /** Algorithm 2's vertex order. It is factorizing whenever the input is a cograph. */
+    /**
+     * @return The order from Algorithm 2. For a cograph, every strong module is an interval
+     *         of this order.
+     */
     const std::vector<NetworKit::node>& getPermutation() const;
 
-    /** Surviving original vertices after rejection. Their induced subgraph contains a P4. */
+    /**
+     * @return The original vertices surviving twin elimination after rejection. Their induced
+     *         subgraph contains a \f$P_4\f$.
+     * @throws std::logic_error if the input was accepted.
+     */
     const std::vector<NetworKit::node>& getResidualVertices() const;
 
  private:

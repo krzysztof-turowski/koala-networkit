@@ -16,44 +16,88 @@ namespace Koala {
 
 namespace GraphTools {
 
-/** Throw if the graph uses directed storage. */
+/**
+ * Check that the supplied graph uses undirected storage.
+ *
+ * @throws std::runtime_error for a directed graph.
+ */
 void assureUndirectedGraph(const NetworKit::Graph&);
 
-/** Throw std::runtime_error for directed storage, self-loops, or parallel edges. */
+/**
+ * Check that the graph is undirected, loopless, and has no repeated neighbor.
+ *
+ * @param G Input graph to inspect.
+ * @throws std::runtime_error if any condition fails.
+ */
 void ensureSimpleUndirectedGraph(const NetworKit::Graph &G);
 
-/** Convert the graph to directed storage if necessary. */
+/**
+ * Convert the graph to directed storage if necessary.
+ */
 void ensureDirectedGraph(NetworKit::Graph&);
 
-/** Return whether the edge range contains a duplicate edge. */
+/**
+ * @return Whether an edge occurs more than once in the supplied graph's edge range.
+ */
 bool hasMultiEdges(const NetworKit::Graph&);
 
-/** Return the undirected complement on the same live vertex identifiers. */
+/**
+ * @return The unweighted undirected complement on the same live vertex IDs.
+ */
 NetworKit::Graph toComplement(const NetworKit::Graph&);
 
-/** Return an undirected graph, combining arcs on the same unordered vertex pair. */
+/**
+ * Combine arcs on each unordered pair of vertices.
+ *
+ * @param weighted Sum arc weights in the result when true.
+ * @return An undirected graph with the same live vertex IDs.
+ */
 NetworKit::Graph convertDirectedGraphToUndirected(const NetworKit::Graph&, bool weighted = false);
 
-/** Return a directed graph with both orientations of each edge. */
+/**
+ * Insert both orientations of every undirected edge.
+ *
+ * @param weighted Retain edge weights when true.
+ * @return A directed graph with the same live vertex IDs.
+ */
 NetworKit::Graph convertUndirectedGraphToDirected(const NetworKit::Graph&, bool weighted = false);
 
-/** Return whether the graph has exactly one connected component. */
+/**
+ * @return Whether the supplied undirected graph has exactly one connected component.
+ */
 bool isConnected(const NetworKit::Graph&);
 
-/** Return a copy with consecutive components joined by an edge. */
+/**
+ * @return A copy of the supplied undirected graph with one edge from its first component
+ *         to each other component.
+ */
 NetworKit::Graph makeConnected(const NetworKit::Graph&);
 
-/** Return the components of the complement induced by the supplied vertices. */
+/**
+ * Find connected components in the complement of the subgraph induced by the supplied
+ * distinct live vertices of an undirected graph.
+ *
+ * @return The components as lists of original vertex IDs.
+ */
 std::vector<std::vector<NetworKit::node>> complementComponents(
     const NetworKit::Graph&, const std::vector<NetworKit::node>&);
 
-/** Return whether every edge has a distinct nonnegative integer weight. */
+/**
+ * @return Whether all edge weights are distinct nonnegative integers.
+ */
 bool hasDistinctIntegerWeights(const NetworKit::Graph&);
 
-/** Return a weighted copy with distinct random integer weights from 1 to max_weight. */
+/**
+ * Assign random distinct positive integer weights up to the supplied upper bound.
+ *
+ * @return A weighted copy of the graph.
+ * @throws std::runtime_error if there are more edges than available weights.
+ */
 NetworKit::Graph makeDistinctIntegerWeights(const NetworKit::Graph&, NetworKit::edgeweight);
 
-/** Print the supplied graph. */
+/**
+ * Print the supplied graph.
+ */
 void printGraph(const NetworKit::Graph&);
 
 }  // namespace GraphTools

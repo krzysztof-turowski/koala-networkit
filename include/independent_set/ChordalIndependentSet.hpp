@@ -16,23 +16,33 @@ namespace Koala {
 
 /**
  * @ingroup independent_set
- * Linear-time Maximum Independent Set algorithm for Chordal Graphs.
+ * Maximum independent set of a chordal graph in perfect elimination order.
+ *
+ * Select each uncovered vertex and mark its later neighbors as covered.
+ * If no ordering is supplied, run() obtains one by maximum cardinality search.
+ *
+ * @see F. Gavril,
+ *      "Algorithms for Minimum Coloring, Maximum Clique, Minimum Covering by Cliques,
+ *      and Maximum Independent Set of a Chordal Graph", 1972.
+ *      https://doi.org/10.1137/0201013
  */
 class ChordalIndependentSet final : public IndependentSet {
  public:
     using IndependentSet::IndependentSet;
 
     /**
-     * Constructor injecting a pre-calculated PEO.
+     * Borrow the graph and copy a previously computed ordering.
+     *
      * @param graph Input chordal graph, which must outlive the algorithm.
-     * @param peo A valid perfect elimination ordering.
+     * @param peo   A valid perfect elimination ordering for this graph.
      */
     ChordalIndependentSet(const NetworKit::Graph &graph, const PerfectEliminationOrdering &peo);
 
-    /** Prevent borrowing a temporary graph. */
     ChordalIndependentSet(const NetworKit::Graph&&, const PerfectEliminationOrdering&) = delete;
 
-    /** Find a maximum independent set using a perfect elimination ordering. */
+    /**
+     * Find a maximum independent set using a perfect elimination ordering.
+     */
     void run() override;
 
  private:

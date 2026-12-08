@@ -6,22 +6,37 @@
 #include <networkit/graph/AdjListGraph.hpp>
 
 namespace Koala {
-/** Base class for algorithms that find a maximum clique. */
+
+/**
+ * @ingroup clique
+ * Base class for finding a clique of maximum cardinality.
+ *
+ * The algorithm borrows the graph and reports the vertices of one maximum clique after run().
+ */
 class MaxClique : public NetworKit::Algorithm {
  public:
-    /** Borrow the input graph for the lifetime of the algorithm. */
+    /**
+     * Construct a maximum-clique instance.
+     *
+     * @param graph Input graph, which must outlive the algorithm.
+     */
     explicit MaxClique(const NetworKit::Graph &graph);
 
-    /** Prevent borrowing a temporary graph. */
     explicit MaxClique(const NetworKit::Graph&&) = delete;
 
-    /** Compute a maximum clique of the input graph. */
+    /**
+     * Compute a maximum clique of the input graph.
+     */
     virtual void run() = 0;
 
-    /** Return the vertices in the maximum clique after run(). */
+    /**
+     * @return The vertices of a maximum clique found by run().
+     */
     std::vector<NetworKit::node>& getMaxClique();
 
-    /** Assert that every pair of distinct result vertices is adjacent. */
+    /**
+     * Assert that every pair of distinct result vertices is adjacent.
+     */
     void check() const;
 
  protected:
