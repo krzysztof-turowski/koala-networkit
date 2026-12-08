@@ -1,4 +1,4 @@
-#include "pathwidth/Pathwidth.hpp"
+#include "decomposition/Pathwidth.hpp"
 
 namespace Koala {
 

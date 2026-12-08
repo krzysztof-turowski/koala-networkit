@@ -1,6 +1,6 @@
 #pragma once
 
-#include "pathwidth/Pathwidth.hpp"
+#include "decomposition/Pathwidth.hpp"
 #include "structures/Cotree.hpp"
 
 namespace Koala {

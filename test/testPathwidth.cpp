@@ -1,4 +1,4 @@
-#include "pathwidth/CographPathwidth.hpp"
+#include "decomposition/CographPathwidth.hpp"
 
 #include <gtest/gtest.h>
 

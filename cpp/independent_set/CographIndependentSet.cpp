@@ -31,7 +31,7 @@ void CographIndependentSet::recurse_run() {
             st.pop();
             if (node.type == NodeType::LEAF) {
                 independent_set_size[v] = 1;
-            } else if (node.type == NodeType::COMPLEMENT_NODE) {
+            } else if (node.type == NodeType::JOIN_NODE) {
                 cotree.forChildren(
                     v, [&](auto child) {
                         independent_set_size[v] =
@@ -52,7 +52,7 @@ void CographIndependentSet::add_to_set() {
         st.pop();
         if (node.type == NodeType::LEAF) {
             independentSet.push_back(node.number);
-        } else if (node.type == NodeType::COMPLEMENT_NODE) {
+        } else if (node.type == NodeType::JOIN_NODE) {
             NetworKit::node best = NetworKit::none;
             cotree.forChildren(
                 v, [&](auto child) {

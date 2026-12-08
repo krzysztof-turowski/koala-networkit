@@ -14,8 +14,8 @@
 
 #include "clique/CographClique.hpp"
 #include "coloring/CographVertexColoring.hpp"
+#include "decomposition/CographPathwidth.hpp"
 #include "independent_set/CographIndependentSet.hpp"
-#include "pathwidth/CographPathwidth.hpp"
 #include "recognition/ChordalGraphRecognition.hpp"
 #include "recognition/CographRecognition.hpp"
 #include "recognition/PerfectGraphRecognition.hpp"
@@ -175,7 +175,7 @@ static void verify_cograph_cotree(const NetworKit::Graph &G, const Koala::Cotree
         } else {
             ASSERT_TRUE(
                 node.type == Koala::NodeType::UNION_NODE ||
-                node.type == Koala::NodeType::COMPLEMENT_NODE);
+                node.type == Koala::NodeType::JOIN_NODE);
             ASSERT_GE(node.size, 2);
         }
         if (i == tree.getRoot()) {
@@ -203,7 +203,7 @@ static void verify_cograph_cotree(const NetworKit::Graph &G, const Koala::Cotree
                 p = tree.getNode(p).parent;
             }
             ASSERT_NE(p, NetworKit::none);
-            ASSERT_EQ(tree.getNode(p).type == Koala::NodeType::COMPLEMENT_NODE, G.hasEdge(u, v));
+            ASSERT_EQ(tree.getNode(p).type == Koala::NodeType::JOIN_NODE, G.hasEdge(u, v));
         }
     }
 }

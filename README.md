@@ -84,7 +84,7 @@ Moreover, they set up an online graph editor <a href="https://stos.eti.pg.gda.pl
    1. [Cographs](include/recognition/CographRecognition.hpp): Habib-Paul, Bretscher-Corneil-Habib-Paul, Corneil-Perl-Stewart, Dahlhaus (sequential)
    1. [Chordal graphs](include/recognition/ChordalGraphRecognition.hpp): Rose-Tarjan-Lueker (LexBFS), Tarjan-Yannakakis
 1. [Graph decomposition](include/decomposition/):
-   1. [Algorithm for treewidth and pathwidth in cographs](include/pathwidth/CographPathwidth.hpp)
+   1. [Algorithm for treewidth and pathwidth in cographs](include/decomposition/CographPathwidth.hpp)
    1. [Katsikarelis tree decomposition for planar graphs](include/decomposition/KatsikarelisPlanarTreeDecomposition.hpp)
 1. [Graph traversal](include/traversal/): [BFS](include/traversal/BFS.hpp), [DFS](include/traversal/DFS.hpp), [LexBFS](include/traversal/LexBFS.hpp)
 1. Shortest path algorithms:
