@@ -1,6 +1,7 @@
 #include "coloring/CographVertexColoring.hpp"
 
 #include <algorithm>
+#include <vector>
 
 namespace Koala {
 
@@ -53,12 +54,13 @@ void CographVertexColoring::subtree_colors() {
 }
 
 void CographVertexColoring::end_of_coloring() {
+    std::vector<NetworKit::count> vertex_colors(graph.upperNodeIdBound());
     while (!st.empty()) {
         NetworKit::node v = st.top();
         st.pop();
         const auto& node = cotree.getNode(v);
         if (node.type == NodeType::LEAF) {
-            colors[node.number] = color[v];
+            vertex_colors[node.number] = color[v];
         } else {
             cotree.forChildren(
                 v, [&](auto child) {
@@ -66,6 +68,10 @@ void CographVertexColoring::end_of_coloring() {
                     st.push(child);
                 });
         }
+    }
+    // Live IDs are increasing, so end() is the insertion position for every color.
+    for (auto v : graph.nodeRange()) {
+        colors.emplace_hint(colors.end(), v, vertex_colors[v]);
     }
 }
 

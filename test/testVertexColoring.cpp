@@ -306,22 +306,24 @@ TEST_P(CographVertexColoringTest, test) {
 }
 
 TEST(CographVertexColoring, colors_only_leaves_under_the_selected_root) {
-    NetworKit::Graph G(2);
-    G.addEdge(0, 1);
+    NetworKit::Graph G(4);
+    G.removeNode(0);
+    G.removeNode(2);
+    G.addEdge(1, 3);
     Koala::Cotree tree;
     auto root = tree.addOperation(NetworKit::none, Koala::NodeType::UNION_NODE);
-    tree.addLeaf(root, 2);
+    tree.addLeaf(root, 4);
     auto join = tree.addOperation(root, Koala::NodeType::JOIN_NODE);
-    tree.addLeaf(join, 0);
     tree.addLeaf(join, 1);
+    tree.addLeaf(join, 3);
     tree.setRoot(join);
 
     Koala::CographVertexColoring algorithm(G, tree);
     algorithm.run();
     const auto& colors = algorithm.getColoring();
     ASSERT_EQ(colors.size(), 2);
-    EXPECT_NE(colors.at(0), colors.at(1));
-    EXPECT_FALSE(colors.contains(2));
+    EXPECT_NE(colors.at(1), colors.at(3));
+    EXPECT_FALSE(colors.contains(4));
 }
 
 INSTANTIATE_TEST_SUITE_P(
