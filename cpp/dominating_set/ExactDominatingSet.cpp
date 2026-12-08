@@ -264,11 +264,11 @@ void SchiermeyerDominatingSet::run() {
     NetworKit::Graph core_graph = get_core_graph(graph, free, bound, required);
     if (bound.empty()) {
         dominating_set.insert(required.begin(), required.end());
-        return;
-    }
-    auto unrequired = merge(free, bound);
-    if (!find_small_MODS(core_graph, unrequired)) {
-        find_big_MODS(core_graph, unrequired);
+    } else {
+        auto unrequired = merge(free, bound);
+        if (!find_small_MODS(core_graph, unrequired)) {
+            find_big_MODS(core_graph, unrequired);
+        }
     }
     hasRun = true;
 }
