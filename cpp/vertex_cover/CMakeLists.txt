@@ -1,6 +1,7 @@
 koala_add_module(vertexCover
     VertexCover.cpp
-    BakerKOuterplanarGraphVertexCover.cpp
-    BakerPlanarGraphVertexCover.cpp
+    planar/BodlaenderVertexCover.cpp
+    planar/BakerVertexCover.cpp
+    planar/BakerKOuterplanarVertexCover.cpp
     PlanarVertexCover.cpp
 )

@@ -3,7 +3,7 @@
 #include <type_traits>
 
 #include "benchmark/utils.hpp"
-#include "pathwidth/CographPathwidth.hpp"
+#include "decomposition/CographPathwidth.hpp"
 #include "recognition/CographRecognition.hpp"
 
 template <typename T>

@@ -8,9 +8,9 @@ namespace Koala {
 
 /**
  * Kind of cotree node. A union adds no edges between children, while a join adds all
- * such edges. COMPLEMENT_NODE is a compatibility spelling for JOIN_NODE.
+ * such edges.
  */
-enum class NodeType { UNKNOWN, LEAF, UNION_NODE, JOIN_NODE, COMPLEMENT_NODE = JOIN_NODE };
+enum class NodeType { UNKNOWN, LEAF, UNION_NODE, JOIN_NODE };
 
 /**
  * Links and label of one cotree node.

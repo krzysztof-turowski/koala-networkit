@@ -28,11 +28,12 @@ class BranchAndReduceDominatingSet : public DominatingSet {
      * Execute the exact dominating set procedure via set covering.
      */
     void run() {
-        hasRun = true;
+        hasRun = false;
+        dominating_set.clear();
         std::vector<std::set<NetworKit::node>> family;
-        for (const auto &u : graph->nodeRange()) {
+        for (const auto &u : graph.nodeRange()) {
             std::set<NetworKit::node> neighborhood(
-                graph->neighborRange(u).begin(), graph->neighborRange(u).end());
+                graph.neighborRange(u).begin(), graph.neighborRange(u).end());
             neighborhood.insert(u);
             family.emplace_back(neighborhood);
         }
@@ -45,6 +46,7 @@ class BranchAndReduceDominatingSet : public DominatingSet {
                 dominating_set.insert(i);
             }
         }
+        hasRun = true;
     }
 };
 

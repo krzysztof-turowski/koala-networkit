@@ -42,7 +42,7 @@ TEST(CotreeTest, removes_and_replaces_children_in_constant_time_shape) {
     auto first = tree.add(Koala::NodeType::LEAF, 1);
     auto second = tree.add(Koala::NodeType::LEAF, 2);
     auto third = tree.add(Koala::NodeType::LEAF, 3);
-    auto replacement = tree.add(Koala::NodeType::COMPLEMENT_NODE);
+    auto replacement = tree.add(Koala::NodeType::JOIN_NODE);
     tree.setRoot(root);
 
     tree.addChild(root, first);
@@ -125,7 +125,7 @@ TEST(CotreeTest, replaces_with_an_adjacent_sibling_in_either_direction) {
 TEST(CotreeTest, preserves_links_on_self_replacement_and_parent_mismatch) {
     Koala::Cotree tree;
     auto root = tree.add(Koala::NodeType::UNION_NODE);
-    auto group = tree.add(Koala::NodeType::COMPLEMENT_NODE);
+    auto group = tree.add(Koala::NodeType::JOIN_NODE);
     auto leaf = tree.add(Koala::NodeType::LEAF, 0);
     tree.setRoot(root);
     tree.addChild(root, group);
@@ -146,7 +146,7 @@ TEST(CotreeTest, selecting_an_attached_root_detaches_its_subtree) {
     Koala::Cotree tree;
     auto root = tree.add(Koala::NodeType::UNION_NODE);
     auto tail = tree.add(Koala::NodeType::LEAF, 0);
-    auto middle = tree.add(Koala::NodeType::COMPLEMENT_NODE);
+    auto middle = tree.add(Koala::NodeType::JOIN_NODE);
     auto head = tree.add(Koala::NodeType::LEAF, 1);
     auto leaf = tree.add(Koala::NodeType::LEAF, 2);
     tree.setRoot(root);
@@ -197,7 +197,7 @@ TEST(CotreeTest, canonicalization_suppresses_unary_nodes_before_merging_operatio
 
 TEST(CotreeTest, replaces_the_root_with_an_attached_subtree) {
     Koala::Cotree tree;
-    auto root = tree.addOperation(NetworKit::none, Koala::NodeType::COMPLEMENT_NODE);
+    auto root = tree.addOperation(NetworKit::none, Koala::NodeType::JOIN_NODE);
     EXPECT_EQ(tree.getNode(root).type, Koala::NodeType::JOIN_NODE);
     auto internal = tree.ensureOperation(root, Koala::NodeType::UNION_NODE);
     auto leaf = tree.addLeaf(internal, 9);

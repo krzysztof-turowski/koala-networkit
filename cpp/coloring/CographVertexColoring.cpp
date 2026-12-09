@@ -34,7 +34,7 @@ void CographVertexColoring::subtree_colors() {
             if (node.type == NodeType::LEAF) {
                 color[v] = 0;
                 number_of_colors[v] = 1;
-            } else if (node.type == NodeType::COMPLEMENT_NODE) {
+            } else if (node.type == NodeType::JOIN_NODE) {
                 NetworKit::count color_offset = 0;
                 cotree.forChildren(
                     v, [&](auto child) {

@@ -1,3 +1,7 @@
 backup/*
 build/*
 input/*
+AGENTS.md
+.agents/*
+.codex
+.vscode/*

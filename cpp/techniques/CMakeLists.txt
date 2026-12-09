@@ -1,5 +1,5 @@
 koala_add_module(techniques
-    BakerKOuterplanarGraphScheme.cpp
+    baker/BakerKOuterplanarScheme.cpp
 )
 
 add_subdirectory(separator)

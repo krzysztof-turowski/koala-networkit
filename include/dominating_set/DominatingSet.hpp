@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <optional>
 #include <set>
 
 #include <networkit/base/Algorithm.hpp>
@@ -17,32 +16,33 @@ namespace Koala {
 
 /**
  * @ingroup dominating_set
- * The base class for the dominating set algorithms.
+ * Base class for dominating set algorithms.
  *
+ * Every vertex must belong to the returned set or have a neighbor in it.
+ * The graph must outlive the algorithm. Keep it unchanged between run() and check().
  */
 class DominatingSet : public NetworKit::Algorithm {
  public:
     /**
-     * Given an input graph, set up the vertex coloring procedure.
+     * Bind the graph for the dominating-set algorithm.
      *
-     * @param graph The input graph.
+     * @param graph Input graph, which must outlive the algorithm.
      */
-    explicit DominatingSet(NetworKit::Graph &graph);
+    explicit DominatingSet(const NetworKit::Graph &graph);
+    explicit DominatingSet(const NetworKit::Graph&&) = delete;
 
     /**
-     * Return the dominating set found by the algorithm.
-     *
-     * @return a set with vertices in the dominating set.
+     * @return The computed dominating set.
      */
     const std::set<NetworKit::node>& getDominatingSet() const;
 
     /**
-     * Verify the result found by the algorithm.
+     * Assert that the set dominates every vertex.
      */
     void check() const;
 
  protected:
-    std::optional<NetworKit::Graph> graph;
+    const NetworKit::Graph& graph;
     std::set<NetworKit::node> dominating_set;
 };
 
