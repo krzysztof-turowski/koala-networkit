@@ -46,8 +46,6 @@ class BodlaenderFixedTreewidthScheme {
      */
     explicit BodlaenderFixedTreewidthScheme(Problem problem) : problem(std::move(problem)) {}
 
-     * @param graph Undirected graph without parallel edges.
-     * @param td Valid decomposition of graph. Keep it alive while the solver uses it.
     /**
      * Extract a problem solution from the optimal labeling.
      *
