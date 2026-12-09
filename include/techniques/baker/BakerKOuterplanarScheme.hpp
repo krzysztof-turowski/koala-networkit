@@ -224,14 +224,6 @@ struct BakerForest {
 };
 
 /**
- * Peel the graph from its computed exterior faces.
- *
- * @param graph Undirected planar graph without parallel edges.
- * @return The embedding and peeling levels, with no face trees.
- */
-BakerForest buildBakerLayers(const NetworKit::Graph &graph);
-
-/**
  * Construct the Baker forest from a computed embedding.
  *
  * @param graph Undirected planar graph without parallel edges.
@@ -719,9 +711,8 @@ class BakerSliceProgram {
  *
  * For the built-in adapters with \f$r\f$ states, create at level \f$h\f$ takes
  * \f$O(r^{2h}+h r^{h+1})\f$ time. Adjust, extend, and contract take \f$O(r^{2h})\f$ each.
- * On an \f$n\f$-vertex component of depth \f$k\f$, the total is \f$O(n r^{3k})\f$ time and
- * \f$O(n r^{2k})\f$ space. Boundary paths share \f$O(n)\f$ links. ID-indexed arrays also
- * require space proportional to upperNodeIdBound().
+ * On an \f$n\f$-vertex component of depth \f$k\f$, the slice DP takes \f$O(n r^{3k})\f$ time
+ * and \f$O(n r^{2k})\f$ space. Boundary paths share \f$O(n)\f$ links.
  *
  * @note Figure 13 can pick the wrong dividing point on a closed face walk. The incident
  * triangle corner identifies the correct occurrence.

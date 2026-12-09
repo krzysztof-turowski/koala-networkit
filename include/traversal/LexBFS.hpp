@@ -13,8 +13,8 @@ namespace Traversal {
  * Visit vertices by lexicographic breadth-first search, breaking equal labels by tie order.
  *
  * With an earlier sweep as the tie order, complement mode implements the LexBFS-minus
- * sweep of Bretscher et al. Both modes use \f$O(B + m)\f$ time and space, where \f$B\f$
- * is the vertex ID bound and \f$m\f$ the number of edges or arcs.
+ * sweep of Bretscher et al. Both modes use \f$O(n + m)\f$ time and space in the standard
+ * adjacency-list model for \f$n\f$ vertices and \f$m\f$ edges or arcs.
  *
  * @param G          A loopless graph with distinct neighbors. Directed storage is accepted
  *                   if every arc is reciprocated. Weights and edge IDs are ignored.

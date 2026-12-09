@@ -249,23 +249,20 @@ TEST(BakerKOuterplanarCoverTest, DominatingAdapterHasThreeStates) {
     BakerDominatingSet problem;
     EXPECT_EQ(problem.stateCount(), 3);
 
-    std::size_t first = 0;
-    std::size_t second = 0;
-    EXPECT_TRUE(
-        problem.splitMergeState(
-        BakerDominatingSet::SELECTED, first, second));
-    EXPECT_EQ(first, BakerDominatingSet::SELECTED);
-    EXPECT_EQ(second, BakerDominatingSet::SELECTED);
-    EXPECT_TRUE(
-        problem.splitMergeState(
-        BakerDominatingSet::CERTIFIED, first, second));
-    EXPECT_EQ(first, BakerDominatingSet::CERTIFIED);
-    EXPECT_EQ(second, BakerDominatingSet::PENDING);
-    EXPECT_TRUE(
-        problem.splitMergeState(
-        BakerDominatingSet::PENDING, first, second));
-    EXPECT_EQ(first, BakerDominatingSet::PENDING);
-    EXPECT_EQ(second, BakerDominatingSet::CERTIFIED);
+    auto check_split = [&](
+        std::size_t state, std::size_t expected_first, std::size_t expected_second) {
+        std::size_t left, first, second, right;
+        const bool routed = problem.mergeInputStates(
+            0, 1, 2, problem.SELECTED, state, problem.PENDING, left, first, second, right);
+        ASSERT_TRUE(routed);
+        EXPECT_EQ(left, problem.SELECTED);
+        EXPECT_EQ(first, expected_first);
+        EXPECT_EQ(second, expected_second);
+        EXPECT_EQ(right, problem.PENDING);
+    };
+    check_split(problem.SELECTED, problem.SELECTED, problem.SELECTED);
+    check_split(problem.CERTIFIED, problem.CERTIFIED, problem.PENDING);
+    check_split(problem.PENDING, problem.PENDING, problem.CERTIFIED);
 }
 
 TEST(BakerKOuterplanarCoverTest, EmptyAndIsolatedVertices) {

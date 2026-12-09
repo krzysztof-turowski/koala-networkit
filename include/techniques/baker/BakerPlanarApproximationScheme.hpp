@@ -65,8 +65,6 @@ class BakerPlanarApproximationScheme {
     double getEpsilon() const { return epsilon; }
 
  protected:
-    const NetworKit::Graph& G;
-
     /** Bind the graph and set the approximation tolerance. */
     BakerPlanarApproximationScheme(const NetworKit::Graph &graph, double epsilon)
         : G(graph), epsilon(epsilon) {
@@ -111,6 +109,7 @@ class BakerPlanarApproximationScheme {
         NetworKit::count core_first, core_last, low, high;
     };
 
+    const NetworKit::Graph& G;
     double epsilon;
 
     typename Problem::Solution solve_shift(

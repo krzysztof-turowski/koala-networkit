@@ -71,15 +71,21 @@ std::vector<TreeDecomposition::BagId> TreeDecomposition::vertexOwners(
     if (graph.isDirected()) throw std::invalid_argument("Expected an undirected graph");
     const auto none = bags.size();
     std::vector<BagId> owner(graph.upperNodeIdBound(), none);
-    for (auto i : order) {
-        const auto& parent = bags[parents[i]];
-        auto it = parent.begin();
-        for (auto v : bags[i]) {
-            if (!graph.hasNode(v)) throw std::invalid_argument("Invalid bag vertex");
-            while (it != parent.end() && *it < v) ++it;
-            if (i != getRoot() && it != parent.end() && *it == v) continue;
-            if (owner[v] != none) throw std::invalid_argument("Disconnected vertex bags");
-            owner[v] = i;
+    for (auto v : bags[getRoot()]) {
+        if (!graph.hasNode(v)) throw std::invalid_argument("Invalid bag vertex");
+        owner[v] = getRoot();
+    }
+    std::vector<BagId> marked_parent(graph.upperNodeIdBound(), none);
+    for (auto parent : order) {
+        if (children[parent].empty()) continue;
+        for (auto v : bags[parent]) marked_parent[v] = parent;
+        for (auto child : children[parent]) {
+            for (auto v : bags[child]) {
+                if (!graph.hasNode(v)) throw std::invalid_argument("Invalid bag vertex");
+                if (marked_parent[v] == parent) continue;
+                if (owner[v] != none) throw std::invalid_argument("Disconnected vertex bags");
+                owner[v] = child;
+            }
         }
     }
     for (auto u : graph.nodeRange())

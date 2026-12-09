@@ -3,8 +3,6 @@
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
-#include <tuple>
-#include <utility>
 #include <vector>
 
 #include <networkit/graph/AdjListGraph.hpp>
@@ -44,34 +42,6 @@ struct CardinalityMonoid {
     /** Return whether the first objective value is strictly better. */
     static bool better(Value a, Value b) { return Maximize ? a > b : a < b; }
 };
-
-/**
- * Extend the assignment space by one domain.
- *
- * @param a Number of assignments to the preceding variables.
- * @param b Number of labels in the new domain.
- * @return The number of joint assignments.
- * @throws std::length_error If the product exceeds the index range.
- */
-inline std::size_t checkedECCProduct(std::size_t a, std::size_t b) {
-    if (a && b > std::numeric_limits<std::size_t>::max() / a)
-        throw std::length_error("ECC assignment space exceeds index range");
-    return a * b;
-}
-
-/** Return the tuple of neutral elements for the supplied constraint monoids. */
-template <class Monoids>
-auto eccConstraintIdentities(const Monoids &monoids) {
-    return std::apply([](const auto &...m) { return std::make_tuple(m.identity()...); }, monoids);
-}
-
-/** Combine corresponding components of two tuples using their constraint monoids. */
-template <class Monoids, class Values>
-Values composeECCConstraints(const Monoids &monoids, const Values &a, const Values &b) {
-    return [&]<std::size_t... I>(std::index_sequence<I...>) {
-        return Values{std::get<I>(monoids).combine(std::get<I>(a), std::get<I>(b))...};
-    }(std::make_index_sequence<std::tuple_size_v<Values>>{});
-}
 
 /**
  * Charge a selected vertex to the incident edge with the smallest opposite endpoint.

@@ -65,32 +65,6 @@ class BakerVertexCover final {
         return first < second;
     }
 
-    /** Return the vertex's cardinality contribution in this state. */
-    Value vertexValue(NetworKit::node, std::size_t state) const {
-        return state == INCLUDED ? 1 : 0;
-    }
-
-    /** Return whether the endpoint states satisfy the local edge constraint. */
-    bool isValidEdge(
-        NetworKit::node, std::size_t first_state,
-        NetworKit::node, std::size_t second_state) const {
-        return first_state == INCLUDED || second_state == INCLUDED;
-    }
-
-    /** Add two partial cardinalities, propagating infeasibility. */
-    Value combineValues(Value first, Value second) const {
-        if (isInfeasible(first) || isInfeasible(second)) {
-            return infeasibleValue();
-        }
-        return first + second;
-    }
-
-    /** Subtract the contribution of a vertex counted on both boundaries. */
-    Value removeDuplicate(
-        Value value, NetworKit::node vertex, std::size_t state) const {
-        return value - vertexValue(vertex, state);
-    }
-
     /** Populate the leaf table from assignments on the cut and its original edges. */
     void create(const PlanarGraphTools::PlanarEdgeIndex &original_edges, Table &out) const;
 
@@ -118,13 +92,13 @@ class BakerVertexCover final {
                 }
             }
             if (graph.hasEdge(boundary[i], boundary[i])
-                && !isValidEdge(
+                && !is_valid_edge(
                     boundary[i], states[i], boundary[i], states[i])) {
                 return std::nullopt;
             }
             if (!duplicate) {
-                value = combineValues(
-                    value, vertexValue(boundary[i], states[i]));
+                value = combine_values(
+                    value, vertex_value(boundary[i], states[i]));
             }
         }
         for (std::size_t first = 0; first < boundary.size(); ++first) {
@@ -132,7 +106,7 @@ class BakerVertexCover final {
                  second < boundary.size(); ++second) {
                 if (boundary[first] != boundary[second]
                     && graph.hasEdge(boundary[first], boundary[second])
-                    && !isValidEdge(
+                    && !is_valid_edge(
                         boundary[first], states[first],
                         boundary[second], states[second])) {
                     return std::nullopt;
@@ -169,11 +143,11 @@ class BakerVertexCover final {
         if (x == y) {
             return output_states[0] == output_states[level]
                 && (!graph.hasEdge(x, x)
-                    || isValidEdge(
+                    || is_valid_edge(
                         x, output_states[0], x, output_states[0]));
         }
         return !graph.hasEdge(x, y)
-            || isValidEdge(
+            || is_valid_edge(
                 x, output_states[0], y, output_states[level]);
     }
 
@@ -182,7 +156,7 @@ class BakerVertexCover final {
         Value input_value, NetworKit::node x, NetworKit::node y,
         const std::vector<std::size_t> &output_states) const {
         if (x == y) {
-            return removeDuplicate(input_value, x, output_states[0]);
+            return remove_duplicate(input_value, x, output_states[0]);
         }
         return input_value;
     }
@@ -202,20 +176,8 @@ class BakerVertexCover final {
         }
         first_left_state = output_left_state;
         second_right_state = output_right_state;
-        return splitMergeState(
+        return split_merge_state(
             merge_state, first_middle_state, second_middle_state);
-    }
-
-    /** Decode a valid shared routing state into its two child states. */
-    bool splitMergeState(
-        std::size_t merge_state, std::size_t &first_state,
-        std::size_t &second_state) const {
-        if (merge_state >= stateCount()) {
-            return false;
-        }
-        first_state = merge_state;
-        second_state = merge_state;
-        return true;
     }
 
     /** Write the normalized output states and return whether they are compatible. */
@@ -237,9 +199,9 @@ class BakerVertexCover final {
         if (middle_boundary.size() != middle_states.size()) {
             return infeasibleValue();
         }
-        Value value = combineValues(first, second);
+        Value value = combine_values(first, second);
         for (std::size_t i = 0; i < middle_boundary.size(); ++i) {
-            value = removeDuplicate(
+            value = remove_duplicate(
                 value, middle_boundary[i], middle_states[i]);
         }
         return value;
@@ -249,7 +211,7 @@ class BakerVertexCover final {
      * Combine child cardinalities using the correction for their shared boundary assignment.
      */
     Value mergeCorrectedValues(Value left, Value right, Value correction) const {
-        return combineValues(combineValues(left, right), correction);
+        return combine_values(combine_values(left, right), correction);
     }
 
     /** Return whether the vertex may leave the boundary in the given state. */
@@ -276,7 +238,7 @@ class BakerVertexCover final {
         }
         const std::size_t state = output_states[0];
         if (graph.hasEdge(z, z)
-            && !isValidEdge(z, state, z, state)) {
+            && !is_valid_edge(z, state, z, state)) {
             return false;
         }
 
@@ -286,12 +248,12 @@ class BakerVertexCover final {
             input_states[input_level + i] =
                 output_states[output_level + i + 1];
             if (graph.hasEdge(z, input_boundary.left[i])
-                && !isValidEdge(
+                && !is_valid_edge(
                     z, state, input_boundary.left[i], input_states[i])) {
                 return false;
             }
             if (graph.hasEdge(z, input_boundary.right[i])
-                && !isValidEdge(
+                && !is_valid_edge(
                     z, state, input_boundary.right[i],
                     input_states[input_level + i])) {
                 return false;
@@ -304,7 +266,7 @@ class BakerVertexCover final {
     Value extendValue(
         Value input_value, NetworKit::node z,
         std::size_t state) const {
-        return combineValues(input_value, vertexValue(z, state));
+        return combine_values(input_value, vertex_value(z, state));
     }
 
     /** Return whether the root assignment satisfies all remaining obligations. */
@@ -321,6 +283,45 @@ class BakerVertexCover final {
     /** Return whether the boundary state selects the vertex. */
     bool isSelectedState(std::size_t state) const {
         return state == INCLUDED;
+    }
+
+ private:
+    /** Return the vertex's cardinality contribution in this state. */
+    Value vertex_value(NetworKit::node, std::size_t state) const {
+        return state == INCLUDED ? 1 : 0;
+    }
+
+    /** Return whether the endpoint states satisfy the local edge constraint. */
+    bool is_valid_edge(
+        NetworKit::node, std::size_t first_state,
+        NetworKit::node, std::size_t second_state) const {
+        return first_state == INCLUDED || second_state == INCLUDED;
+    }
+
+    /** Add two partial cardinalities, propagating infeasibility. */
+    Value combine_values(Value first, Value second) const {
+        if (isInfeasible(first) || isInfeasible(second)) {
+            return infeasibleValue();
+        }
+        return first + second;
+    }
+
+    /** Subtract the contribution of a vertex counted on both boundaries. */
+    Value remove_duplicate(
+        Value value, NetworKit::node vertex, std::size_t state) const {
+        return value - vertex_value(vertex, state);
+    }
+
+    /** Decode a valid shared routing state into its two child states. */
+    bool split_merge_state(
+        std::size_t merge_state, std::size_t &first_state,
+        std::size_t &second_state) const {
+        if (merge_state >= stateCount()) {
+            return false;
+        }
+        first_state = merge_state;
+        second_state = merge_state;
+        return true;
     }
 };
 

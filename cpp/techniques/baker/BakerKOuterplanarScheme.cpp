@@ -120,23 +120,14 @@ static void double_bridges(PlanarGraphTools::PlaneMap &m, BakerForest &f) {
     m.rotations();
 }
 
-struct BakerTreeBuilder {
-    PlanarGraphTools::PlaneMap& m;
-    BakerForest& f;
-    BakerLevelEmbedding rings;
-    std::vector<NetworKit::index> component, face_vertex, position;
-    PlanarGraphTools::Walk base;
-    std::vector<PlanarGraphTools::Walk> leaf_darts;
-    const BakerBoundaryPath empty_boundary = BakerBoundaryPath::sharedRoot();
-    PlanarGraphTools::Walk attachment;
-    std::vector<bool> visited_face;
-
+class BakerTreeBuilder {
+ public:
     BakerTreeBuilder(PlanarGraphTools::PlaneMap &map, BakerForest &forest)
         : m(map), f(forest), rings(m, f), component(f.levels.size(), nil),
           face_vertex(rings.faces.walks.size(), nil), position(m.tail.size(), nil),
           base(face_vertex), attachment(m.tail.size(), nil), visited_face(face_vertex.size()) {}
 
-    void build_level_trees(const NetworKit::Graph &graph) {
+    void buildLevelTrees(const NetworKit::Graph &graph) {
         collect_level_components(graph);
         std::vector<std::vector<NetworKit::index>> by_level(f.outerplanarity() + 1);
         for (NetworKit::index i = 0; i < f.trees.size(); ++i)
@@ -152,6 +143,17 @@ struct BakerTreeBuilder {
             }
         }
     }
+
+ private:
+    PlanarGraphTools::PlaneMap& m;
+    BakerForest& f;
+    BakerLevelEmbedding rings;
+    std::vector<NetworKit::index> component, face_vertex, position;
+    PlanarGraphTools::Walk base;
+    std::vector<PlanarGraphTools::Walk> leaf_darts;
+    const BakerBoundaryPath empty_boundary = BakerBoundaryPath::sharedRoot();
+    PlanarGraphTools::Walk attachment;
+    std::vector<bool> visited_face;
 
     void collect_level_components(const NetworKit::Graph &graph) {
         for (auto u : graph.nodeRange()) {
@@ -376,7 +378,7 @@ static BakerForest prepare(const NetworKit::Graph &graph, PlanarGraphTools::Plan
     f.embedding = std::move(layers.embedding);
     triangulate_regions(m, f);
     double_bridges(m, f);
-    BakerTreeBuilder(m, f).build_level_trees(graph);
+    BakerTreeBuilder(m, f).buildLevelTrees(graph);
     PlanarGraphTools::PlanarEdgeIndex original_edges(graph);
     for (auto& tree : f.trees)
         for (auto& v : tree.vertices)
@@ -385,12 +387,6 @@ static BakerForest prepare(const NetworKit::Graph &graph, PlanarGraphTools::Plan
     return f;
 }
 
-BakerForest buildBakerLayers(const NetworKit::Graph &graph) {
-    auto layers = PlanarGraphTools::computeLayers(graph);
-    BakerForest f(std::move(layers.levels));
-    f.embedding = std::move(layers.embedding);
-    return f;
-}
 BakerForest buildBakerForest(const NetworKit::Graph &graph) {
     return prepare(graph, PlanarGraphTools::computeLayers(graph));
 }

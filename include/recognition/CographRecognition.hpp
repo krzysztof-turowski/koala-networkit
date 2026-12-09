@@ -26,10 +26,6 @@ namespace Koala {
  * ignoring weights and edge IDs. After run(), isCograph() reports the decision and
  * getCotree() supplies the decomposition on success. Keep the graph unchanged while
  * using these results. Calling a result accessor before run() throws std::runtime_error.
- *
- * For \f$n\f$ vertices, \f$m\f$ edges, and vertex ID bound \f$B\f$, the incremental,
- * three-sweep, and twin-elimination algorithms take \f$O(B + m)\f$ time. The sequential
- * Dahlhaus algorithm takes \f$O(B + (n + m)\log(n + 1))\f$ time.
  */
 class CographRecognition : public NetworKit::Algorithm {
  public:
@@ -94,6 +90,9 @@ class CographRecognition : public NetworKit::Algorithm {
  * An initial order breaks ties in a complement sweep, whose order breaks ties in the final
  * graph sweep. Neighborhood inclusions in the latter two orders determine acceptance.
  *
+ * For \f$n\f$ vertices and \f$m\f$ edges, recognition takes \f$O(n + m)\f$ time
+ * in the standard adjacency-list model.
+ *
  * @note This implements the WG 2003 variant and omits extraction of an induced
  *       \f$P_4\f$ on rejection.
  *
@@ -118,6 +117,9 @@ class BretscherCorneilHabibPaulCographRecognition final : public CographRecognit
  * For each new vertex, MARK propagates adjacency to the current cotree and FIND-LOWEST
  * locates the attachment point. Successful recognition suppresses the unary join root
  * used during insertion for disconnected graphs.
+ *
+ * For \f$n\f$ vertices and \f$m\f$ edges, recognition takes \f$O(n + m)\f$ time
+ * in the standard adjacency-list model.
  *
  * @note Rejection ends the run without exposing the accepted prefix as a result.
  *
@@ -160,6 +162,9 @@ class CorneilPerlStewartCographRecognition final : public CographRecognition {
  * Balanced pivot and degree decompositions construct a candidate cotree. Verification
  * counts its represented edges and uses heavy paths to check that the endpoints of every
  * input edge have a join as their least common ancestor.
+ *
+ * For \f$n\f$ vertices and \f$m\f$ edges, recognition takes \f$O((n + m)\log(n + 1))\f$ time
+ * in the standard adjacency-list model.
  *
  * @see E. Dahlhaus,
  *      "Efficient parallel recognition algorithms of cographs and distance hereditary
@@ -232,6 +237,9 @@ class DahlhausCographRecognition final : public CographRecognition {
  *
  * Algorithm 2 orders the vertices. Algorithm 5 contracts successive twins in that order.
  * On success the binary contraction tree is reduced to the canonical cotree.
+ *
+ * For \f$n\f$ vertices and \f$m\f$ edges, recognition takes \f$O(n + m)\f$ time
+ * in the standard adjacency-list model.
  *
  * @see M. Habib and C. Paul,
  *      "A simple linear time algorithm for cograph recognition", 2005.
