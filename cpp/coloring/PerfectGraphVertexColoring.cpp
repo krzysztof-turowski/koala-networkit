@@ -74,7 +74,8 @@ static void cut_ellipsoid(
         }
     }
 
-    // Adaptive precision in place of allocating the final bit budget up front.
+    // GLS (2.3.3) fixes p fractional bits for the whole run. Here a lower
+    // eigenvalue bound tells us when to double the common denominator exactly.
     // Before the GLS inflation, H = A - 2bb'/(d+1) >= (d-1)A/(d+1).
     // Keep scale * lambda_min(H) >= 1024 d^3. Rounding then costs at most
     // 1/(1024 d²) in relative shape and in the H^{-1} norm of the center shift.
@@ -144,24 +145,10 @@ static NTL::vec_ZZ theta_objective(
     return objective;
 }
 
-// GLS (6.3.2)–(6.3.5) specialized to the integral optimum on a perfect graph.
-static NetworKit::count maximize_theta(
-    int64_t n, const std::vector<std::pair<int64_t, int64_t>> &nonedges,
-    const NTL::vec_ZZ &objective, const NTL::ZZ &constant, const NTL::ZZ &Q,
-    NTL::ZZ low, NTL::ZZ high) {
+// GLS (6.3.2). Return the rounding guard for cut_ellipsoid and the cut limit.
+static std::pair<NTL::ZZ, NTL::ZZ> theta_precision(
+    int64_t n, const NTL::vec_ZZ &objective, const NTL::ZZ &Q) {
     const auto d = objective.length();
-    // (6.3.3) Project I/n to the free coordinates and start with the unit ball.
-    const auto guard = 1024 * NTL::power_ZZ(d, 3);
-    NTL::ZZ scale = n * guard * 4;
-    NTL::ZZ eigen_bound = scale;
-    NTL::vec_ZZ center(NTL::INIT_SIZE, d);
-    NTL::mat_ZZ shape;
-    NTL::ident(shape, d);
-    shape *= scale;
-    for (int64_t i = 0; i < n - 1; ++i) {
-        center[i] = scale / n;
-    }
-
     // Volume argument of (2.4) with the adaptive rounding above. By (5.2),
     // R = 1 and r >= 1/n³. Contracting the inner ball toward the optimum by
     // 1/(16 ||c||), c = objective/Q, gives a ball within 1/8 of the optimum.
@@ -171,14 +158,52 @@ static NetworKit::count maximize_theta(
     // <= -(1/4 - 1/1024)/d. Thus 4 d² log2(16 n³ ||c||) cuts suffice.
     const auto norm_bound = NTL::SqrRoot(objective * objective) + 1;
     const auto bits = NTL::NumBits(16 * NTL::power_ZZ(n, 3) * norm_bound / Q + 1);
-    auto steps = 4 * NTL::power_ZZ(d, 2) * bits;
+    return {1024 * NTL::power_ZZ(d, 3), 4 * NTL::power_ZZ(d, 2) * bits};
+}
+
+// GLS (6.3.3). Project I/n to the free coordinates and start with the unit ball.
+static std::pair<NTL::vec_ZZ, NTL::mat_ZZ> initial_ellipsoid(
+    int64_t n, int64_t d, const NTL::ZZ &scale) {
+    NTL::vec_ZZ center(NTL::INIT_SIZE, d);
+    for (int64_t i = 0; i < n - 1; ++i) {
+        center[i] = scale / n;
+    }
+    NTL::mat_ZZ shape;
+    NTL::ident(shape, d);
+    shape *= scale;
+    return {std::move(center), std::move(shape)};
+}
+
+// A feasible center gives a lower bound. The ellipsoid still contains a maximizer
+// of the rounded objective, so its support gives an upper bound. Allow 1/16 for
+// coefficient error and one numerator unit for the truncated support radius.
+static void update_theta_bounds(
+    const NTL::ZZ &value, const NTL::ZZ &unit, const NTL::ZZ &radius,
+    NTL::ZZ &low, NTL::ZZ &high) {
+    low = std::max(low, (value - unit / 16 + unit - 1) / unit);
+    high = std::min(high, (value + unit / 16 + radius + 1) / unit);
+}
+
+// GLS (6.3.5). Only after the full cut budget does the volume argument guarantee
+// a gap of at most 1/8 for the best feasible center. Adding the coefficient
+// error gives an upper bound of best/denominator + 3/16 on the integral optimum.
+static NTL::ZZ theta_volume_bound(const NTL::ZZ &best, const NTL::ZZ &denominator) {
+    return (best + 3 * denominator / 16) / denominator;
+}
+
+// GLS (6.3.4) specialized to the integral optimum on a perfect graph.
+static NetworKit::count maximize_theta(
+    int64_t n, const std::vector<std::pair<int64_t, int64_t>> &nonedges,
+    const NTL::vec_ZZ &objective, const NTL::ZZ &constant, const NTL::ZZ &Q,
+    NTL::ZZ low, NTL::ZZ high) {
+    auto [guard, steps] = theta_precision(n, objective, Q);
+    NTL::ZZ scale = n * guard * 4;
+    NTL::ZZ eigen_bound = scale;
+    auto [center, shape] = initial_ellipsoid(n, objective.length(), scale);
     NTL::ZZ best, denominator(1);
     while (low < high && steps > 0) {
         auto direction = separate(n, nonedges, center, scale);
         if (!direction.length()) {
-            // The center is feasible. Its value bounds theta from below.
-            // Every cut retains an optimum, hence ellipsoid support bounds it
-            // from above. Intersect both bounds with the integer lattice.
             const auto value = constant * scale + objective * center;
             const auto unit = Q * scale;
             const auto radius = NTL::SqrRoot(scale * (objective * (shape * objective)));
@@ -186,17 +211,16 @@ static NetworKit::count maximize_theta(
                 best = value;
                 denominator = unit;
             }
-            low = std::max(low, (value - unit / 16 + unit - 1) / unit);
-            high = std::min(high, (value + unit / 16 + radius + 1) / unit);
+            update_theta_bounds(value, unit, radius, low, high);
             direction = objective;
         }
         cut_ellipsoid(direction, center, shape, scale, eigen_bound, guard);
         --steps;
     }
+    // A singleton interval already certifies theta by integrality. Otherwise
+    // the exhausted budget supplies a second, independent upper bound.
     if (steps == 0 && low < high) {
-        // The volume argument bounds the rounded objective gap by 1/8.
-        // For the true optimum the interval is [best - 1/16, best + 3/16].
-        high = std::min(high, (best + 3 * denominator / 16) / denominator);
+        high = std::min(high, theta_volume_bound(best, denominator));
     }
     if (low != high) {
         throw std::runtime_error("No integral theta value for this graph");
@@ -314,7 +338,7 @@ static std::vector<NetworKit::node> tight_facet(
 // Subtract a tight clique facet with multiplier 1. The residual optimum drops
 // exactly one since each maximum clique loses one vertex, and all other clique
 // sizes are integral. Overlap gives the multipliers of the facets -x_u <= 0.
-static std::vector<std::vector<NetworKit::node>> clique_cover(
+static std::vector<std::vector<NetworKit::node>> unit_dual(
     const NetworKit::Graph &graph, const std::vector<NetworKit::node> &vertices,
     const std::vector<NetworKit::count> &unit, NetworKit::count omega,
     std::vector<NetworKit::count> &hits, std::vector<NetworKit::count> &coverage) {
@@ -336,8 +360,13 @@ static std::vector<std::vector<NetworKit::node>> clique_cover(
     // The clique rows sum to 1 + (coverage - 1) and their costs sum to omega.
     // Every vertex of a fixed maximum clique has coverage 1. Hence at most
     // n - omega coordinate facets have a positive multiplier, as in (2.6c).
-    // Normalize to (7.1). Each multiplier is integral, so removing one occurrence
-    // of an overcovered vertex uses the first case of the GLS normalization.
+    return facets;
+}
+
+// GLS (7.1). Each clique multiplier is one, so each excess occurrence can
+// be removed outright. Preserve the row order for the choice of C_1 in (7.2.2).
+static void normalize_clique_cover(
+    std::vector<std::vector<NetworKit::node>> &facets, std::vector<NetworKit::count> &coverage) {
     for (auto& facet : facets) {
         std::erase_if(facet, [&](auto u) noexcept {
             if (coverage[u] == 1) {
@@ -347,6 +376,16 @@ static std::vector<std::vector<NetworKit::node>> clique_cover(
             return true;
         });
     }
+}
+
+// GLS (7.2.1). Before normalization coverage[u] - 1 is the multiplier of
+// -x_u <= 0. Afterwards each vertex belongs to exactly one row.
+static std::vector<std::vector<NetworKit::node>> clique_cover(
+    const NetworKit::Graph &graph, const std::vector<NetworKit::node> &vertices,
+    const std::vector<NetworKit::count> &unit, NetworKit::count omega,
+    std::vector<NetworKit::count> &hits, std::vector<NetworKit::count> &coverage) {
+    auto facets = unit_dual(graph, vertices, unit, omega, hits, coverage);
+    normalize_clique_cover(facets, coverage);
     return facets;
 }
 
