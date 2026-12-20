@@ -1,8 +1,15 @@
+#include <gtest/gtest.h>
+
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <list>
+#include <set>
+#include <stdexcept>
+#include <type_traits>
 #include <utility>
 
-#include <gtest/gtest.h>
+#include <networkit/auxiliary/Random.hpp>
 
 #include "coloring/ChordalVertexColoring.hpp"
 #include "coloring/CographVertexColoring.hpp"
@@ -79,11 +86,24 @@ auto test_set_exact = testing::Values(
          {4, 5}, {4, 7}, {4, 8}, {5, 7}, {5, 8}, {6, 7}, {7, 8}},
         4});
 
-void check(const auto &parameters, const auto &colors, const NetworKit::count &max_color) {
-    for (auto [u, v] : parameters.E) {
+static void verify_coloring(
+    const NetworKit::Graph &G, const Koala::VertexColoring &algorithm,
+    NetworKit::count expected) {
+    const auto& colors = algorithm.getColoring();
+    ASSERT_EQ(colors.size(), G.numberOfNodes());
+    std::set<NetworKit::count> labels;
+    for (auto u : G.nodeRange()) {
+        ASSERT_TRUE(colors.contains(u));
+        EXPECT_GE(colors.at(u), 1u);
+        EXPECT_LE(colors.at(u), expected);
+        labels.insert(colors.at(u));
+    }
+    for (auto [u, v] : G.edgeRange()) {
         EXPECT_NE(colors.at(u), colors.at(v));
     }
-    EXPECT_EQ(max_color, parameters.colors);
+    EXPECT_EQ(labels.size(), expected);
+    EXPECT_EQ(algorithm.getMaximumColor(), labels.size());
+    algorithm.check();
 }
 
 TEST_P(RandomSequentialVertexColoringTest, test) {
@@ -91,7 +111,7 @@ TEST_P(RandomSequentialVertexColoringTest, test) {
     NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
     auto algorithm = Koala::RandomSequentialVertexColoring(G);
     algorithm.run();
-    check(parameters, algorithm.getColoring(), algorithm.getMaximumColor());
+    verify_coloring(G, algorithm, parameters.colors);
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -103,7 +123,7 @@ TEST_P(LargestFirstVertexColoringTest, test) {
     NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
     auto algorithm = Koala::LargestFirstVertexColoring(G);
     algorithm.run();
-    check(parameters, algorithm.getColoring(), algorithm.getMaximumColor());
+    verify_coloring(G, algorithm, parameters.colors);
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -142,7 +162,7 @@ TEST_P(SmallestLastVertexColoringTest, test) {
     NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
     auto algorithm = Koala::SmallestLastVertexColoring(G);
     algorithm.run();
-    check(parameters, algorithm.getColoring(), algorithm.getMaximumColor());
+    verify_coloring(G, algorithm, parameters.colors);
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -187,7 +207,7 @@ TEST_P(SaturatedLargestFirstVertexColoringTest, test) {
     NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
     auto algorithm = Koala::SaturatedLargestFirstVertexColoring(G);
     algorithm.run();
-    check(parameters, algorithm.getColoring(), algorithm.getMaximumColor());
+    verify_coloring(G, algorithm, parameters.colors);
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -202,13 +222,13 @@ INSTANTIATE_TEST_SUITE_P(
             10,
             {{0, 2}, {0, 3}, {0, 4}, {0, 5}, {1, 2}, {1, 3}, {1, 4}, {1, 5}, {2, 6}, {2, 8}, {3, 4},
              {3, 6}, {4, 6}, {5, 6}, {5, 7}, {5, 9}, {7, 8}, {7, 9}, {8, 9}},
-            4},
+            3},
         VertexColoringParameters{
             10,
             {{0, 1}, {0, 2}, {0, 3}, {0, 5}, {0, 6}, {0, 7}, {1, 2}, {1, 3}, {1, 4}, {1, 6}, {1, 7},
              {2, 3}, {2, 4}, {2, 5}, {2, 7}, {3, 4}, {3, 5}, {3, 6}, {4, 5}, {4, 7}, {4, 8}, {4, 9},
              {5, 6}, {5, 8}, {5, 9}, {6, 7}, {6, 8}, {6, 9}, {7, 8}, {7, 9}, {8, 9}},
-            6},
+            5},
         VertexColoringParameters{
             10,
             {{0, 1}, {0, 4}, {0, 5}, {0, 6}, {0, 8}, {1, 2}, {1, 4}, {1, 5}, {1, 7}, {1, 8}, {2, 3},
@@ -221,7 +241,7 @@ TEST_P(GreedyIndependentSetVertexColoringTest, test) {
     NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
     auto algorithm = Koala::GreedyIndependentSetVertexColoring(G);
     algorithm.run();
-    check(parameters, algorithm.getColoring(), algorithm.getMaximumColor());
+    verify_coloring(G, algorithm, parameters.colors);
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -240,7 +260,7 @@ TEST_P(BrownEnumerationVertexColoringTest, test) {
     NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
     auto algorithm = Koala::BrownEnumerationVertexColoring(G);
     algorithm.run();
-    check(parameters, algorithm.getColoring(), algorithm.getMaximumColor());
+    verify_coloring(G, algorithm, parameters.colors);
 }
 
 INSTANTIATE_TEST_SUITE_P(test_example, BrownEnumerationVertexColoringTest, test_set_exact);
@@ -250,7 +270,7 @@ TEST_P(ChristofidesEnumerationVertexColoringTest, test) {
     NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
     auto algorithm = Koala::ChristofidesEnumerationVertexColoring(G);
     algorithm.run();
-    check(parameters, algorithm.getColoring(), algorithm.getMaximumColor());
+    verify_coloring(G, algorithm, parameters.colors);
 }
 
 INSTANTIATE_TEST_SUITE_P(test_example, ChristofidesEnumerationVertexColoringTest, test_set_exact);
@@ -260,7 +280,7 @@ TEST_P(BrelazEnumerationVertexColoringTest, test) {
     NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
     auto algorithm = Koala::BrelazEnumerationVertexColoring(G);
     algorithm.run();
-    check(parameters, algorithm.getColoring(), algorithm.getMaximumColor());
+    verify_coloring(G, algorithm, parameters.colors);
 }
 
 INSTANTIATE_TEST_SUITE_P(test_example, BrelazEnumerationVertexColoringTest, test_set_exact);
@@ -270,7 +290,7 @@ TEST_P(KormanEnumerationVertexColoringTest, test) {
     NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
     auto algorithm = Koala::KormanEnumerationVertexColoring(G);
     algorithm.run();
-    check(parameters, algorithm.getColoring(), algorithm.getMaximumColor());
+    verify_coloring(G, algorithm, parameters.colors);
 }
 
 INSTANTIATE_TEST_SUITE_P(test_example, KormanEnumerationVertexColoringTest, test_set_exact);
@@ -283,7 +303,7 @@ TEST_P(PerfectGraphVertexColoringTest, test) {
         algorithm.run();
         EXPECT_EQ(G.numberOfNodes(), parameters.N);
         EXPECT_EQ(G.numberOfEdges(), parameters.E.size());
-        check(parameters, algorithm.getColoring(), algorithm.getMaximumColor());
+        verify_coloring(G, algorithm, parameters.colors);
     }
 }
 
@@ -302,7 +322,7 @@ TEST_P(CographVertexColoringTest, test) {
     EXPECT_TRUE(recognition.isCograph());
     auto algorithm = Koala::CographVertexColoring(G, recognition.getCotree());
     algorithm.run();
-    check(parameters, algorithm.getColoring(), algorithm.getMaximumColor());
+    verify_coloring(G, algorithm, parameters.colors);
 }
 
 TEST(CographVertexColoring, colors_only_leaves_under_the_selected_root) {
@@ -321,7 +341,7 @@ TEST(CographVertexColoring, colors_only_leaves_under_the_selected_root) {
     Koala::CographVertexColoring algorithm(G, tree);
     algorithm.run();
     const auto& colors = algorithm.getColoring();
-    ASSERT_EQ(colors.size(), 2);
+    verify_coloring(G, algorithm, 2);
     EXPECT_NE(colors.at(1), colors.at(3));
     EXPECT_FALSE(colors.contains(4));
 }
@@ -329,8 +349,11 @@ TEST(CographVertexColoring, colors_only_leaves_under_the_selected_root) {
 INSTANTIATE_TEST_SUITE_P(
     test_example, CographVertexColoringTest,
     testing::Values(
+        VertexColoringParameters{0, {}, 0}, VertexColoringParameters{1, {}, 1},
+        VertexColoringParameters{3, {}, 1},
+        VertexColoringParameters{3, {{0, 1}, {0, 2}, {1, 2}}, 3},
         VertexColoringParameters{
-            6, {{0, 2}, {0, 3}, {0, 4}, {0, 1}, {5, 1}, {5, 2}, {5, 3}, {5, 4}}, 1}));
+            6, {{0, 2}, {0, 3}, {0, 4}, {0, 1}, {5, 1}, {5, 2}, {5, 3}, {5, 4}}, 2}));
 
 class ChordalVertexColoringTest : public testing::TestWithParam<VertexColoringParameters> {};
 
@@ -342,7 +365,7 @@ TEST_P(ChordalVertexColoringTest, test) {
     EXPECT_TRUE(recognition.isChordal());
     auto algorithm = Koala::ChordalVertexColoring(G, recognition.getPEO());
     algorithm.run();
-    check(parameters, algorithm.getColoring(), algorithm.getMaximumColor());
+    verify_coloring(G, algorithm, parameters.colors);
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -356,3 +379,171 @@ INSTANTIATE_TEST_SUITE_P(
         VertexColoringParameters{5, {{0, 1}, {1, 2}, {2, 0}, {3, 4}}, 3},
         VertexColoringParameters{
             6, {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 0}, {1, 4}, {1, 5}, {2, 4}}, 3}));
+
+TEST(ChordalVertexColoring, requires_and_copies_the_supplied_order) {
+    static_assert(!std::is_constructible_v<Koala::ChordalVertexColoring, const NetworKit::Graph&>);
+    static_assert(!std::is_constructible_v<Koala::CographVertexColoring, const NetworKit::Graph&>);
+
+    NetworKit::Graph G(5, true, false, true);
+    G.removeNode(1);
+    G.removeNode(3);
+    G.addEdge(0, 2, 3.5);
+    G.addEdge(2, 4, 2.5);
+    Koala::PerfectEliminationOrdering peo(G.numberOfNodes(), G.upperNodeIdBound());
+    peo.set(0, 1);
+    peo.set(4, 2);
+    peo.set(2, 3);
+    Koala::ChordalVertexColoring algorithm(G, peo);
+    EXPECT_THROW(algorithm.getColoring(), std::runtime_error);
+    EXPECT_THROW(algorithm.getMaximumColor(), std::runtime_error);
+    EXPECT_THROW(algorithm.check(), std::runtime_error);
+
+    // Reversing the supplied order starts at 2. A later change must have no effect.
+    peo.set(2, 2);
+    peo.set(4, 3);
+    for (int i = 0; i < 2; ++i) {
+        algorithm.run();
+        verify_coloring(G, algorithm, 2);
+        EXPECT_EQ(algorithm.getColoring().at(2), 1);
+    }
+}
+
+TEST(VertexColoring, empty_then_sparse_indexed_graph) {
+    NetworKit::Graph G(2, true, false, true);
+    G.removeNode(0);
+    G.removeNode(1);
+    Koala::Cotree tree;
+    Koala::RandomSequentialVertexColoring random(G);
+    Koala::LargestFirstVertexColoring largest(G);
+    Koala::SmallestLastVertexColoring smallest(G);
+    Koala::SaturatedLargestFirstVertexColoring saturation(G);
+    Koala::GreedyIndependentSetVertexColoring independent(G);
+    Koala::BrownEnumerationVertexColoring brown(G);
+    Koala::ChristofidesEnumerationVertexColoring christofides(G);
+    Koala::BrelazEnumerationVertexColoring brelaz(G);
+    Koala::KormanEnumerationVertexColoring korman(G);
+    Koala::CographVertexColoring cograph(G, tree);
+    Koala::PerfectGraphVertexColoring perfect(G);
+    std::array<Koala::VertexColoring*, 11> algorithms{
+        &random, &largest, &smallest, &saturation, &independent, &brown,
+        &christofides, &brelaz, &korman, &cograph, &perfect};
+    EXPECT_THROW(christofides.getTransitiveClosure(), std::runtime_error);
+    for (auto algorithm : algorithms) {
+        EXPECT_THROW(algorithm->getColoring(), std::runtime_error);
+        EXPECT_THROW(algorithm->getMaximumColor(), std::runtime_error);
+        EXPECT_THROW(algorithm->check(), std::runtime_error);
+        algorithm->run();
+        verify_coloring(G, *algorithm, 0);
+    }
+    EXPECT_TRUE(christofides.getTransitiveClosure().empty());
+    perfect.check();
+
+    G.addNodes(5);
+    G.removeNode(3);
+    G.addEdge(2, 4, 3.5);
+    G.addEdge(4, 6, 2.5);
+    const auto root = tree.addOperation(NetworKit::none, Koala::NodeType::UNION_NODE);
+    tree.addLeaf(root, 5);
+    const auto join = tree.addOperation(root, Koala::NodeType::JOIN_NODE);
+    tree.addLeaf(join, 4);
+    const auto leaves = tree.addOperation(join, Koala::NodeType::UNION_NODE);
+    tree.addLeaf(leaves, 2);
+    tree.addLeaf(leaves, 6);
+    for (auto algorithm : algorithms) {
+        algorithm->run();
+        verify_coloring(G, *algorithm, 2);
+    }
+    perfect.check();
+    EXPECT_EQ(G.weight(2, 4), 3.5);
+    EXPECT_EQ(G.numberOfEdges(), 2);
+    const auto& paths = christofides.getTransitiveClosure();
+    ASSERT_EQ(paths.size(), 4);
+    EXPECT_TRUE(paths[0][3]);
+    EXPECT_FALSE(paths[3][0]);
+    EXPECT_FALSE(paths[0][2]);
+    EXPECT_FALSE(paths[0][0]);
+}
+
+TEST(VertexColoring, dsatur_counts_distinct_colors_and_uses_uncolored_degree) {
+    auto G = build_graph(
+        7, {{0, 3}, {0, 5}, {0, 6}, {1, 3}, {1, 5}, {1, 6}, {2, 3}, {2, 4}, {2, 5},
+            {4, 6}}, false);
+    Koala::SaturatedLargestFirstVertexColoring algorithm(G);
+    algorithm.run();
+    // After 0,3,1,2 all remaining saturations are one. Vertex 5 has degree
+    // three but no uncolored neighbors. Of 4 and 6, the smaller ID wins.
+    const std::array<NetworKit::count, 7> expected{1, 1, 1, 2, 2, 2, 3};
+    for (auto u : G.nodeRange()) {
+        EXPECT_EQ(algorithm.getColoring().at(u), expected[u]);
+    }
+}
+
+TEST(VertexColoring, random_sequential_respects_seed) {
+    auto G = build_graph(5, {{0, 1}, {1, 2}, {2, 3}, {3, 4}}, false);
+    Koala::RandomSequentialVertexColoring algorithm(G);
+    Aux::Random::setSeed(1234, false);
+    algorithm.run();
+    const auto first = algorithm.getColoring();
+    Aux::Random::setSeed(1234, false);
+    algorithm.run();
+    EXPECT_EQ(first, algorithm.getColoring());
+}
+
+TEST(VertexColoring, exact_on_all_graphs_through_six_vertices) {
+    for (uint32_t n = 0; n <= 6; ++n) {
+        const auto limit = 1u << ((n * n - n) / 2);
+        for (uint32_t mask = 0; mask < limit; ++mask) {
+            SCOPED_TRACE(testing::Message() << "n=" << n << " mask=" << mask);
+            NetworKit::Graph G(n);
+            std::array<uint32_t, 6> neighbors{};
+            uint32_t bit = 1;
+            for (uint32_t u = 0; u < n; ++u) {
+                for (uint32_t v = 0; v < u; ++v, bit <<= 1) {
+                    if (mask & bit) {
+                        G.addEdge(u, v);
+                        neighbors[u] |= 1u << v;
+                        neighbors[v] |= 1u << u;
+                    }
+                }
+            }
+
+            // Partition each subset into independent sets, independently of vertex order.
+            std::array<uint32_t, 64> optimum{};
+            for (uint32_t s = 1; s < (1u << n); ++s) {
+                optimum[s] = n;
+                for (auto t = s; t; t = (t - 1) & s) {
+                    bool stable = true;
+                    for (uint32_t u = 0; u < n; ++u) {
+                        if ((t & (1u << u)) && (neighbors[u] & t)) {
+                            stable = false;
+                            break;
+                        }
+                    }
+                    if (stable) {
+                        optimum[s] = std::min(optimum[s], 1 + optimum[s ^ t]);
+                    }
+                }
+            }
+            auto check_exact = [&](auto algorithm) {
+                algorithm.run();
+                verify_coloring(G, algorithm, optimum[(1u << n) - 1]);
+            };
+            check_exact(Koala::BrownEnumerationVertexColoring(G));
+            check_exact(Koala::ChristofidesEnumerationVertexColoring(G));
+            check_exact(Koala::BrelazEnumerationVertexColoring(G));
+            check_exact(Koala::KormanEnumerationVertexColoring(G));
+        }
+    }
+}
+
+TEST(PerfectGraphVertexColoring, successive_maximum_cliques) {
+    // All four edges of the cycle are maximum cliques. The first class must
+    // meet all four even if the first witness contains only vertices 0 and 1.
+    auto G = build_graph(4, {{0, 1}, {1, 2}, {2, 3}, {3, 0}}, false);
+    Koala::PerfectGraphVertexColoring algorithm(G);
+    algorithm.run();
+    verify_coloring(G, algorithm, 2);
+    algorithm.check();
+    EXPECT_EQ(algorithm.getColoring().at(0), algorithm.getColoring().at(2));
+    EXPECT_EQ(algorithm.getColoring().at(1), algorithm.getColoring().at(3));
+}

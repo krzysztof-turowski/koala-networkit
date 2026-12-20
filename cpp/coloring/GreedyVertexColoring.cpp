@@ -7,164 +7,273 @@
 
 #include "coloring/GreedyVertexColoring.hpp"
 
+#include <bit>
+
 #include <algorithm>
-#include <map>
+#include <iterator>
 #include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
-#include <networkit/auxiliary/BucketPriorityQueue.hpp>
-#include <networkit/graph/GraphTools.hpp>
+#include "details/ColoringOrder.hpp"
 
 namespace Koala {
 
-std::map<NetworKit::node, NetworKit::count>::iterator GreedyVertexColoring::greedy_color(
-    NetworKit::node v) {
-    std::map<NetworKit::node, NetworKit::count>::iterator first(colors.find(v));
-    if (first != colors.end()) {
-        return first;
-    }
+ColoringBuckets::ColoringBuckets(const NetworKit::Graph &graph)
+    : entries(graph.upperNodeIdBound()), head(graph.numberOfNodes() + 1, NetworKit::none),
+      minimum(head.size()) {}
 
-    int max_color = graph.degree(v) + 2;
-    std::vector<bool> forbidden(max_color, false);
-    forbidden[0] = true;
-    graph.forInNeighborsOf(
-        v, [&](NetworKit::node u) {
-            std::map<NetworKit::node, NetworKit::count>::iterator second(colors.find(u));
-            if (second != colors.end()) {
-                int color = second->second;
-                if (color < max_color) {
-                    forbidden[color] = true;
-                }
-            }
-        });
-    int color = std::find(forbidden.begin(), forbidden.end(), false) - forbidden.begin();
-    return colors.insert(std::make_pair(v, color)).first;
+void ColoringBuckets::insert(NetworKit::node u, NetworKit::count key) {
+    entries[u] = {key, NetworKit::none, head[key]};
+    if (head[key] != NetworKit::none) {
+        entries[head[key]].prev = u;
+    }
+    head[key] = u;
+    minimum = std::min(minimum, key);
+}
+
+bool ColoringBuckets::contains(NetworKit::node u) const {
+    return entries[u].key != NetworKit::none;
+}
+
+void ColoringBuckets::remove(NetworKit::node u) {
+    auto& entry = entries[u];
+    if (entry.prev == NetworKit::none) {
+        head[entry.key] = entry.next;
+    } else {
+        entries[entry.prev].next = entry.next;
+    }
+    if (entry.next != NetworKit::none) {
+        entries[entry.next].prev = entry.prev;
+    }
+    entry.key = NetworKit::none;
+}
+
+void ColoringBuckets::decrease(NetworKit::node u) {
+    const auto key = entries[u].key;
+    remove(u);
+    insert(u, key - 1);
+}
+
+NetworKit::node ColoringBuckets::pop() {
+    while (minimum < head.size() && head[minimum] == NetworKit::none) {
+        ++minimum;
+    }
+    if (minimum == head.size()) {
+        return NetworKit::none;
+    }
+    const auto u = head[minimum];
+    remove(u);
+    return u;
+}
+
+NeighborColors::NeighborColors(NetworKit::count bound) : trees(bound) {}
+
+void NeighborColors::clear(NetworKit::node u) {
+    trees[u].clear();
+}
+
+bool NeighborColors::insert(NetworKit::node u, NetworKit::count color) {
+    auto& tree = trees[u];
+    const Branch leaf{color, 0, {}};
+    if (tree.empty()) {
+        tree.push_back(leaf);
+        return true;
+    }
+    NetworKit::index i = 0;
+    while (tree[i].sample != color) {
+        const auto bit = std::bit_floor(tree[i].sample ^ color);
+        if (bit > tree[i].bit) {
+            // The common prefix ends before this subtree's first branch.
+            const auto left = tree.size();
+            const auto side = (color & bit) != 0;
+            tree.push_back(tree[i]);
+            tree.push_back(leaf);
+            tree[i] = {color, bit, {left + !side, left + side}};
+            return true;
+        }
+        i = tree[i].child[(color & tree[i].bit) != 0];
+    }
+    return false;
+}
+
+// Mark with the current vertex ID. At most deg(u) positive labels can be skipped.
+static NetworKit::count least_color(
+    const NetworKit::Graph &graph, NetworKit::node u,
+    const std::vector<NetworKit::count> &colors, std::vector<NetworKit::node> &seen) {
+    graph.forNeighborsOf(u, [&](NetworKit::node v) { seen[colors[v]] = u; });
+    NetworKit::count c = 1;
+    while (seen[c] == u) {
+        ++c;
+    }
+    return c;
+}
+
+std::vector<NetworKit::count> first_fit(
+    const NetworKit::Graph &graph, const std::vector<NetworKit::node> &order) {
+    std::vector<NetworKit::count> colors(graph.upperNodeIdBound());
+    std::vector<NetworKit::node> seen(graph.numberOfNodes() + 1, NetworKit::none);
+    for (auto u : order) {
+        colors[u] = least_color(graph, u, colors, seen);
+    }
+    return colors;
 }
 
 void RandomSequentialVertexColoring::run() {
-    graph.forNodesInRandomOrder([&](NetworKit::node v) { greedy_color(v); });
-    hasRun = true;
+    hasRun = false;
+    std::vector<NetworKit::node> order;
+    order.reserve(graph.numberOfNodes());
+    graph.forNodesInRandomOrder([&](auto u) { order.push_back(u); });
+    finish(first_fit(graph, order));
 }
 
 void LargestFirstVertexColoring::run() {
-    std::vector<NetworKit::node> vertices(largest_first_ordering());
-    for (const auto v : vertices) {
-        greedy_color(v);
+    hasRun = false;
+    std::vector<std::vector<NetworKit::node>> by_degree(graph.numberOfNodes());
+    for (auto u : graph.nodeRange()) {
+        by_degree[graph.degree(u)].push_back(u);
     }
-    hasRun = true;
+    std::vector<NetworKit::node> order;
+    order.reserve(graph.numberOfNodes());
+    for (auto it = by_degree.rbegin(); it != by_degree.rend(); ++it) {
+        order.insert(order.end(), it->begin(), it->end());
+    }
+    finish(first_fit(graph, order));
 }
 
-std::vector<NetworKit::node> LargestFirstVertexColoring::largest_first_ordering() {
-    std::vector<NetworKit::node> vertices;
-    graph.forNodes(
-        [&](NetworKit::node v) {
-            if (colors.find(v) == colors.end()) {
-                vertices.push_back(v);
+std::vector<NetworKit::node> smallest_last(const NetworKit::Graph &graph) {
+    ColoringBuckets remaining(graph);
+    for (auto u : graph.nodeRange()) {
+        remaining.insert(u, graph.degree(u));
+    }
+    std::vector<NetworKit::node> order(graph.numberOfNodes());
+    for (auto it = order.rbegin(); it != order.rend(); ++it) {
+        *it = remaining.pop();
+        graph.forNeighborsOf(*it, [&](NetworKit::node v) {
+            if (remaining.contains(v)) {
+                remaining.decrease(v);
             }
         });
-    std::sort(
-        vertices.begin(), vertices.end(), [&](auto &u, auto &v) {
-            return graph.degree(u) > graph.degree(v);
-        });
-    return vertices;
+    }
+    return order;
 }
 
 void SmallestLastVertexColoring::run() {
-    std::vector<NetworKit::node> vertices(smallest_last_ordering());
-    for (const auto v : vertices) {
-        greedy_color(v);
-    }
-    hasRun = true;
+    hasRun = false;
+    finish(first_fit(graph, smallest_last(graph)));
 }
 
-std::vector<NetworKit::node> SmallestLastVertexColoring::smallest_last_ordering() {
-    NetworKit::count max_degree = NetworKit::GraphTools::maxDegree(graph);
-    Aux::BucketPQ queue(graph.numberOfNodes(), 0, max_degree);
-    graph.forNodes(
-        [&](NetworKit::node v) {
-            if (colors.find(v) == colors.end()) {
-                queue.insert(graph.degree(v), v);
+// Kubale–Jackowski §3.1.1 (GLF) counts earlier neighbors and uses original degree.
+// Brélaz §1 (DSATUR) counts distinct colors and uses degree in the uncolored graph.
+static SequentialColoring priority_order(const NetworKit::Graph &graph, bool saturation) {
+    const auto n = graph.numberOfNodes();
+    const auto bound = graph.upperNodeIdBound();
+    std::vector<NetworKit::count> score(bound), degree(bound), colors(bound);
+    std::vector<NetworKit::node> seen(n + 1, NetworKit::none), active, isolated, order;
+    NeighborColors adjacent(saturation ? bound : 0);
+    auto priority = [&](NetworKit::node u) noexcept {
+        return std::tuple(score[u], degree[u], NetworKit::none - u);
+    };
+    // O(B + min(n², m log n)) time. Isolates follow all positive-degree vertices.
+    const bool scan = graph.numberOfEdges() / (n + 1) > n / std::bit_width(n + 1);
+    std::set<std::tuple<NetworKit::count, NetworKit::count, NetworKit::node>> queue;
+    for (auto u : graph.nodeRange()) {
+        degree[u] = graph.degree(u);
+        if (!degree[u]) {
+            isolated.push_back(u);
+        } else if (scan) {
+            active.push_back(u);
+        } else {
+            queue.insert(priority(u));
+        }
+    }
+    while (!active.empty() || !queue.empty()) {
+        NetworKit::node u;
+        if (scan) {
+            auto it = std::ranges::max_element(active, {}, priority);
+            u = *it;
+            *it = active.back();
+            active.pop_back();
+        } else {
+            auto it = std::prev(queue.end());
+            u = NetworKit::none - std::get<2>(*it);
+            queue.erase(it);
+        }
+        order.push_back(u);
+        colors[u] = saturation ? least_color(graph, u, colors, seen) : 1;
+        graph.forNeighborsOf(u, [&](NetworKit::node v) {
+            if (colors[v]) {
+                return;
+            }
+            if (!scan) {
+                queue.erase(priority(v));
+            }
+            if (!saturation || adjacent.insert(v, colors[u])) {
+                ++score[v];
+            }
+            if (saturation) {
+                --degree[v];
+            }
+            if (!scan) {
+                queue.insert(priority(v));
             }
         });
-
-    std::vector<NetworKit::node> vertices(queue.size());
-    while (!queue.empty()) {
-        auto v = queue.extractMin().second;
-        vertices[queue.size()] = v;
-        graph.forInNeighborsOf(
-            v, [&](NetworKit::node u) {
-                if (queue.contains(u)) {
-                    queue.changeKey(queue.getKey(u) - 1, u);
-                }
-            });
     }
-    return vertices;
+    for (auto u : isolated) {
+        colors[u] = 1;
+        order.push_back(u);
+    }
+    return {std::move(order), std::move(colors)};
+}
+
+std::vector<NetworKit::node> greedy_largest_first(const NetworKit::Graph &graph) {
+    return priority_order(graph, false).order;
+}
+
+SequentialColoring dsatur(const NetworKit::Graph &graph) {
+    return priority_order(graph, true);
 }
 
 void SaturatedLargestFirstVertexColoring::run() {
-    std::map<NetworKit::node, std::set<int>> saturations;
-    graph.forEdges(
-        [&](NetworKit::node u, NetworKit::node v) {
-            if (colors.find(u) == colors.end() && colors.find(v) != colors.end()) {
-                saturations[u].insert(colors[v]);
-            } else if (colors.find(u) != colors.end() && colors.find(v) == colors.end()) {
-                saturations[v].insert(colors[u]);
-            }
-        });
-
-    NetworKit::count max_degree = NetworKit::GraphTools::maxDegree(graph);
-    NetworKit::count limit = (max_degree + 1) * max_degree;
-    Aux::BucketPQ queue(graph.numberOfNodes(), -limit, 0);
-    graph.forNodes(
-        [&](NetworKit::node v) {
-            if (colors.find(v) == colors.end()) {
-                queue.insert(-saturations[v].size() * max_degree - graph.degree(v), v);
-            }
-        });
-
-    while (!queue.empty()) {
-        auto v = queue.extractMin().second;
-        int color = greedy_color(v)->second;
-        graph.forInNeighborsOf(
-            v, [&](NetworKit::node u) {
-                if (queue.contains(u) && !saturations[u].count(color)) {
-                    saturations[u].insert(color);
-                    queue.changeKey(queue.getKey(u) - max_degree, u);
-                }
-            });
-    }
-    hasRun = true;
+    hasRun = false;
+    finish(dsatur(graph).colors);
 }
 
 void GreedyIndependentSetVertexColoring::run() {
-    using std::swap;
-
-    NetworKit::count max_degree = NetworKit::GraphTools::maxDegree(graph);
-    std::vector<Aux::BucketPQ> queues(2, Aux::BucketPQ(graph.numberOfNodes(), 0, max_degree));
-    graph.forNodes(
-        [&](NetworKit::node v) {
-            if (colors.find(v) == colors.end()) {
-                queues[1].insert(graph.degree(v), v);
+    hasRun = false;
+    std::vector<NetworKit::count> colors(graph.upperNodeIdBound());
+    std::vector<NetworKit::node> uncolored;
+    for (auto u : graph.nodeRange()) {
+        uncolored.push_back(u);
+    }
+    ColoringBuckets eligible(graph);
+    auto reduce_degrees = [&](auto u) {
+        graph.forNeighborsOf(u, [&](NetworKit::node v) {
+            if (eligible.contains(v)) {
+                eligible.decrease(v);
             }
         });
-    for (int color = 1; !queues[color % 2].empty(); color++) {
-        Aux::BucketPQ &queue = queues[color % 2], &next = queues[1 - color % 2];
-        while (!queue.empty()) {
-            auto v = queue.extractMin().second;
-            graph.forInNeighborsOf(
-                v, [&](NetworKit::node u) {
-                    if (queue.contains(u)) {
-                        next.insert(queue.getKey(u) - 1, u);
-                        queue.remove(u);
-                    } else if (next.contains(u)) {
-                        next.changeKey(next.getKey(u) - 1, u);
-                    }
-                });
-            colors.insert(std::make_pair(v, color));
+    };
+    for (NetworKit::count c = 1; !uncolored.empty(); ++c) {
+        for (auto u : uncolored) {
+            NetworKit::count degree = 0;
+            graph.forNeighborsOf(u, [&](NetworKit::node v) { degree += colors[v] == 0; });
+            eligible.insert(u, degree);
         }
+        // Only vertices compatible with every member of this class remain eligible.
+        for (auto u = eligible.pop(); u != NetworKit::none; u = eligible.pop()) {
+            colors[u] = c;
+            graph.forNeighborsOf(u, [&](NetworKit::node v) {
+                if (eligible.contains(v)) {
+                    eligible.remove(v);
+                    reduce_degrees(v);
+                }
+            });
+        }
+        std::erase_if(uncolored, [&](auto u) noexcept { return colors[u] != 0; });
     }
-    hasRun = true;
+    finish(colors);
 }
 
 } /* namespace Koala */

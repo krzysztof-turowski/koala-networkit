@@ -7,101 +7,65 @@
 
 #pragma once
 
-#include <map>
-#include <vector>
-
 #include "coloring/VertexColoring.hpp"
 
 namespace Koala {
 
 /**
  * @ingroup coloring
- * The base class for the greedy vertex coloring heuristics.
- *
+ * Greedy heuristics with positive integer color labels.
  */
 class GreedyVertexColoring : public VertexColoring {
  public:
     using VertexColoring::VertexColoring;
-
- protected:
-    [[maybe_unused]] std::map<NetworKit::node, NetworKit::count>::iterator greedy_color(
-        NetworKit::node v);
 };
 
-/**
- * @ingroup coloring
- * The class for the random sequential greedy vertex coloring heuristic.
- */
+/** Random sequential coloring with the NetworKit random generator. */
 class RandomSequentialVertexColoring final : public GreedyVertexColoring {
  public:
     using GreedyVertexColoring::GreedyVertexColoring;
 
-    /**
-     * Execute the random sequential greedy vertex coloring heuristic.
-     */
-    void run();
+    /** Apply first fit to a random permutation of the vertices. */
+    void run() override;
 };
 
-/**
- * @ingroup coloring
- * The class for the largest first greedy vertex coloring heuristic.
- */
+/** Welsh–Powell largest-first coloring. */
 class LargestFirstVertexColoring final : public GreedyVertexColoring {
  public:
     using GreedyVertexColoring::GreedyVertexColoring;
 
-    /**
-     * Execute the largest first greedy vertex coloring heuristic.
-     */
-    void run();
-
- private:
-    std::vector<NetworKit::node> largest_first_ordering();
+    /** Apply first fit in decreasing degree order, breaking ties by increasing ID. */
+    void run() override;
 };
 
-/**
- * @ingroup coloring
- * The class for the smallest last greedy vertex coloring heuristic.
- */
+/** Matula–Beck smallest-last coloring. */
 class SmallestLastVertexColoring final : public GreedyVertexColoring {
  public:
     using GreedyVertexColoring::GreedyVertexColoring;
 
-    /**
-     * Execute the smallest last greedy vertex coloring heuristic.
-     */
-    void run();
-
- private:
-    std::vector<NetworKit::node> smallest_last_ordering();
+    /** Apply first fit in reverse order of minimum residual degree removal. */
+    void run() override;
 };
 
-/**
- * @ingroup coloring
- * The class for the saturated largest first greedy vertex coloring heuristic.
- */
+/** Brélaz's DSATUR heuristic (1979, §1). */
 class SaturatedLargestFirstVertexColoring final : public GreedyVertexColoring {
  public:
     using GreedyVertexColoring::GreedyVertexColoring;
 
-    /**
-     * Execute the saturated largest first greedy vertex coloring heuristic.
-     */
-    void run();
+    /** Maximize distinct neighbor colors, then uncolored degree, then prefer smaller IDs. */
+    void run() override;
 };
 
 /**
- * @ingroup coloring
- * The class for the greedy independent set vertex coloring heuristic.
+ * Color by successive maximal independent sets. Within each class pick a vertex of
+ * minimum degree among eligible vertices, preferring the latest bucket insertion.
  */
 class GreedyIndependentSetVertexColoring final : public GreedyVertexColoring {
  public:
     using GreedyVertexColoring::GreedyVertexColoring;
 
-    /**
-     * Execute the greedy independent set vertex coloring heuristic.
-     */
-    void run();
+    /** Give each independent set a new color and exclude its neighbors from that set. */
+    void run() override;
 };
 
-}  /* namespace Koala */
+} /* namespace Koala */

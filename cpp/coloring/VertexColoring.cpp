@@ -9,29 +9,55 @@
 
 #include <algorithm>
 #include <cassert>
-#include <map>
-#include <numeric>
+#include <stdexcept>
 
 namespace Koala {
 
-VertexColoring::VertexColoring(const NetworKit::Graph &graph) : graph(graph) {}
+VertexColoring::VertexColoring(const NetworKit::Graph &graph) : graph(graph) {
+    if (graph.isDirected() || graph.numberOfSelfLoops() != 0) {
+        throw std::invalid_argument("Vertex coloring requires a loopless undirected graph");
+    }
+}
+
+void VertexColoring::finish(const std::vector<NetworKit::count> &colors) {
+    coloring.clear();
+    maximum = 0;
+    // nodeRange visits live IDs in increasing order, so every hint is exact.
+    for (auto u : graph.nodeRange()) {
+        coloring.emplace_hint(coloring.end(), u, colors[u]);
+        maximum = std::max(maximum, colors[u]);
+    }
+    hasRun = true;
+}
 
 const std::map<NetworKit::node, NetworKit::count>& VertexColoring::getColoring() const {
     assureFinished();
-    return colors;
+    return coloring;
 }
 
 NetworKit::count VertexColoring::getMaximumColor() const {
     assureFinished();
-    return std::accumulate(
-        colors.begin(), colors.end(), static_cast<NetworKit::count>(0),
-        [](NetworKit::count max_color, const auto &v) { return std::max(max_color, v.second); });
+    return maximum;
 }
 
 void VertexColoring::check() const {
     assureFinished();
-    graph.forEdges(
-        [&](NetworKit::node u, NetworKit::node v) { assert(colors.at(u) != colors.at(v)); });
+#ifndef NDEBUG
+    assert(coloring.size() == graph.numberOfNodes());
+    std::vector<NetworKit::count> colors(graph.upperNodeIdBound());
+    assert(maximum <= graph.numberOfNodes());
+    std::vector<bool> used(maximum + 1);
+    for (auto [u, color] : coloring) {
+        assert(graph.hasNode(u));
+        assert(color > 0 && color <= maximum);
+        used[color] = true;
+        colors[u] = color;
+    }
+    assert(std::find(used.begin() + 1, used.end(), false) == used.end());
+    for (auto [u, v] : graph.edgeRange()) {
+        assert(colors[u] != colors[v]);
+    }
+#endif
 }
 
 } /* namespace Koala */

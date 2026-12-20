@@ -8,6 +8,7 @@
 #pragma once
 
 #include <map>
+#include <vector>
 
 #include <networkit/base/Algorithm.hpp>
 #include <networkit/graph/AdjListGraph.hpp>
@@ -16,40 +17,35 @@ namespace Koala {
 
 /**
  * @ingroup coloring
- * Base class for vertex coloring algorithms.
- *
- * A proper coloring assigns distinct colors to adjacent vertices. The algorithm borrows
- * the graph and exposes the assignment after run(). Color numbering depends on the algorithm.
+ * Proper vertex coloring of a simple undirected graph. Edge weights and IDs are ignored.
+ * The algorithm borrows the graph. Each run replaces the previous assignment.
  */
 class VertexColoring : public NetworKit::Algorithm {
  public:
-    /**
-     * Construct a vertex-coloring instance.
-     *
-     * @param graph Input graph, which must outlive the algorithm.
-     */
+    /** Borrow a graph that must outlive the algorithm. */
     explicit VertexColoring(const NetworKit::Graph &graph);
 
+    /** Prevent borrowing a temporary graph. */
     explicit VertexColoring(const NetworKit::Graph&&) = delete;
 
-    /**
-     * @return The computed map from vertex IDs to color labels.
-     */
+    /** @return The assignment of live vertices to consecutive colors 1 through k after run(). */
     const std::map<NetworKit::node, NetworKit::count>& getColoring() const;
 
     /**
-     * @return The largest assigned color label, or zero for an empty assignment.
+     * @return The number of colors used, equal to the largest label or zero for an empty graph.
      */
     NetworKit::count getMaximumColor() const;
 
-    /**
-     * Assert that the endpoints of every edge have different colors.
-     */
+    /** Assert that the assignment covers the graph, uses colors 1 through k and is proper. */
     void check() const;
 
  protected:
     const NetworKit::Graph& graph;
-    std::map<NetworKit::node, NetworKit::count> colors;
+    void finish(const std::vector<NetworKit::count> &colors);
+
+ private:
+    std::map<NetworKit::node, NetworKit::count> coloring;
+    NetworKit::count maximum = 0;
 };
 
 } /* namespace Koala */
