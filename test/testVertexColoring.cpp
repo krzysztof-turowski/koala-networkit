@@ -1,3 +1,4 @@
+#include <bit>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -8,6 +9,7 @@
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <networkit/auxiliary/Random.hpp>
 
@@ -16,6 +18,7 @@
 #include "coloring/ExactVertexColoring.hpp"
 #include "coloring/GreedyVertexColoring.hpp"
 #include "coloring/PerfectGraphVertexColoring.hpp"
+#include "cpp/coloring/details/ColoringOrder.hpp"
 #include "recognition/ChordalGraphRecognition.hpp"
 #include "recognition/CographRecognition.hpp"
 #include "test/helpers.hpp"
@@ -304,7 +307,6 @@ TEST_P(PerfectGraphVertexColoringTest, test) {
         EXPECT_EQ(G.numberOfNodes(), parameters.N);
         EXPECT_EQ(G.numberOfEdges(), parameters.E.size());
         verify_coloring(G, algorithm, parameters.colors);
-        algorithm.check();  // Also check the perfect graph's maximum clique certificate.
     }
 }
 
@@ -437,7 +439,6 @@ TEST(VertexColoring, empty_then_sparse_indexed_graph) {
         verify_coloring(G, *algorithm, 0);
     }
     EXPECT_TRUE(christofides.getTransitiveClosure().empty());
-    perfect.check();
 
     G.addNodes(5);
     G.removeNode(3);
@@ -454,7 +455,6 @@ TEST(VertexColoring, empty_then_sparse_indexed_graph) {
         algorithm->run();
         verify_coloring(G, *algorithm, 2);
     }
-    perfect.check();
     EXPECT_EQ(G.weight(2, 4), 3.5);
     EXPECT_EQ(G.numberOfEdges(), 2);
     const auto& paths = christofides.getTransitiveClosure();
@@ -496,12 +496,88 @@ TEST(VertexColoring, johnson_d2_uses_the_available_subgraph) {
 TEST(VertexColoring, random_sequential_respects_seed) {
     auto G = build_graph(5, {{0, 1}, {1, 2}, {2, 3}, {3, 4}}, false);
     Koala::RandomSequentialVertexColoring algorithm(G);
+    std::vector<NetworKit::node> order;
+    Aux::Random::setSeed(1234, false);
+    G.forNodesInRandomOrder([&](auto u) { order.push_back(u); });
+    const auto expected = Koala::first_fit(G, order);
     Aux::Random::setSeed(1234, false);
     algorithm.run();
     const auto first = algorithm.getColoring();
+    for (auto u : G.nodeRange()) {
+        EXPECT_EQ(first.at(u), expected[u]);
+    }
     Aux::Random::setSeed(1234, false);
     algorithm.run();
     EXPECT_EQ(first, algorithm.getColoring());
+}
+
+TEST(VertexColoring, feasible_colors_after_rewind) {
+    // Exercise the common steps with a prescribed order, including a failed
+    // forward pass and two successive resumptions at different depths.
+    class Steps : public Koala::BrownEnumerationVertexColoring {
+     public:
+        using BrownEnumerationVertexColoring::BrownEnumerationVertexColoring;
+
+        /** Check the live prefix and the next alternative at each transition. */
+        void verify() {
+            order = {0, 1, 2, 3, 4};
+            initialize(order.size());
+            for (size_t i = 0; i < order.size(); ++i) {
+                ASSERT_TRUE(assign(1));
+            }
+            EXPECT_EQ(colors, (std::vector<NetworKit::count>{1, 1, 1, 2, 3}));
+            ASSERT_TRUE(advance(1));
+            EXPECT_EQ(depth, 3u);
+            EXPECT_EQ(colors, (std::vector<NetworKit::count>{1, 1, 2, 0, 0}));
+            ASSERT_FALSE(assign(1));
+            ASSERT_TRUE(advance(1));
+            EXPECT_EQ(depth, 2u);
+            EXPECT_EQ(colors, (std::vector<NetworKit::count>{1, 2, 0, 0, 0}));
+            for (size_t i = depth; i < order.size(); ++i) {
+                ASSERT_TRUE(assign(1));
+            }
+            EXPECT_FALSE(advance(1));
+            EXPECT_EQ(rewinds, (std::vector<NetworKit::index>{4, 3, 1}));
+        }
+
+     private:
+        std::vector<NetworKit::index> rewinds;
+
+        bool backwards() override {
+            rewinds.push_back(depth);
+            for (size_t i = 0; i < order.size(); ++i) {
+                EXPECT_EQ(colors[order[i]] != 0, i < depth);
+            }
+            return EnumerationVertexColoring::backwards();
+        }
+    };
+
+    auto G = build_graph(5, {{0, 3}, {1, 4}, {2, 3}, {3, 4}}, false);
+    Steps steps(G);
+    steps.verify();
+    verify_coloring(G, steps, 2);
+}
+
+TEST(VertexColoring, brelaz_uses_both_bounds_from_the_larger_initial_clique) {
+    // DSATUR has a two-vertex prefix and three colors. Smallest-last has a
+    // three-vertex prefix and four colors, so the latter must be enumerated.
+    auto G = build_graph(
+        7, {{0, 1}, {2, 3}, {0, 4}, {1, 4}, {3, 4}, {1, 5}, {2, 5}, {3, 5},
+            {0, 6}, {2, 6}, {5, 6}}, false);
+    class CheckedBrelaz : public Koala::BrelazEnumerationVertexColoring {
+     public:
+        using BrelazEnumerationVertexColoring::BrelazEnumerationVertexColoring;
+
+        /** The two initial orders lead to the same optimum, so check the order itself. */
+        void verifyOrder() const {
+            EXPECT_EQ(order, (std::vector<NetworKit::node>{0, 1, 4, 3, 5, 2, 6}));
+            EXPECT_EQ(colors.size(), graph.upperNodeIdBound());
+        }
+    };
+    CheckedBrelaz algorithm(G);
+    algorithm.run();
+    algorithm.verifyOrder();
+    verify_coloring(G, algorithm, 3);
 }
 
 TEST(VertexColoring, christofides_preserves_unused_predecessors) {
@@ -528,7 +604,44 @@ TEST(VertexColoring, enumeration_restarts_after_backtracking) {
     Koala::BrownEnumerationVertexColoring brown(G);
     Koala::ChristofidesEnumerationVertexColoring christofides(G);
     Koala::BrelazEnumerationVertexColoring brelaz(G);
-    Koala::KormanEnumerationVertexColoring korman(G);
+    class CheckedKorman : public Koala::KormanEnumerationVertexColoring {
+     public:
+        using KormanEnumerationVertexColoring::KormanEnumerationVertexColoring;
+
+        /** Restart the independent check at the first selection of each run. */
+        void run() override {
+            start = 0;
+            KormanEnumerationVertexColoring::run();
+        }
+
+     private:
+        size_t start = 0;
+
+        bool backwards() override {
+            // Every candidate has the same palette. Count distinct prohibited
+            // colors from the prefix independently of the ordering buckets.
+            for (size_t i = start; i <= depth; ++i) {
+                auto prohibited = [&](auto u) {
+                    std::set<NetworKit::count> used;
+                    for (size_t j = 0; j < i; ++j) {
+                        if (graph.hasEdge(u, order[j])) {
+                            used.insert(colors[order[j]]);
+                        }
+                    }
+                    return used.size();
+                };
+                const auto selected = prohibited(order[i]);
+                for (size_t j = i + 1; j < order.size(); ++j) {
+                    EXPECT_GE(selected, prohibited(order[j]));
+                }
+            }
+            const auto result = EnumerationVertexColoring::backwards();
+            // The resumed vertex must consume its next color before reordering.
+            start = depth + 1;
+            return result;
+        }
+    };
+    CheckedKorman korman(G);
     std::array<Koala::VertexColoring*, 4> algorithms{&brown, &christofides, &brelaz, &korman};
     auto check_all = [&](NetworKit::count expected) {
         for (auto algorithm : algorithms) {
@@ -599,8 +712,37 @@ TEST(VertexColoring, exact_on_all_graphs_through_six_vertices) {
                 algorithm.run();
                 verify_coloring(G, algorithm, optimum[(1u << n) - 1]);
             };
+            // GLF counts all earlier neighbors, then breaks ties by original degree.
+            uint32_t placed = 0;
+            for (auto u : Koala::greedy_largest_first(G)) {
+                const auto priority = [&](auto v) {
+                    return std::pair(
+                        std::popcount(neighbors[v] & placed), std::popcount(neighbors[v]));
+                };
+                for (uint32_t v = 0; v < n; ++v) {
+                    if (!(placed & (1u << v))) {
+                        EXPECT_GE(priority(u), priority(v));
+                    }
+                }
+                placed |= 1u << u;
+            }
             check_exact(Koala::BrownEnumerationVertexColoring(G));
-            check_exact(Koala::ChristofidesEnumerationVertexColoring(G));
+            Koala::ChristofidesEnumerationVertexColoring christofides(G);
+            christofides.run();
+            verify_coloring(G, christofides, optimum[(1u << n) - 1]);
+            const auto& closure = christofides.getTransitiveClosure();
+            for (uint32_t u = 0; u < n; ++u) {
+                // Propagate from the source along increasing edges.
+                uint32_t reached = 1u << u;
+                for (uint32_t v = u; v < n; ++v) {
+                    if (reached & (1u << v)) {
+                        reached |= neighbors[v] & ~((2u << v) - 1);
+                    }
+                }
+                for (uint32_t v = 0; v < n; ++v) {
+                    EXPECT_EQ(closure[u][v], u != v && (reached & (1u << v)));
+                }
+            }
             check_exact(Koala::BrelazEnumerationVertexColoring(G));
             check_exact(Koala::KormanEnumerationVertexColoring(G));
         }
@@ -615,7 +757,6 @@ TEST(PerfectGraphVertexColoring, normalizes_overlapping_dual_facets) {
     Koala::PerfectGraphVertexColoring algorithm(G);
     algorithm.run();
     verify_coloring(G, algorithm, 3);
-    algorithm.check();
     EXPECT_EQ(algorithm.getColoring().at(3), 3u);
 }
 
@@ -626,7 +767,6 @@ TEST(PerfectGraphVertexColoring, successive_maximum_cliques) {
     Koala::PerfectGraphVertexColoring algorithm(G);
     algorithm.run();
     verify_coloring(G, algorithm, 2);
-    algorithm.check();
     EXPECT_EQ(algorithm.getColoring().at(0), algorithm.getColoring().at(2));
     EXPECT_EQ(algorithm.getColoring().at(1), algorithm.getColoring().at(3));
 }

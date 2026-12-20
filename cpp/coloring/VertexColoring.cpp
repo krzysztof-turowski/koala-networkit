@@ -42,7 +42,6 @@ NetworKit::count VertexColoring::getMaximumColor() const {
 
 void VertexColoring::check() const {
     assureFinished();
-#ifndef NDEBUG
     assert(coloring.size() == graph.numberOfNodes());
     std::vector<NetworKit::count> colors(graph.upperNodeIdBound());
     assert(maximum <= graph.numberOfNodes());
@@ -57,7 +56,6 @@ void VertexColoring::check() const {
     for (auto [u, v] : graph.edgeRange()) {
         assert(colors[u] != colors[v]);
     }
-#endif
 }
 
 } /* namespace Koala */

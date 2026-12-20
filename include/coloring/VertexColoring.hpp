@@ -37,7 +37,7 @@ class VertexColoring : public NetworKit::Algorithm {
     NetworKit::count getMaximumColor() const;
 
     /** Assert that the assignment covers the graph, uses colors 1 through k and is proper. */
-    void check() const;
+    virtual void check() const;
 
  protected:
     const NetworKit::Graph& graph;

@@ -32,7 +32,7 @@ class PerfectGraphVertexColoring : public VertexColoring {
     void run() override;
 
     /** Check feasibility and assert that a clique witnesses the number of colors. */
-    void check() const;
+    void check() const override;
 
  private:
     std::vector<NetworKit::node> clique;

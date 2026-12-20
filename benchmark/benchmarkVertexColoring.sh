@@ -1,1 +1,1 @@
-echo "benchmarkExactVertexColoring.sh $@"
+echo "benchmarkVertexColoring.sh $@"

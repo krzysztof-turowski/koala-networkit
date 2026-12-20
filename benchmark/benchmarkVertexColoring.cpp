@@ -1,10 +1,9 @@
-#include <algorithm>
-#include <cassert>
 #include <concepts>
+
+#include <cassert>
 #include <cstdint>
 #include <iostream>
 #include <map>
-#include <numeric>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -19,151 +18,115 @@
 #include "recognition/CographRecognition.hpp"
 #include "recognition/PerfectGraphRecognition.hpp"
 
-template <typename T>
-NetworKit::count run_algorithm(NetworKit::Graph &G) {
-    auto algorithm = T(G);
-    algorithm.run();
-    auto colors = algorithm.getColoring();
-
-    algorithm.check();
-    auto max_color = algorithm.getMaximumColor();
-    std::cout << max_color << " " << std::flush;
-    return max_color;
-}
-
-template <typename T>
-    requires std::derived_from<T, Koala::CographVertexColoring>
-NetworKit::count run_algorithm(NetworKit::Graph &G) {
-    auto recognition = Koala::HabibPaulCographRecognition(G);
-    recognition.run();
-
-    if (!recognition.isCograph()) {
-        throw std::invalid_argument("Graph is not a cograph");
+template <typename T, typename... Args>
+NetworKit::count run_algorithm(NetworKit::Graph &graph, const Args &...args) {
+    auto run = [](T &&algorithm) {
+        algorithm.run();
+        algorithm.check();
+        const auto size = algorithm.getMaximumColor();
+        std::cout << size << " " << std::flush;
+        return size;
+    };
+    if constexpr (std::derived_from<T, Koala::CographVertexColoring>) {
+        Koala::HabibPaulCographRecognition recognition(graph);
+        recognition.run();
+        return run(T(graph, recognition.getCotree()));
+    } else if constexpr (std::derived_from<T, Koala::ChordalVertexColoring>) {
+        Koala::MaximumCardinalitySearchChordalGraphRecognition recognition(graph);
+        recognition.run();
+        return run(T(graph, recognition.getPEO()));
+    } else {
+        if constexpr (std::derived_from<T, Koala::PerfectGraphVertexColoring>) {
+            Koala::PerfectGraphRecognition recognition(graph);
+            recognition.run();
+            if (!recognition.isPerfect()) {
+                throw std::invalid_argument("Graph is not perfect");
+            }
+        }
+        return run(T(graph, args...));
     }
-    auto algorithm = T(G, recognition.getCotree());
-    algorithm.run();
-    auto colors = algorithm.getColoring();
-
-    algorithm.check();
-    auto max_color = algorithm.getMaximumColor();
-    std::cout << max_color << " " << std::flush;
-    return max_color;
-}
-
-template <typename T>
-    requires std::derived_from<T, Koala::ChordalVertexColoring>
-NetworKit::count run_algorithm(NetworKit::Graph &G) {
-    auto recognition = Koala::MaximumCardinalitySearchChordalGraphRecognition(G);
-    recognition.run();
-    if (!recognition.isChordal()) {
-        throw std::invalid_argument("Graph is not chordal");
-    }
-    auto algorithm = T(G, recognition.getPEO());
-    algorithm.run();
-    auto colors = algorithm.getColoring();
-
-    algorithm.check();
-    auto max_color = algorithm.getMaximumColor();
-    std::cout << max_color << " " << std::flush;
-    return max_color;
-}
-
-template <typename T>
-    requires std::derived_from<T, Koala::PerfectGraphVertexColoring>
-NetworKit::count run_algorithm(NetworKit::Graph &G) {
-    auto recognition = Koala::PerfectGraphRecognition(G);
-    recognition.run();
-
-    if (recognition.getState() != Koala::PerfectGraphRecognition::State::PERFECT) {
-        throw std::invalid_argument("Graph is not perfect");
-    }
-    auto algorithm = T(G);
-    algorithm.run();
-    auto colors = algorithm.getColoring();
-
-    algorithm.check();
-    auto max_color = algorithm.getMaximumColor();
-    std::cout << max_color << " " << std::flush;
-    return max_color;
 }
 
 enum class Algorithm : uint32_t {
-    EXACT = 1,
-    RS,
-    LF,
-    SL,
-    SLF,
-    GIS,
-    BROWN = 10,
-    CHRISTOFIDES,
-    BRELAZ,
-    KORMAN,
-    PERFECT = 100,
-    COGRAPH,
-    CHORDAL
+    EXACT, RS, LF, SL, SLF, GIS, BROWN, CHRISTOFIDES, BRELAZ, KORMAN, PERFECT, COGRAPH, CHORDAL
 };
 
 std::map<std::string, Algorithm> ALGORITHM = {
-    {"exact", Algorithm::EXACT},     {"RS", Algorithm::RS},
-    {"LF", Algorithm::LF},           {"SL", Algorithm::SL},
-    {"SLF", Algorithm::SLF},         {"GIS", Algorithm::GIS},
-    {"Brown", Algorithm::BROWN},     {"Christofides", Algorithm::CHRISTOFIDES},
-    {"Brelaz", Algorithm::BRELAZ},   {"Korman", Algorithm::KORMAN},
-    {"perfect", Algorithm::PERFECT}, {"cograph", Algorithm::COGRAPH},
-    {"chordal", Algorithm::CHORDAL}};
+    { "exact", Algorithm::EXACT },
+    { "RS", Algorithm::RS }, { "LF", Algorithm::LF }, { "SL", Algorithm::SL },
+    { "SLF", Algorithm::SLF }, { "GIS", Algorithm::GIS },
+    { "Brown", Algorithm::BROWN },
+    { "Christofides", Algorithm::CHRISTOFIDES },
+    { "Brelaz", Algorithm::BRELAZ },
+    { "Korman", Algorithm::KORMAN },
+    { "perfect", Algorithm::PERFECT },
+    { "cograph", Algorithm::COGRAPH },
+    { "chordal", Algorithm::CHORDAL }
+};
 
-void choose_algorithm(NetworKit::Graph &G, Algorithm algorithm) {
-    std::set<int> colors;
+NetworKit::Graph normalize_graph(NetworKit::Graph &G_directed) {
+    NetworKit::Graph G = NetworKit::Graph(G_directed.numberOfNodes(), true, false);
+    G_directed.forEdges(
+        [&](NetworKit::node u, NetworKit::node v, NetworKit::edgeweight w) {
+            if (!G.hasEdge(u, v) && !G.hasEdge(v, u) && w > 0) {
+                G.addEdge(u, v);
+            }
+        });
+    return G;
+}
+
+void choose_algorithm(NetworKit::Graph &graph, Algorithm algorithm) {
+    std::set<NetworKit::count> colors;
     switch (algorithm) {
     case Algorithm::EXACT:
-        colors.insert(run_algorithm<Koala::BrownEnumerationVertexColoring>(G));
-        colors.insert(run_algorithm<Koala::ChristofidesEnumerationVertexColoring>(G));
-        colors.insert(run_algorithm<Koala::BrelazEnumerationVertexColoring>(G));
-        colors.insert(run_algorithm<Koala::KormanEnumerationVertexColoring>(G));
+        colors.insert(run_algorithm<Koala::BrownEnumerationVertexColoring>(graph));
+        colors.insert(run_algorithm<Koala::ChristofidesEnumerationVertexColoring>(graph));
+        colors.insert(run_algorithm<Koala::BrelazEnumerationVertexColoring>(graph));
+        colors.insert(run_algorithm<Koala::KormanEnumerationVertexColoring>(graph));
         assert(colors.size() == 1);
         break;
     case Algorithm::RS:
-        run_algorithm<Koala::RandomSequentialVertexColoring>(G);
+        run_algorithm<Koala::RandomSequentialVertexColoring>(graph);
         break;
     case Algorithm::LF:
-        run_algorithm<Koala::LargestFirstVertexColoring>(G);
+        run_algorithm<Koala::LargestFirstVertexColoring>(graph);
         break;
     case Algorithm::SL:
-        run_algorithm<Koala::SmallestLastVertexColoring>(G);
+        run_algorithm<Koala::SmallestLastVertexColoring>(graph);
         break;
     case Algorithm::SLF:
-        run_algorithm<Koala::SaturatedLargestFirstVertexColoring>(G);
+        run_algorithm<Koala::SaturatedLargestFirstVertexColoring>(graph);
         break;
     case Algorithm::GIS:
-        run_algorithm<Koala::GreedyIndependentSetVertexColoring>(G);
+        run_algorithm<Koala::GreedyIndependentSetVertexColoring>(graph);
         break;
     case Algorithm::BROWN:
-        run_algorithm<Koala::BrownEnumerationVertexColoring>(G);
+        run_algorithm<Koala::BrownEnumerationVertexColoring>(graph);
         break;
     case Algorithm::CHRISTOFIDES:
-        run_algorithm<Koala::ChristofidesEnumerationVertexColoring>(G);
+        run_algorithm<Koala::ChristofidesEnumerationVertexColoring>(graph);
         break;
     case Algorithm::BRELAZ:
-        run_algorithm<Koala::BrelazEnumerationVertexColoring>(G);
+        run_algorithm<Koala::BrelazEnumerationVertexColoring>(graph);
         break;
     case Algorithm::KORMAN:
-        run_algorithm<Koala::KormanEnumerationVertexColoring>(G);
+        run_algorithm<Koala::KormanEnumerationVertexColoring>(graph);
         break;
     case Algorithm::PERFECT:
-        run_algorithm<Koala::PerfectGraphVertexColoring>(G);
+        run_algorithm<Koala::PerfectGraphVertexColoring>(graph);
         break;
     case Algorithm::COGRAPH:
-        run_algorithm<Koala::CographVertexColoring>(G);
+        run_algorithm<Koala::CographVertexColoring>(graph);
         break;
     case Algorithm::CHORDAL:
-        run_algorithm<Koala::ChordalVertexColoring>(G);
+        run_algorithm<Koala::ChordalVertexColoring>(graph);
         break;
     default:
-        throw std::logic_error("Unhandled algorithm");
+        throw std::invalid_argument("Unknown algorithm");
     }
 }
 
-int main(int argc, char **argv) {
+int main(int argc, const char *argv[]) {
     if (argc != 3) {
         std::cerr << "Usage: " << argv[0] << " <algorithm> <file>" << std::endl;
         return 1;
@@ -174,10 +137,11 @@ int main(int argc, char **argv) {
         throw std::invalid_argument("Unknown algorithm: " + algorithm_name);
     }
     Koala::Benchmark::executeForEachGraph(
-        argv[2], [&](const std::string &label, NetworKit::Graph G) {
-            std::cout << label << " " << std::flush;
-            choose_algorithm(G, algorithm->second);
-            std::cout << std::endl;
-        });
+        argv[2], [&](const std::string &label, NetworKit::Graph input_graph) {
+        auto G = normalize_graph(input_graph);
+        std::cout << label << " " << std::flush;
+        choose_algorithm(G, algorithm->second);
+        std::cout << std::endl;
+    });
     return 0;
 }

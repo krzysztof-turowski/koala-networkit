@@ -131,16 +131,12 @@ void BrownEnumerationVertexColoring::run() {
     enumerate(1);
 }
 
-void ChristofidesEnumerationVertexColoring::run() {
-    hasRun = false;
-    order.clear();
-    for (auto u : graph.nodeRange()) {
-        order.push_back(u);
-    }
-    // §3.2. Row i contains the endpoints of increasing paths from i.
-    // Process in reverse order so each successor row is already complete.
+// §3.2. Row i contains the endpoints of increasing paths from i.
+// Process in reverse order so each successor row is already complete.
+static std::vector<std::vector<bool>> increasing_path_closure(
+    const NetworKit::Graph &graph, const std::vector<NetworKit::node> &order) {
     const auto rank = inverse_order(graph, order);
-    closure.assign(order.size(), std::vector<bool>(order.size()));
+    std::vector<std::vector<bool>> closure(order.size(), std::vector<bool>(order.size()));
     for (size_t i = order.size(); i-- > 0;) {
         auto& row = closure[i];
         graph.forNeighborsOf(order[i], [&](NetworKit::node v) {
@@ -153,6 +149,16 @@ void ChristofidesEnumerationVertexColoring::run() {
             }
         });
     }
+    return closure;
+}
+
+void ChristofidesEnumerationVertexColoring::run() {
+    hasRun = false;
+    order.clear();
+    for (auto u : graph.nodeRange()) {
+        order.push_back(u);
+    }
+    closure = increasing_path_closure(graph, order);
     pending.assign(order.size(), false);
     initialize(order.size());
     enumerate(1);
@@ -267,16 +273,15 @@ void KormanEnumerationVertexColoring::run() {
         });
     };
     do {
-        // Rebuild from the surviving prefix. Reverse insertion preserves the
-        // current suffix order for the initial equal keys.
-        for (auto u : order) {
+        // After rollback every queued vertex is in the new suffix. Reinsert
+        // it in reverse order so equal keys preserve the suffix order.
+        for (size_t i = order.size(); i > depth; --i) {
+            const auto u = order[i - 1];
             if (remaining.contains(u)) {
                 remaining.remove(u);
             }
             adjacent.clear(u);
-        }
-        for (size_t i = order.size(); i > depth; --i) {
-            remaining.insert(order[i - 1], order.size());
+            remaining.insert(u, order.size());
         }
         for (size_t i = 0; i < depth; ++i) {
             prohibit(order[i]);

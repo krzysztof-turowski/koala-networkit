@@ -8,8 +8,6 @@
 
 #include "coloring/PerfectGraphVertexColoring.hpp"
 
-#include <NTL/mat_ZZ.h>
-
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -18,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include "details/PerfectGraphColoring.hpp"
+
 namespace Koala {
 
 // Grötschel–Lovász–Schrijver (5.5). Symmetric fraction-free elimination
@@ -25,7 +25,7 @@ namespace Koala {
 // and can be skipped. At the first bad pivot, back substitution gives the
 // cofactor column of (5.5.5), with quadratic form <= 0. A zero pivot with
 // a nonzero row gives a valid central cut even in the equality case.
-static NTL::vec_ZZ separating_vector(NTL::mat_ZZ &matrix) {
+NTL::vec_ZZ separating_vector(NTL::mat_ZZ &matrix) {
     const auto n = matrix.NumRows();
     NTL::ZZ minor(1);
     for (int64_t i = 0; i < n; ++i) {
@@ -177,7 +177,7 @@ static std::pair<NTL::vec_ZZ, NTL::mat_ZZ> initial_ellipsoid(
 // A feasible center gives a lower bound. The ellipsoid still contains a maximizer
 // of the rounded objective, so its support gives an upper bound. Allow 1/16 for
 // coefficient error and one numerator unit for the truncated support radius.
-static void update_theta_bounds(
+void update_theta_bounds(
     const NTL::ZZ &value, const NTL::ZZ &unit, const NTL::ZZ &radius,
     NTL::ZZ &low, NTL::ZZ &high) {
     low = std::max(low, (value - unit / 16 + unit - 1) / unit);
@@ -187,7 +187,7 @@ static void update_theta_bounds(
 // GLS (6.3.5). Only after the full cut budget does the volume argument guarantee
 // a gap of at most 1/8 for the best feasible center. Adding the coefficient
 // error gives an upper bound of best/denominator + 3/16 on the integral optimum.
-static NTL::ZZ theta_volume_bound(const NTL::ZZ &best, const NTL::ZZ &denominator) {
+NTL::ZZ theta_volume_bound(const NTL::ZZ &best, const NTL::ZZ &denominator) {
     return (best + 3 * denominator / 16) / denominator;
 }
 
@@ -231,10 +231,10 @@ static NetworKit::count maximize_theta(
 // Integral weighted theta of an induced perfect graph or its complement.
 // Weights are positive on the supplied vertices. A known upper bound can be
 // supplied when testing whether a vertex is dispensable in (6.4).
-static NetworKit::count perfect_theta(
+NetworKit::count perfect_theta(
     const NetworKit::Graph &graph, const std::vector<NetworKit::node> &vertices,
     const std::vector<NetworKit::count> &weight, bool complement,
-    NetworKit::count upper = NetworKit::none) {
+    NetworKit::count upper) {
     const int64_t n = vertices.size();
     std::vector<std::pair<int64_t, int64_t>> nonedges;
     NTL::ZZ sum, low;
@@ -248,23 +248,25 @@ static NetworKit::count perfect_theta(
             }
         }
     }
-    // Complete and edgeless graphs include all cases of dimension below two.
-    if (nonedges.empty()) {
+    // The ellipsoid update needs d >= 2. Below that dimension the graph is
+    // empty, a singleton or a single edge, with optimum max w (zero if empty).
+    if (n - 1 + static_cast<int64_t>(nonedges.size()) < 2) {
         return NTL::conv<NetworKit::count>(low);
-    }
-    if (2 * NTL::to_ZZ(nonedges.size()) == NTL::to_ZZ(n) * (n - 1)) {
-        return NTL::conv<NetworKit::count>(sum);
     }
     const auto Q = 16 * NTL::power_ZZ(n, 2);
     NTL::ZZ constant;
     const auto objective = theta_objective(vertices, weight, nonedges, Q, constant);
+    // A constant objective has no direction for the cut in (6.3.4).
+    if (NTL::IsZero(objective)) {
+        return NTL::conv<NetworKit::count>(constant / Q);
+    }
     return maximize_theta(
         n, nonedges, objective, constant, Q, low, std::min(sum, NTL::to_ZZ(upper)));
 }
 
 // GLS (6.4). A retained vertex belongs to every remaining optimum. Removing
 // dispensable vertices preserves that fact, so the final set itself is optimal.
-static std::vector<NetworKit::node> stable_set(
+std::vector<NetworKit::node> stable_set(
     const NetworKit::Graph &graph, std::vector<NetworKit::node> vertices,
     const std::vector<NetworKit::count> &weight, bool complement, NetworKit::count optimum) {
     for (size_t i = vertices.size(); i > 0 && vertices.size() > 1; --i) {
@@ -338,7 +340,7 @@ static std::vector<NetworKit::node> tight_facet(
 // Subtract a tight clique facet with multiplier 1. The residual optimum drops
 // exactly one since each maximum clique loses one vertex, and all other clique
 // sizes are integral. Overlap gives the multipliers of the facets -x_u <= 0.
-static std::vector<std::vector<NetworKit::node>> unit_dual(
+std::vector<std::vector<NetworKit::node>> unit_dual(
     const NetworKit::Graph &graph, const std::vector<NetworKit::node> &vertices,
     const std::vector<NetworKit::count> &unit, NetworKit::count omega,
     std::vector<NetworKit::count> &hits, std::vector<NetworKit::count> &coverage) {
@@ -365,7 +367,7 @@ static std::vector<std::vector<NetworKit::node>> unit_dual(
 
 // GLS (7.1). Each clique multiplier is one, so each excess occurrence can
 // be removed outright. Preserve the row order for the choice of C_1 in (7.2.2).
-static void normalize_clique_cover(
+void normalize_clique_cover(
     std::vector<std::vector<NetworKit::node>> &facets, std::vector<NetworKit::count> &coverage) {
     for (auto& facet : facets) {
         std::erase_if(facet, [&](auto u) noexcept {
@@ -415,13 +417,12 @@ void PerfectGraphVertexColoring::run() {
 void PerfectGraphVertexColoring::check() const {
     VertexColoring::check();
     assert(clique.size() == getMaximumColor());
-#ifndef NDEBUG
-    for (auto u : clique) {
-        for (auto v : clique) {
-            assert(u == v || graph.hasEdge(u, v));
+    for (size_t i = 0; i < clique.size(); ++i) {
+        assert(graph.hasNode(clique[i]));
+        for (size_t j = 0; j < i; ++j) {
+            assert(graph.hasEdge(clique[i], clique[j]));
         }
     }
-#endif
 }
 
 } /* namespace Koala */

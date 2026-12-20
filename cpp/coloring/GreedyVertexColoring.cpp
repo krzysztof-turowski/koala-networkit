@@ -121,10 +121,10 @@ std::vector<NetworKit::count> first_fit(
 
 void RandomSequentialVertexColoring::run() {
     hasRun = false;
-    std::vector<NetworKit::node> order;
-    order.reserve(graph.numberOfNodes());
-    graph.forNodesInRandomOrder([&](auto u) { order.push_back(u); });
-    finish(first_fit(graph, order));
+    std::vector<NetworKit::count> colors(graph.upperNodeIdBound());
+    std::vector<NetworKit::node> seen(graph.numberOfNodes() + 1, NetworKit::none);
+    graph.forNodesInRandomOrder([&](auto u) { colors[u] = least_color(graph, u, colors, seen); });
+    finish(colors);
 }
 
 void LargestFirstVertexColoring::run() {
