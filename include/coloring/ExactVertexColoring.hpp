@@ -16,6 +16,8 @@ namespace Koala {
 /**
  * @ingroup coloring
  * Minimum coloring by implicit enumeration with positive color labels.
+ * Each forward pass takes O(n + m) time. Backtracking takes O(n) time for Brown,
+ * Christofides and Korman, and O(n + m) for Brélaz. The search is exponential.
  * @see M. Kubale and B. Jackowski, A Generalized Implicit Enumeration Algorithm for
  *      Graph Coloring, §§2–3 (1985). https://doi.org/10.1145/3341.3350
  */
@@ -41,7 +43,10 @@ class EnumerationVertexColoring : public VertexColoring {
     bool can_resume() const;
 
  private:
-    std::vector<NetworKit::count> best, prefix, next;
+    void record_improvement();
+    std::vector<NetworKit::count> best, prefix;
+    // Next member of FC(i) for this prefix, or none. The strict bound can still shrink.
+    std::vector<NetworKit::count> next;
     std::vector<bool> blocked;
     NetworKit::count upper = 0;
 };
@@ -55,7 +60,11 @@ class BrownEnumerationVertexColoring : public EnumerationVertexColoring {
     void run() override;
 };
 
-/** Corrected Christofides algorithm (§3.2) with increasing vertex ID order. */
+/**
+ * Corrected Christofides algorithm (§3.2) with increasing vertex ID order.
+ * Its increasing-path closure takes O(B + n² + nm) time and O(n²) bits beyond
+ * the O(B) words of search state, where B is the upper node ID bound.
+ */
 class ChristofidesEnumerationVertexColoring : public BrownEnumerationVertexColoring {
  public:
     using BrownEnumerationVertexColoring::BrownEnumerationVertexColoring;
@@ -74,7 +83,11 @@ class ChristofidesEnumerationVertexColoring : public BrownEnumerationVertexColor
     bool backwards() override;
 };
 
-/** Corrected Brélaz algorithm (§3.3) with Matula–DSATUR preordering. */
+/**
+ * Corrected Brélaz algorithm (§3.3) with Matula–DSATUR preordering.
+ * @see D. Brélaz, New methods to color the vertices of a graph, §§1–2 (1979).
+ *      https://doi.org/10.1145/359094.359101
+ */
 class BrelazEnumerationVertexColoring : public EnumerationVertexColoring {
  public:
     using EnumerationVertexColoring::EnumerationVertexColoring;

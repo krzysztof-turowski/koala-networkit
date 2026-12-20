@@ -163,17 +163,17 @@ void SmallestLastVertexColoring::run() {
     finish(first_fit(graph, smallest_last(graph)));
 }
 
-// Kubale–Jackowski §3.1.1 (GLF) counts earlier neighbors and uses original degree.
-// Brélaz §1 (DSATUR) counts distinct colors and uses degree in the uncolored graph.
-static std::vector<NetworKit::count> priority_order(
-    const NetworKit::Graph &graph, bool saturation, std::vector<NetworKit::node> &order) {
+// Both orders maximize (score, degree), with smaller IDs first on a tie.
+// Only the selection and neighbor updates depend on the ordering rule.
+template <class Select, class Update>
+static std::vector<NetworKit::node> priority_order(
+    const NetworKit::Graph &graph, Select &&select, Update &&update) {
     const auto n = graph.numberOfNodes();
     const auto bound = graph.upperNodeIdBound();
-    std::vector<NetworKit::count> score(bound), degree(bound), colors(bound);
-    std::vector<NetworKit::node> seen(n + 1, NetworKit::none), active, isolated;
-    order.clear();
+    std::vector<NetworKit::count> score(bound), degree(bound);
+    std::vector<bool> placed(bound);
+    std::vector<NetworKit::node> order, active, isolated;
     order.reserve(n);
-    NeighborColors adjacent(saturation ? bound : 0);
     auto priority = [&](NetworKit::node u) noexcept {
         return std::tuple(score[u], degree[u], NetworKit::none - u);
     };
@@ -203,41 +203,47 @@ static std::vector<NetworKit::count> priority_order(
             queue.erase(it);
         }
         order.push_back(u);
-        colors[u] = saturation ? least_color(graph, u, colors, seen) : 1;
+        placed[u] = true;
+        select(u);
         graph.forNeighborsOf(u, [&](NetworKit::node v) {
-            if (colors[v]) {
+            if (placed[v]) {
                 return;
             }
             if (!scan) {
                 queue.erase(priority(v));
             }
-            if (!saturation || adjacent.insert(v, colors[u])) {
-                ++score[v];
-            }
-            if (saturation) {
-                --degree[v];
-            }
+            update(u, v, score[v], degree[v]);
             if (!scan) {
                 queue.insert(priority(v));
             }
         });
     }
     for (auto u : isolated) {
-        colors[u] = 1;
+        select(u);
         order.push_back(u);
     }
-    return colors;
-}
-
-std::vector<NetworKit::node> greedy_largest_first(const NetworKit::Graph &graph) {
-    std::vector<NetworKit::node> order;
-    priority_order(graph, false, order);
     return order;
 }
 
+// Kubale–Jackowski §3.1.1. Count all earlier neighbors and retain original degrees.
+std::vector<NetworKit::node> greedy_largest_first(const NetworKit::Graph &graph) {
+    return priority_order(
+        graph, [](auto) {}, [](auto, auto, auto &earlier, auto&) { ++earlier; });
+}
+
+// Brélaz §1. Count distinct colors and use degree in the uncolored subgraph.
 std::vector<NetworKit::count> dsatur(
     const NetworKit::Graph &graph, std::vector<NetworKit::node> &order) {
-    return priority_order(graph, true, order);
+    std::vector<NetworKit::count> colors(graph.upperNodeIdBound());
+    std::vector<NetworKit::node> seen(graph.numberOfNodes() + 1, NetworKit::none);
+    NeighborColors adjacent(graph.upperNodeIdBound());
+    order = priority_order(
+        graph, [&](auto u) { colors[u] = least_color(graph, u, colors, seen); },
+        [&](auto u, auto v, auto &saturation, auto &degree) {
+            saturation += adjacent.insert(v, colors[u]);
+            --degree;
+        });
+    return colors;
 }
 
 void SaturatedLargestFirstVertexColoring::run() {
@@ -254,7 +260,9 @@ void GreedyIndependentSetVertexColoring::run() {
         uncolored.push_back(u);
     }
     ColoringBuckets eligible(graph);
-    auto reduce_degrees = [&](auto u) {
+    // Johnson's GIS. Degrees always refer to the subgraph induced by available vertices.
+    auto exclude = [&](auto u) {
+        eligible.remove(u);
         graph.forNeighborsOf(u, [&](NetworKit::node v) {
             if (eligible.contains(v)) {
                 eligible.decrease(v);
@@ -272,8 +280,7 @@ void GreedyIndependentSetVertexColoring::run() {
             colors[u] = c;
             graph.forNeighborsOf(u, [&](NetworKit::node v) {
                 if (eligible.contains(v)) {
-                    eligible.remove(v);
-                    reduce_degrees(v);
+                    exclude(v);
                 }
             });
         }

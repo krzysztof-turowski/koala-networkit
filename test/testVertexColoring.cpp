@@ -304,6 +304,7 @@ TEST_P(PerfectGraphVertexColoringTest, test) {
         EXPECT_EQ(G.numberOfNodes(), parameters.N);
         EXPECT_EQ(G.numberOfEdges(), parameters.E.size());
         verify_coloring(G, algorithm, parameters.colors);
+        algorithm.check();  // Also check the perfect graph's maximum clique certificate.
     }
 }
 
@@ -478,6 +479,20 @@ TEST(VertexColoring, dsatur_counts_distinct_colors_and_uses_uncolored_degree) {
     }
 }
 
+TEST(VertexColoring, johnson_d2_uses_the_available_subgraph) {
+    auto G = build_graph(6, {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}}, false);
+    Koala::GreedyIndependentSetVertexColoring algorithm(G);
+    // Choosing 5 excludes 4. In POSS, vertex 3 now ties 0 at degree one and
+    // wins by latest insertion. Counting all uncolored neighbors would pick 0.
+    for (int i = 0; i < 2; ++i) {
+        algorithm.run();
+        verify_coloring(G, algorithm, 2);
+        for (auto u : G.nodeRange()) {
+            EXPECT_EQ(algorithm.getColoring().at(u), u % 2 ? 1u : 2u);
+        }
+    }
+}
+
 TEST(VertexColoring, random_sequential_respects_seed) {
     auto G = build_graph(5, {{0, 1}, {1, 2}, {2, 3}, {3, 4}}, false);
     Koala::RandomSequentialVertexColoring algorithm(G);
@@ -487,6 +502,22 @@ TEST(VertexColoring, random_sequential_respects_seed) {
     Aux::Random::setSeed(1234, false);
     algorithm.run();
     EXPECT_EQ(first, algorithm.getColoring());
+}
+
+TEST(VertexColoring, christofides_preserves_unused_predecessors) {
+    auto G = build_graph(5, {{0, 3}, {1, 4}, {2, 3}, {3, 4}}, false);
+    Koala::ChristofidesEnumerationVertexColoring algorithm(G);
+    algorithm.run();
+    // First fit gives 11123. Changing vertex 2 to color 2 blocks vertex 3.
+    // Vertex 1 remains in CP from P(4), even though it is absent from P(3).
+    const auto& paths = algorithm.getTransitiveClosure();
+    EXPECT_TRUE(paths[1][4]);
+    EXPECT_FALSE(paths[1][3]);
+    verify_coloring(G, algorithm, 2);
+    const std::array<NetworKit::count, 5> expected{1, 2, 1, 2, 1};
+    for (auto u : G.nodeRange()) {
+        EXPECT_EQ(algorithm.getColoring().at(u), expected[u]);
+    }
 }
 
 TEST(VertexColoring, enumeration_restarts_after_backtracking) {
@@ -507,6 +538,18 @@ TEST(VertexColoring, enumeration_restarts_after_backtracking) {
     };
     check_all(3);
     EXPECT_FALSE(christofides.getTransitiveClosure()[5][6]);
+
+    // The first proper three-coloring in each search order, indexed by vertex ID.
+    // Brown uses 04561237, Brélaz 04561273, Christofides 01234567. Korman's
+    // order when the optimum is found is 06457213, after a suffix change.
+    const std::array<NetworKit::count, 8> first_glf{1, 3, 1, 2, 2, 3, 3, 2};
+    const std::array<NetworKit::count, 8> first_id{1, 2, 1, 3, 3, 2, 2, 3};
+    for (auto u : G.nodeRange()) {
+        EXPECT_EQ(brown.getColoring().at(u), first_glf[u]);
+        EXPECT_EQ(brelaz.getColoring().at(u), first_glf[u]);
+        EXPECT_EQ(christofides.getColoring().at(u), first_id[u]);
+        EXPECT_EQ(korman.getColoring().at(u), first_id[u]);
+    }
 
     G.addEdge(5, 6);  // Complete the clique on 0, 4, 5, 6.
     check_all(4);
@@ -562,6 +605,18 @@ TEST(VertexColoring, exact_on_all_graphs_through_six_vertices) {
             check_exact(Koala::KormanEnumerationVertexColoring(G));
         }
     }
+}
+
+TEST(PerfectGraphVertexColoring, normalizes_overlapping_dual_facets) {
+    // Every maximal stable set contains the isolate. The dual for the triangle
+    // has three unit clique rows and multiplier 2 for the isolate's -x_u <= 0.
+    // Normalization removes its first two occurrences before selecting C_1.
+    auto G = build_graph(4, {{0, 1}, {0, 2}, {1, 2}}, false);
+    Koala::PerfectGraphVertexColoring algorithm(G);
+    algorithm.run();
+    verify_coloring(G, algorithm, 3);
+    algorithm.check();
+    EXPECT_EQ(algorithm.getColoring().at(3), 3u);
 }
 
 TEST(PerfectGraphVertexColoring, successive_maximum_cliques) {

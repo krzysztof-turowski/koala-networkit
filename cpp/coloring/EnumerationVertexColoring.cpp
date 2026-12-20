@@ -6,6 +6,8 @@
  */
 
 #include <algorithm>
+#include <cassert>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -47,11 +49,12 @@ bool EnumerationVertexColoring::assign(NetworKit::count first) {
         return c;
     };
     const auto c = feasible(first);
-    next[depth] = feasible(c + 1);
+    const auto alternative = feasible(c + 1);
     graph.forNeighborsOf(u, [&](NetworKit::node v) { blocked[colors[v]] = false; });
     if (c > limit) {
         return false;
     }
+    next[depth] = alternative <= limit ? alternative : NetworKit::none;
     colors[u] = c;
     prefix[depth + 1] = std::max(prefix[depth], c);
     ++depth;
@@ -70,26 +73,32 @@ void EnumerationVertexColoring::enumerate(NetworKit::count lower) {
 
 bool EnumerationVertexColoring::advance(NetworKit::count lower) {
     if (depth == order.size()) {
-        for (auto u : order) {
-            best[u] = colors[u];
-        }
-        upper = prefix.back();
-        // The first occurrence of the new strict bound is the resumption point.
-        while (depth && prefix[depth] == upper) {
-            colors[order[--depth]] = 0;
-        }
+        record_improvement();
     }
     if (upper <= lower || !backwards()) {
         finish(best);
         return false;
     }
-    // Commit the known feasible alternative before Korman reorders the suffix.
-    assign(next[depth]);
+    // Consume FC(r)'s next member before Korman rearranges the remaining suffix.
+    [[maybe_unused]] const bool assigned = assign(next[depth]);
+    assert(assigned);
     return true;
 }
 
+void EnumerationVertexColoring::record_improvement() {
+    for (auto u : order) {
+        best[u] = colors[u];
+    }
+    upper = prefix.back();
+    // FORWARDS sets r to the first use of ub. CP persists across passes, but
+    // BACKWARDS can only visit entries strictly before the current r.
+    while (depth && prefix[depth] == upper) {
+        colors[order[--depth]] = 0;
+    }
+}
+
 bool EnumerationVertexColoring::can_resume() const {
-    return next[depth] < upper && next[depth] <= prefix[depth] + 1;
+    return next[depth] < upper;
 }
 
 bool EnumerationVertexColoring::pop_predecessor() {
@@ -128,17 +137,18 @@ void ChristofidesEnumerationVertexColoring::run() {
     for (auto u : graph.nodeRange()) {
         order.push_back(u);
     }
-    // §3.2. Orient each edge towards the larger rank. All predecessors of
-    // an in-neighbor have already been computed when we reach its successor.
+    // §3.2. Row i contains the endpoints of increasing paths from i.
+    // Process in reverse order so each successor row is already complete.
     const auto rank = inverse_order(graph, order);
     closure.assign(order.size(), std::vector<bool>(order.size()));
-    for (size_t i = 0; i < order.size(); ++i) {
+    for (size_t i = order.size(); i-- > 0;) {
+        auto& row = closure[i];
         graph.forNeighborsOf(order[i], [&](NetworKit::node v) {
             const auto j = rank[v];
-            if (j < i) {
-                closure[j][i] = true;
-                for (size_t k = 0; k < j; ++k) {
-                    closure[k][i] = closure[k][i] || closure[k][j];
+            if (i < j) {
+                row[j] = true;
+                for (size_t k = j + 1; k < order.size(); ++k) {
+                    row[k] = row[k] || closure[j][k];
                 }
             }
         });
@@ -175,24 +185,32 @@ static std::pair<NetworKit::count, NetworKit::count> coloring_bounds(
     return {clique, upper};
 }
 
-void BrelazEnumerationVertexColoring::run() {
-    hasRun = false;
+// Brélaz §2, step 1. Both bounds must belong to the chosen ordering.
+static std::vector<NetworKit::count> matula_dsatur(
+    const NetworKit::Graph &graph, std::vector<NetworKit::node> &order,
+    NetworKit::count &clique, NetworKit::count &bound) {
     auto initial = dsatur(graph, order);
     auto matula = smallest_last(graph);
     auto other = first_fit(graph, matula);
-    auto [size, bound] = coloring_bounds(order, initial);
+    std::tie(clique, bound) = coloring_bounds(order, initial);
     const auto [other_size, other_bound] = coloring_bounds(matula, other);
-    if (other_size > size || (other_size == size && other_bound < bound)) {
+    if (other_size > clique || (other_size == clique && other_bound < bound)) {
         order = std::move(matula);
         initial = std::move(other);
-        size = other_size;
+        clique = other_size;
         bound = other_bound;
     }
-    if (size == bound) {
+    return initial;
+}
+
+void BrelazEnumerationVertexColoring::run() {
+    hasRun = false;
+    NetworKit::count bound;
+    const auto initial = matula_dsatur(graph, order, clique, bound);
+    if (clique == bound) {
         finish(initial);
         return;
     }
-    clique = size;
     rank = inverse_order(graph, order);
     representative.assign(order.size() + 1, NetworKit::none);
     pending.assign(order.size(), false);
