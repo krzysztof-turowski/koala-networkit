@@ -1,11 +1,20 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <list>
+#include <array>
+#include <cmath>
 #include <iostream>
+#include <list>
 #include <stdexcept>
+#include <tuple>
+#include <utility>
+#include <vector>
 
+#include <networkit/auxiliary/Random.hpp>
 #include <networkit/graph/GraphTools.hpp>
+#include "cpp/mst/detail/BorderHeap.hpp"
+#include "cpp/mst/detail/Chazelle.hpp"
+#include "cpp/mst/detail/CrtSearch.hpp"
 #include "graph/GraphTools.hpp"
 #include "mst/MinimumSpanningTree.hpp"
 
@@ -241,3 +250,278 @@ TEST(Chazelle2000MinimumSpanningTreeTest, rejects_directed_graph) {
 }
 
 INSTANTIATE_TEST_CASE_P(test_example, Chazelle2000MinimumSpanningTreeTest, example_graphs);
+
+template<class Algorithm>
+static void expect_forest(
+    NetworKit::Graph &G, NetworKit::count rank, NetworKit::edgeweight optimum) {
+    Algorithm algorithm(G);
+    EXPECT_THROW(algorithm.getForest(), std::runtime_error);
+    EXPECT_THROW(algorithm.check(), std::runtime_error);
+    algorithm.run();
+    const auto& F = algorithm.getForest();
+    EXPECT_EQ(F.numberOfEdges(), rank);
+    EXPECT_EQ(F.numberOfNodes(), G.numberOfNodes());
+    EXPECT_EQ(F.upperNodeIdBound(), G.upperNodeIdBound());
+    double weight = 0;
+    F.forEdges([&](NetworKit::node, NetworKit::node, double w) { weight += w; });
+    EXPECT_EQ(weight, optimum);
+    algorithm.check();
+}
+
+static void expect_all_forests(NetworKit::Graph &G, NetworKit::count rank, double optimum) {
+    expect_forest<Koala::KruskalMinimumSpanningTree>(G, rank, optimum);
+    expect_forest<Koala::PrimMinimumSpanningTree>(G, rank, optimum);
+    expect_forest<Koala::BoruvkaMinimumSpanningTree>(G, rank, optimum);
+    expect_forest<Koala::KargerKleinTarjanMinimumSpanningTree>(G, rank, optimum);
+    expect_forest<Koala::Chazelle2000MinimumSpanningTree>(G, rank, optimum);
+}
+
+TEST(MinimumForest, exhaustive_four_vertices) {
+    // All 3^6 assignments of absent, negative and positive edges.
+    for (int code = 0; code < 729; ++code) {
+        SCOPED_TRACE(code);
+        NetworKit::Graph G(4, true, false, false);
+        int digits = code;
+        std::vector<std::tuple<int, int, double>> edges;
+        for (int u = 0; u < 4; ++u) {
+            for (int v = u + 1; v < 4; ++v) {
+                int digit = digits % 3;
+                digits /= 3;
+                if (!digit) continue;
+                double weight = digit == 1 ? -0.5 : 1.25;
+                G.addEdge(u, v, weight);
+                edges.emplace_back(u, v, weight);
+            }
+        }
+        // Enumerate all acyclic subsets. The largest cardinality spans,
+        // even on disconnected graphs. Minimize weight within that rank.
+        unsigned rank = 0;
+        double optimum = 0;
+        for (unsigned mask = 1; mask < (1u << edges.size()); ++mask) {
+            std::array<int, 4> label{0, 1, 2, 3};
+            unsigned size = 0;
+            double sum = 0;
+            for (unsigned i = 0; i < edges.size(); ++i) {
+                if (!(mask & (1u << i))) continue;
+                auto [u, v, w] = edges[i];
+                if (label[u] == label[v]) {
+                    size = 0;
+                    break;
+                }
+                auto old = label[v];
+                for (auto& x : label) {
+                    if (x == old) x = label[u];
+                }
+                ++size;
+                sum += w;
+            }
+            if (size && (size > rank || (size == rank && sum < optimum))) {
+                rank = size;
+                optimum = sum;
+            }
+        }
+        expect_all_forests(G, rank, optimum);
+    }
+}
+
+TEST(MinimumForest, holes_loops_parallel_edges_and_isolates) {
+    NetworKit::Graph empty(0, true, false, false);
+    expect_all_forests(empty, 0, 0);
+    NetworKit::Graph G(16, true, false, true);
+    G.addEdge(2, 11, 42);
+    G.removeEdge(2, 11);
+    for (auto u : {0, 1, 4, 6, 9, 10, 13, 14, 15}) G.removeNode(u);
+    G.addEdge(2, 2, -500);
+    G.addEdge(2, 11, 1.5);
+    G.addEdge(2, 11, -1.5);
+    G.addEdge(5, 11, 0);
+    G.addEdge(2, 5, 0);
+    G.addEdge(7, 12, 4.25);
+    expect_all_forests(G, 3, 2.75);
+    EXPECT_EQ(G.numberOfEdges(), 6);
+    EXPECT_TRUE(G.hasEdgeIds());
+}
+
+class CandidateForest : public Koala::MinimumSpanningTree {
+ public:
+    using MinimumSpanningTree::MinimumSpanningTree;
+    void run() override {
+        initialize();
+        hasRun = true;
+    }
+    void add(NetworKit::node u, NetworKit::node v, double w) { tree.addEdge(u, v, w); }
+};
+
+TEST(Hagerup, verify_candidate_including_tied_alternatives) {
+    NetworKit::Graph G(5, true, false, false);
+    G.addEdge(0, 1, 1);
+    G.addEdge(1, 2, 1);
+    G.addEdge(0, 2, 1);
+    G.addEdge(2, 3, 2);
+    G.addEdge(0, 3, 4);
+    CandidateForest F(G);
+    F.run();
+    F.add(1, 2, 1);
+    F.add(0, 2, 1);
+    EXPECT_THROW(F.check(), std::runtime_error);
+    F.add(2, 3, 2);
+    EXPECT_NO_THROW(F.check());
+    F.add(0, 1, 1);
+    EXPECT_THROW(F.check(), std::runtime_error);
+    for (auto w : {3, 4}) {
+        F.run();
+        F.add(1, 2, 1);
+        F.add(0, 2, 1);
+        F.add(0, 3, w);
+        EXPECT_THROW(F.check(), std::runtime_error);
+    }
+}
+
+TEST(Hagerup, path_queries_and_recursive_kkt) {
+    // Paths whose cheapest choices pair up in every round give logarithmic
+    // branching depth, while direct traversal of the original path is linear.
+    constexpr int n = 256;
+    Koala::MstMinor path{n, {}};
+    NetworKit::Graph G(n, true, false, false);
+    double optimum = 0;
+    for (NetworKit::node i = 1; i < n; ++i) {
+        double w = (i & -i) - 0.125;
+        G.addEdge(i - 1, i, w);
+        path.edges.push_back({i - 1, i, i - 1, w});
+        optimum += w;
+    }
+    std::vector<Koala::MstEdge> queries;
+    std::vector<NetworKit::edgeid> expected;
+    for (NetworKit::node u = 0; u < n; ++u) {
+        auto best = u;
+        for (auto v = u + 1; v < n; ++v) {
+            if (path.edges[best] < path.edges[v - 1]) best = v - 1;
+            queries.push_back({u, v, queries.size(), 0});
+            expected.push_back(best);
+            if (v > u + 1 && u % 4 == 0 && v % 4 == 0) G.addEdge(u, v, n);
+        }
+    }
+    EXPECT_EQ(Koala::mst_path_maxima(path, queries), expected);
+    for (int seed = 0; seed < 8; ++seed) {
+        Aux::Random::setSeed(seed, false);
+        expect_forest<Koala::KargerKleinTarjanMinimumSpanningTree>(G, n - 1, optimum);
+    }
+}
+
+TEST(ChazelleHierarchy, retraction_fusion_and_bad_edge_restoration) {
+    // Enter at step 3. Increasing path weights force fusions, decreasing
+    // weights fill the hierarchy. Heavy chords cannot replace a path edge.
+    Koala::MstChazelle driver(65536, 65536);
+    ASSERT_EQ(driver.initial_t(), 2);
+    EXPECT_EQ(driver.target(2, 1), 8);
+    EXPECT_EQ(driver.target(2, 2), 64);
+    for (int sign : {-1, 1}) {
+        Koala::MstMinor G{1025, {}};
+        for (NetworKit::node u = 0; u < G.n; ++u) {
+            for (auto v = u + 1; v < G.n && v <= u + 50; ++v) {
+                double w = v == u + 1 ? sign * static_cast<double>(v) : 2048;
+                G.edges.push_back({u, v, G.edges.size(), w});
+            }
+        }
+        auto parts = driver.hierarchy(G, 2);
+        if (sign > 0) {
+            EXPECT_FALSE(parts.bridges.empty());
+        } else {
+            // At least one edge required by the optimum must return in step 5.
+            EXPECT_TRUE(std::any_of(
+                parts.bad.begin(), parts.bad.end(),
+                [&](auto id) { return G.edges[id].v == G.edges[id].u + 1; }));
+        }
+        EXPECT_FALSE(parts.minors.empty());
+        std::vector<NetworKit::edgeid> result;
+        driver.refine(G, std::move(parts), 2, result);
+        ASSERT_EQ(result.size(), G.n - 1);
+        for (auto id : result) EXPECT_EQ(G.edges[id].v, G.edges[id].u + 1);
+    }
+}
+
+TEST(ChazelleHierarchy, destructive_meld_and_corruption_snapshot) {
+    constexpr std::size_t n = 4096;
+    std::vector<Koala::MstEdge> edges(n);
+    std::vector<Koala::MstBorder> items(n);
+    Koala::MstBorderHeap left, right;
+    for (std::size_t i = 0; i < n; ++i) {
+        edges[i] = {0, i + 1, i, static_cast<double>((i * 197) % n)};
+        items[i].edge = &edges[i];
+        (i % 3 ? left : right).insert(&items[i]);
+    }
+    left.meld(right);
+    EXPECT_FALSE(right.minimum().item);
+    std::vector<NetworKit::edgeid> bad;
+    left.mark_bad(bad);
+    EXPECT_FALSE(bad.empty());
+    EXPECT_LE(bad.size(), n / 16);
+    auto before = bad.size();
+    left.mark_bad(bad);
+    EXPECT_EQ(before, bad.size());
+    const Koala::MstEdge* previous = nullptr;
+    for (std::size_t i = 0; i < n; ++i) {
+        auto e = left.minimum();
+        ASSERT_TRUE(e.item);
+        EXPECT_FALSE(*e.current < *e.item->edge);
+        if (previous) {
+            EXPECT_FALSE(*e.current < *previous);
+        }
+        previous = e.current;
+        e.item->removed = true;
+    }
+    EXPECT_FALSE(left.minimum().item);
+}
+
+TEST(CrtEstimator, conditional_expectation_and_budget_boundaries) {
+    NetworKit::Graph G(8, true, false, false);
+    G.addEdge(0, 1, 1);
+    G.addEdge(1, 2, 2);
+    G.addEdge(2, 3, 1);
+    G.addEdge(2, 3, 1);
+    G.addEdge(3, 4, 2);
+    G.addEdge(4, 4, 1);
+    G.addEdge(5, 6, 1);
+    auto no_flip = [] {
+        ADD_FAILURE() << "Unnecessary coin flip";
+        return false;
+    };
+    EXPECT_EQ(Koala::mst_local_beta(G, 5, 1, 3, 1, no_flip), 1);
+    EXPECT_EQ(Koala::mst_local_beta(G, 7, 1, 3, 1, no_flip), 2);
+    EXPECT_EQ(Koala::mst_local_beta(G, 5, 1, 2, 1, no_flip), 0);
+    EXPECT_EQ(Koala::mst_local_beta(G, 0, 1, 3, 1, no_flip), 0);
+    for (unsigned threshold : {1u, 2u}) {
+        long double expected = 0;
+        for (auto u : G.nodeRange()) {
+            int flips = 0;
+            auto beta = Koala::mst_local_beta(
+                G, u, threshold, 9, 8, [&]() noexcept { ++flips; return true; });
+            for (int tails = 0; tails < flips; ++tails) {
+                int count = 0;
+                EXPECT_EQ(Koala::mst_local_beta(
+                    G, u, threshold, 9, 8, [&]() noexcept { return count++ < tails; }), 0);
+            }
+            expected += std::ldexp(beta, -flips) / 2;
+        }
+        EXPECT_NEAR(expected, threshold == 1 ? 5 : 3, 1e-14);
+    }
+}
+
+TEST(CrtEstimator, sampling_and_lifecycle) {
+    NetworKit::Graph G(12, true, false, false);
+    G.removeNode(3);
+    for (auto u : G.nodeRange()) {
+        if (u) G.addEdge(0, u, 2);
+    }
+    Koala::ChazelleRubinfeldTrevisanMinimumSpanningTree estimate(G);
+    EXPECT_THROW(estimate.getTreeWeight(), std::runtime_error);
+    // Every threshold-one component is a singleton with only private loops.
+    estimate.run(2, 0.25f);
+    EXPECT_EQ(estimate.getTreeWeight(), 20);
+    EXPECT_THROW(estimate.getForest(), std::runtime_error);
+    EXPECT_THROW(estimate.check(), std::runtime_error);
+    EXPECT_THROW(estimate.run(), std::runtime_error);
+    EXPECT_THROW(estimate.getTreeWeight(), std::runtime_error);
+    EXPECT_THROW(estimate.run(0), std::runtime_error);
+    EXPECT_THROW(estimate.run(2, 0.5f), std::runtime_error);
+}

@@ -7,13 +7,10 @@
 
 #pragma once
 
-#include <optional>
-#include <tuple>
 #include <unordered_map>
 
 #include <networkit/base/Algorithm.hpp>
 #include <networkit/graph/AdjListGraph.hpp>
-#include <networkit/structures/UnionFind.hpp>
 
 namespace Koala {
 
@@ -21,7 +18,9 @@ using EdgeMap = std::unordered_map<NetworKit::Edge, NetworKit::Edge>;
 
 /**
  * @ingroup mst
- * Base class for minimum spanning forest algorithms on undirected graphs.
+ * Minimum spanning forests of undirected graphs with ordered, non-NaN weights.
+ * Exact algorithms take a snapshot, ignore loops, break ties by input edge order and
+ * retain isolated vertices and node IDs. Let U denote upperNodeIdBound().
  */
 class MinimumSpanningTree : public NetworKit::Algorithm {
  public:
@@ -33,21 +32,25 @@ class MinimumSpanningTree : public NetworKit::Algorithm {
     explicit MinimumSpanningTree(NetworKit::Graph &graph);
 
     /**
-     * Return the spanning tree found by the algorithm.
+     * Return the forest after a successful exact run.
      *
-     * @return a spanning tree.
+     * @return The minimum spanning forest, owned by this instance.
      */
-    const NetworKit::Graph& getForest() const;
+    virtual const NetworKit::Graph& getForest() const;
 
     /**
-     * Verify the result found by the algorithm using O(n + m) MST verification algorithm
-     * from Hagerup, An Even Simpler Linear-Time Algorithm for Verifying Minimum Spanning Trees.
+     * Verify spanning, acyclicity and optimality with Hagerup's path maxima in O(U + m).
+     * Throws std::runtime_error for an invalid forest or without a finished exact run.
      */
     void check() const;
 
  protected:
     NetworKit::Graph graph, tree;
     void initialize();
+
+ private:
+    friend class ChazelleRubinfeldTrevisanMinimumSpanningTree;
+    MinimumSpanningTree() = default;
 };
 
 /**
@@ -66,15 +69,15 @@ class KruskalMinimumSpanningTree final : public MinimumSpanningTree {
     /**
      * Execute the Kruskal minimum spanning tree algorithm.
      */
-    void run();
+    void run() override;
 };
 
 /**
  * @ingroup mst
  * Prim's greedy minimum spanning tree algorithm.
  *
- * Starting from one vertex, the algorithm repeatedly adds the cheapest edge leaving the
- * current tree.
+ * Starting from one vertex per component, repeatedly add the cheapest edge leaving
+ * the current tree.
  *
  * @see https://doi.org/10.1002/j.1538-7305.1957.tb01515.x
  */
@@ -85,7 +88,7 @@ class PrimMinimumSpanningTree final : public MinimumSpanningTree {
     /**
      * Execute the Prim minimum spanning tree algorithm.
      */
-    void run();
+    void run() override;
 };
 
 /**
@@ -96,21 +99,13 @@ class PrimMinimumSpanningTree final : public MinimumSpanningTree {
  * resulting forest.
  */
 class BoruvkaMinimumSpanningTree : public MinimumSpanningTree {
-    friend class MinimumSpanningTree;
-    friend class Chazelle2000MinimumSpanningTree;
  public:
     using MinimumSpanningTree::MinimumSpanningTree;
 
     /**
      * Execute the Boruvka minimum spanning tree algorithm.
      */
-    void run();
-
- protected:
-    static std::optional<NetworKit::Graph> iterate(
-        NetworKit::Graph &G, NetworKit::Graph &F,
-        NetworKit::UnionFind &union_find, EdgeMap &E,
-        NetworKit::count steps, bool get_branching_tree);
+    void run() override;
 };
 
 /**
@@ -118,7 +113,7 @@ class BoruvkaMinimumSpanningTree : public MinimumSpanningTree {
  * Randomized linear-time minimum spanning tree algorithm of Karger, Klein, and Tarjan.
  *
  * The algorithm combines Boruvka contractions, random sampling, and removal of edges that are
- * heavy with respect to a recursively computed forest.
+ * heavy with respect to a recursively computed forest. Expected time is O(U + m).
  *
  * @see https://doi.org/10.1145/201019.201022
  */
@@ -129,12 +124,7 @@ class KargerKleinTarjanMinimumSpanningTree final : public BoruvkaMinimumSpanning
     /**
      * Execute the Karger-Klein-Tarjan randomized minimum spanning tree algorithm.
      */
-    void run();
-
- protected:
-    static void recurse(NetworKit::Graph &G, NetworKit::Graph &F);
-    static void discard_random_edges(NetworKit::Graph &G, NetworKit::Graph &subgraph);
-    static void remove_heavy_edges(NetworKit::Graph &G, NetworKit::Graph &subgraph);
+    void run() override;
 };
 
 /**
@@ -142,15 +132,25 @@ class KargerKleinTarjanMinimumSpanningTree final : public BoruvkaMinimumSpanning
  * Sublinear-time MST-weight approximation algorithm of Chazelle, Rubinfeld, and Trevisan.
  *
  * For a connected adjacency-list graph with weights in {1, ..., w}, the algorithm estimates
- * the MST weight within relative error eps using randomized component-count estimates.
+ * the MST weight within relative error eps with probability at least 3/4.
+ * For dense node IDs and average degree d, expected time is
+ * O(d w eps^(-2) log(d w / eps)). Sparse IDs can cost an additional O(U).
  *
  * @see https://doi.org/10.1137/S0097539702403244
  */
 class ChazelleRubinfeldTrevisanMinimumSpanningTree final : public MinimumSpanningTree {
  public:
-    using MinimumSpanningTree::MinimumSpanningTree;
+    /**
+     * Borrow the adjacency lists in constant time. The graph must outlive the estimator
+     * and remain unchanged during each run.
+     */
+    explicit ChazelleRubinfeldTrevisanMinimumSpanningTree(NetworKit::Graph &graph);
+
     /**
      * Estimate the minimum spanning tree weight.
+     *
+     * Connectivity and the weight range are preconditions. Checking them by a full
+     * scan would exceed the sampling budget. Uses exact KKT when 2w >= n.
      *
      * @param w Maximum edge weight. The algorithm assumes weights from {1, ..., w}.
      * @param eps Relative-error bound in (0, 0.5).
@@ -160,12 +160,12 @@ class ChazelleRubinfeldTrevisanMinimumSpanningTree final : public MinimumSpannin
     /**
      * Throw because the approximation algorithm requires explicit bounds.
      */
-    void run();
+    void run() override;
 
     /**
      * Throw because the approximation algorithm computes only a weight estimate.
      */
-    const NetworKit::Graph& getForest() const;
+    const NetworKit::Graph& getForest() const override;
 
     /**
      * Return the approximate minimum spanning tree weight.
@@ -175,10 +175,7 @@ class ChazelleRubinfeldTrevisanMinimumSpanningTree final : public MinimumSpannin
     NetworKit::edgeweight getTreeWeight() const;
 
  private:
-    float calculate_approximate_degree(float eps) const;
-    float calculate_approximate_ccs_count(
-            float eps, NetworKit::count bfs_bound, unsigned int w_bound) const;
-    NetworKit::edgeweight calculate_approximate_tree_weight(float eps, unsigned int w) const;
+    const NetworKit::Graph& input;
     NetworKit::edgeweight tree_weight = NetworKit::nullWeight;
 };
 
@@ -187,7 +184,8 @@ class ChazelleRubinfeldTrevisanMinimumSpanningTree final : public MinimumSpannin
  * Chazelle's deterministic minimum spanning tree algorithm.
  *
  * The comparison-based algorithm uses Boruvka contractions and soft heaps to achieve
- * O(m alpha(m, n)) time, where alpha is an inverse-Ackermann function.
+ * O(m alpha(m, n)) time on connected graphs after O(U + m) input preparation.
+ * Local vertex and edge records use RAM indices. Weights are only compared.
  *
  * @see https://doi.org/10.1145/355541.355562
  */
@@ -198,14 +196,7 @@ class Chazelle2000MinimumSpanningTree final : public MinimumSpanningTree {
     /**
      * Execute Chazelle's deterministic minimum spanning tree algorithm.
      */
-    void run();
-
- private:
-    NetworKit::Graph mst(NetworKit::Graph G, int t);
-    NetworKit::Graph msf(NetworKit::Graph G, int t);
-    std::tuple<NetworKit::Graph, EdgeMap, NetworKit::Graph>
-        boruvka_steps(NetworKit::Graph G, int c);
-    int vertices_on_level(int dz);
+    void run() override;
 };
 
 }  // namespace Koala
