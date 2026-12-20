@@ -78,7 +78,6 @@ struct MinimumSpanningTree::Components {
     explicit Components(const Minor &G);
     std::vector<NetworKit::node> label, local;
     std::vector<NetworKit::count> size;
-    void contract(Minor &G) const;
     std::vector<Minor> split(const Minor &G) const;
 };
 
@@ -110,11 +109,28 @@ MinimumSpanningTree::Components::Components(const Minor &G)
     }
 }
 
-void MinimumSpanningTree::Components::contract(Minor &G) const {
-    G.n = size.size();
+void BoruvkaMinimumSpanningTree::step(Minor &G, const auto &record) {
+    std::vector<NetworKit::index> choice(G.n, NetworKit::none);
+    for (NetworKit::index i = 0; i < G.edges.size(); ++i) {
+        const auto& e = G.edges[i];
+        for (auto u : {e.u, e.v}) {
+            if (choice[u] == NetworKit::none || e < G.edges[choice[u]]) choice[u] = i;
+        }
+    }
+
+    // A mutual choice labels two child arcs but contributes only one forest edge.
+    Minor selected{G.n, {}};
+    for (NetworKit::index i = 0; i < G.edges.size(); ++i) {
+        const auto& e = G.edges[i];
+        if (choice[e.u] == i || choice[e.v] == i) selected.edges.push_back(e);
+    }
+    Components groups(selected);
+    record(choice, selected, groups);
+
+    G.n = groups.size.size();
     for (auto& e : G.edges) {
-        e.u = label[e.u];
-        e.v = label[e.v];
+        e.u = groups.label[e.u];
+        e.v = groups.label[e.v];
     }
     std::erase_if(G.edges, [](const auto &e) noexcept { return e.u == e.v; });
 }
@@ -162,34 +178,12 @@ void MinimumSpanningTree::Minor::drop_isolates() {
     }
 }
 
-static std::vector<NetworKit::index> choices(const auto &G) {
-    std::vector<NetworKit::index> choice(G.n, NetworKit::none);
-    for (NetworKit::index i = 0; i < G.edges.size(); ++i) {
-        const auto& e = G.edges[i];
-        for (auto u : {e.u, e.v}) {
-            if (choice[u] == NetworKit::none || e < G.edges[choice[u]]) choice[u] = i;
-        }
-    }
-    return choice;
-}
-
-template<class Minor>
-static Minor selected_edges(const Minor &G, const std::vector<NetworKit::index> &choice) {
-    // Each mutual choice labels two child arcs but contributes only one edge.
-    Minor selected{G.n, {}};
-    for (NetworKit::index i = 0; i < G.edges.size(); ++i) {
-        const auto& e = G.edges[i];
-        if (choice[e.u] == i || choice[e.v] == i) selected.edges.push_back(e);
-    }
-    return selected;
-}
-
-void MinimumSpanningTree::Minor::boruvka(std::vector<NetworKit::edgeid> &forest) {
-    auto selected = selected_edges(*this, choices(*this));
-    for (const auto& e : selected.edges) forest.push_back(e.id);
-    Components(selected).contract(*this);
-    simplify();
-    drop_isolates();
+void BoruvkaMinimumSpanningTree::step(Minor &G, std::vector<NetworKit::edgeid> &forest) {
+    step(G, [&](const auto&, const Minor &selected, const Components&) {
+        for (const auto& e : selected.edges) forest.push_back(e.id);
+    });
+    G.simplify();
+    G.drop_isolates();
 }
 
 std::vector<MinimumSpanningTree::Minor> MinimumSpanningTree::Minor::split() const {
@@ -231,9 +225,7 @@ class MinimumSpanningTree::BranchingTree {
         children.resize(T.n);
         up.resize(T.n);
         path.push_back(0);
-        while (T.n > 1) {
-            auto choice = choices(T);
-            Components groups(selected_edges(T, choice));
+        auto add_level = [&](const auto &choice, const Minor&, const Components &groups) {
             auto first = children.size();
             children.resize(first + groups.size.size());
             up.resize(children.size());
@@ -244,9 +236,10 @@ class MinimumSpanningTree::BranchingTree {
                 children[parent[offset + u]].push_back(offset + u);
             }
             offset = first;
-            groups.contract(T);
             path.push_back(0);
-        }
+        };
+        // Contracting a tree creates no parallel edges. Keep the final root.
+        while (T.n > 1) BoruvkaMinimumSpanningTree::step(T, add_level);
         return parent;
     }
 

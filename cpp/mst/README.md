@@ -18,13 +18,18 @@ where U is the upper node ID bound. No arrays depend on the input's edge ID boun
 * In a Borůvka round, a strict cheapest choice at each active vertex rules out cycles of
   length greater than two in the directed choices. Scanning the edges once commits a mutual
   choice once. Component labeling, contraction and parallel-edge bucketing take linear work
-  in the current minor. [Borůvka](BoruvkaMinimumSpanningTree.cpp) repeats these rounds
-  until no edges remain. [Kruskal](KruskalMinimumSpanningTree.cpp) uses NetworKit union-find.
+  in the current minor. `BoruvkaMinimumSpanningTree::step` appends original edge IDs
+  and contracts the minor in place for one round. [`iterate`](BoruvkaMinimumSpanningTree.cpp)
+  stops at the requested number of rounds or when no edges remain. KKT requests two rounds
+  and Chazelle requests c rounds per component. Standalone Borůvka and Chazelle's base case
+  omit the round limit to run to completion.
+  [Kruskal](KruskalMinimumSpanningTree.cpp) uses NetworKit union-find.
   [Prim](PrimMinimumSpanningTree.cpp) maintains a queue of incident edges and drops entries
   whose endpoints have both been reached.
-* In Hagerup's verifier, King's reduction keeps **both** upward labels of a mutual
-  choice. Both reductions use `choices` and `selected_edges`. The sizes of successive
-  contracted trees decrease geometrically. In the shared
+* In Hagerup's verifier, King's reduction uses the same `BoruvkaMinimumSpanningTree::step`.
+  Before contraction it records the parent of each vertex and **both** upward labels
+  of a mutual choice. Contracting a tree preserves simplicity and the final isolated
+  vertex becomes the root. The sizes of successive trees decrease geometrically. In the shared
   [OptimalLCA](../../include/structures/lca/OptimalLCA.hpp), half-logarithmic blocks for
   an Euler tour of length L cost O(sqrt(L) log² L) for all shapes and O(L) for the sparse
   table over block minima. Each query splits at its LCA in constant time.

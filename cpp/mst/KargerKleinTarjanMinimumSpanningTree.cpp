@@ -33,7 +33,7 @@ std::vector<NetworKit::edgeid> MinimumSpanningTree::Minor::kkt() const {
 
     auto sample_msf = [&](
         auto &recurse, Minor G, std::vector<NetworKit::edgeid> &answer) -> void {
-        for (int step = 0; step < 2 && !G.edges.empty(); ++step) G.boruvka(answer);
+        BoruvkaMinimumSpanningTree::iterate(G, answer, 2);
         if (G.edges.empty()) return;
 
         Minor sample{G.n, {}};

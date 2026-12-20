@@ -67,7 +67,6 @@ class MinimumSpanningTree : public NetworKit::Algorithm {
 
         void simplify();
         void drop_isolates();
-        void boruvka(std::vector<NetworKit::edgeid> &forest);
         std::vector<Minor> split() const;
         std::vector<NetworKit::edgeid> path_maxima(const std::vector<Edge> &queries) const;
 
@@ -75,11 +74,11 @@ class MinimumSpanningTree : public NetworKit::Algorithm {
         std::vector<NetworKit::edgeid> kkt() const;
     };
 
+    struct Components;
     void run_exact(std::vector<NetworKit::edgeid> (*solve)(const Minor&));
 
  private:
     struct Input;
-    struct Components;
     class BranchingTree;
 
     friend class ChazelleRubinfeldTrevisanMinimumSpanningTree;
@@ -132,6 +131,9 @@ class PrimMinimumSpanningTree final : public MinimumSpanningTree {
  * resulting forest.
  */
 class BoruvkaMinimumSpanningTree : public MinimumSpanningTree {
+    friend class MinimumSpanningTree;
+    friend class Chazelle2000MinimumSpanningTree;
+
  public:
     using MinimumSpanningTree::MinimumSpanningTree;
 
@@ -139,6 +141,18 @@ class BoruvkaMinimumSpanningTree : public MinimumSpanningTree {
      * Execute the Boruvka minimum spanning tree algorithm.
      */
     void run() override;
+
+ protected:
+    /** Append the chosen original edge IDs and contract one round in place. */
+    static void step(Minor &G, std::vector<NetworKit::edgeid> &forest);
+
+    /** Perform at most steps rounds, stopping when no edges remain. */
+    static void iterate(
+        Minor &G, std::vector<NetworKit::edgeid> &forest, NetworKit::count steps = NetworKit::none);
+
+ private:
+    // King's reduction needs the choices and component labels before contraction.
+    static void step(Minor &G, const auto &record);
 };
 
 /**
@@ -234,6 +248,9 @@ class Chazelle2000MinimumSpanningTree final : public MinimumSpanningTree {
      * Execute Chazelle's deterministic minimum spanning tree algorithm.
      */
     void run() override;
+
+ private:
+    class Schedule;
 };
 
 }  // namespace Koala

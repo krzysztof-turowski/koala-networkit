@@ -24,8 +24,7 @@ static NetworKit::count cube_ceiling(NetworKit::count n) {
     return lo;
 }
 
-template<class Minor, class Edge>
-class ChazelleSchedule {
+class Chazelle2000MinimumSpanningTree::Schedule {
     class ActivePath;
 
     // Step 3 returns the local problems and the IDs needed for steps 4 and 5.
@@ -47,13 +46,13 @@ class ChazelleSchedule {
         Minor G, NetworKit::count t, std::vector<NetworKit::edgeid> &result) {
         if (G.edges.empty()) return;
         if (t == 1 || G.n <= 8) {
-            while (!G.edges.empty()) G.boruvka(result);
+            BoruvkaMinimumSpanningTree::iterate(G, result);
             return;
         }
         // C_z minus B can be disconnected, even on a connected outer input.
         auto components = G.split();
         for (auto& part : components) {
-            for (NetworKit::count j = 0; j < c && !part.edges.empty(); ++j) part.boruvka(result);
+            BoruvkaMinimumSpanningTree::iterate(part, result, c);
             if (part.edges.empty()) continue;
             auto parts = hierarchy(part, t);
             refine(std::move(part), std::move(parts), t, result);
@@ -65,11 +64,7 @@ class ChazelleSchedule {
         return h == 1 ? 8 : cube(S[t - 1][S[t][h - 1]]);
     }
 
-    Hierarchy hierarchy(const Minor &G, NetworKit::count t) const {
-        NetworKit::count d = 1;
-        while (cube(S[t][d]) < G.n) ++d;
-        return ActivePath(G, *this, t, d).build();
-    }
+    Hierarchy hierarchy(const Minor &G, NetworKit::count t) const;
 
     void refine(
         Minor G, Hierarchy parts, NetworKit::count t, std::vector<NetworKit::edgeid> &result) {
@@ -96,7 +91,7 @@ class ChazelleSchedule {
 
  public:
     // §1.1 and (1). Saturate as soon as the cube covers the entire input.
-    ChazelleSchedule(NetworKit::count n, NetworKit::count m)
+    Schedule(NetworKit::count n, NetworKit::count m)
         : limit(n), cap(cube_ceiling(n)), S(1), marked(m) {
         auto product = [&](auto x, auto y) { return x > cap / y ? cap : x * y; };
         auto d = product(c, cube_ceiling(1 + (m - 1) / n));
@@ -118,8 +113,7 @@ class ChazelleSchedule {
     }
 };
 
-template<class Minor, class Edge>
-class ChazelleSchedule<Minor, Edge>::ActivePath {
+class Chazelle2000MinimumSpanningTree::Schedule::ActivePath {
     struct Border {
         const Edge* key = nullptr;
         const Edge* ckey = nullptr;
@@ -187,7 +181,7 @@ class ChazelleSchedule<Minor, Edge>::ActivePath {
         Border* winner = nullptr;
         bool lost_pair = false;
     };
-    const ChazelleSchedule& schedule;
+    const Schedule& schedule;
     NetworKit::count t, height;
     std::vector<Border> items;
     std::vector<PathVertex> vertices;
@@ -401,7 +395,7 @@ class ChazelleSchedule<Minor, Edge>::ActivePath {
 
  public:
     ActivePath(
-        const Minor &G, const ChazelleSchedule &schedule, NetworKit::count t, NetworKit::count d)
+        const Minor &G, const Schedule &schedule, NetworKit::count t, NetworKit::count d)
         : schedule(schedule), t(t), height(d), items(G.edges.size()), vertices(G.n),
           greatest(&*std::max_element(G.edges.begin(), G.edges.end())) {
         for (std::size_t i = 0; i < items.size(); ++i) {
@@ -446,10 +440,17 @@ class ChazelleSchedule<Minor, Edge>::ActivePath {
     }
 };
 
+auto Chazelle2000MinimumSpanningTree::Schedule::hierarchy(
+    const Minor &G, NetworKit::count t) const -> Hierarchy {
+    NetworKit::count d = 1;
+    while (cube(S[t][d]) < G.n) ++d;
+    return ActivePath(G, *this, t, d).build();
+}
+
 void Chazelle2000MinimumSpanningTree::run() {
     run_exact([](const Minor &G) {
         if (G.edges.empty()) return std::vector<NetworKit::edgeid>{};
-        return ChazelleSchedule<Minor, Edge>(G.n, G.edges.size()).solve(G);
+        return Schedule(G.n, G.edges.size()).solve(G);
     });
 }
 
