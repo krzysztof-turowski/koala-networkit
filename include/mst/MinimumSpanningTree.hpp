@@ -8,6 +8,7 @@
 #pragma once
 
 #include <unordered_map>
+#include <vector>
 
 #include <networkit/base/Algorithm.hpp>
 #include <networkit/graph/AdjListGraph.hpp>
@@ -48,7 +49,39 @@ class MinimumSpanningTree : public NetworKit::Algorithm {
     NetworKit::Graph graph, tree;
     void initialize();
 
+    // Minor endpoints change under contraction. Original IDs break weight ties
+    // and identify output edges independently of the input graph's indexing.
+    struct Edge {
+        NetworKit::node u, v;
+        NetworKit::edgeid id;
+        NetworKit::edgeweight weight;
+
+        bool operator<(const Edge &other) const {
+            return weight == other.weight ? id < other.id : weight < other.weight;
+        }
+    };
+
+    struct Minor {
+        NetworKit::count n = 0;
+        std::vector<Edge> edges;
+
+        void simplify();
+        void drop_isolates();
+        void boruvka(std::vector<NetworKit::edgeid> &forest);
+        std::vector<Minor> split() const;
+        std::vector<NetworKit::edgeid> path_maxima(const std::vector<Edge> &queries) const;
+
+        static Minor from_graph(const NetworKit::Graph &G);
+        std::vector<NetworKit::edgeid> kkt() const;
+    };
+
+    void run_exact(std::vector<NetworKit::edgeid> (*solve)(const Minor&));
+
  private:
+    struct Input;
+    struct Components;
+    class BranchingTree;
+
     friend class ChazelleRubinfeldTrevisanMinimumSpanningTree;
     MinimumSpanningTree() = default;
 };

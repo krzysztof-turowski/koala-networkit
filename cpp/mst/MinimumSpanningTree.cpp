@@ -7,19 +7,18 @@
 
 #include "mst/MinimumSpanningTree.hpp"
 
+#include <bit>
+
 #include <algorithm>
 #include <cmath>
-#include <functional>
-#include <queue>
+#include <cstddef>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
-#include <networkit/auxiliary/Random.hpp>
 #include <networkit/graph/GraphTools.hpp>
-#include <networkit/structures/UnionFind.hpp>
 
-#include "./MinimumSpanningTreeInternal.hpp"
+#include "structures/lca/OptimalLCA.hpp"
 
 namespace Koala {
 
@@ -38,7 +37,14 @@ void MinimumSpanningTree::initialize() {
     tree = NetworKit::GraphTools::copyNodes(graph);
 }
 
-MstInput::MstInput(const NetworKit::Graph &G) {
+struct MinimumSpanningTree::Input {
+    std::vector<NetworKit::node> vertex;
+    Minor original;
+
+    explicit Input(const NetworKit::Graph &G);
+};
+
+MinimumSpanningTree::Input::Input(const NetworKit::Graph &G) {
     std::vector<NetworKit::node> local(G.upperNodeIdBound());
     for (auto u : G.nodeRange()) {
         local[u] = vertex.size();
@@ -54,15 +60,30 @@ MstInput::MstInput(const NetworKit::Graph &G) {
     });
 }
 
-void MstInput::write(
-    NetworKit::Graph &tree, const std::vector<NetworKit::edgeid> &ids) const {
-    for (auto id : ids) {
-        const auto& e = original.edges[id];
-        tree.addEdge(vertex[e.u], vertex[e.v], e.weight);
-    }
+MinimumSpanningTree::Minor MinimumSpanningTree::Minor::from_graph(const NetworKit::Graph &G) {
+    return Input(G).original;
 }
 
-MstComponents::MstComponents(const MstMinor &G) : label(G.n, NetworKit::none), local(G.n) {
+void MinimumSpanningTree::run_exact(std::vector<NetworKit::edgeid> (*solve)(const Minor&)) {
+    initialize();
+    Input input(graph);
+    for (auto id : solve(input.original)) {
+        const auto& e = input.original.edges[id];
+        tree.addEdge(input.vertex[e.u], input.vertex[e.v], e.weight);
+    }
+    hasRun = true;
+}
+
+struct MinimumSpanningTree::Components {
+    explicit Components(const Minor &G);
+    std::vector<NetworKit::node> label, local;
+    std::vector<NetworKit::count> size;
+    void contract(Minor &G) const;
+    std::vector<Minor> split(const Minor &G) const;
+};
+
+MinimumSpanningTree::Components::Components(const Minor &G)
+    : label(G.n, NetworKit::none), local(G.n) {
     // Linear even for a forest of many small trees. Union-find here would add
     // an inverse-Ackermann factor to verification and sampling.
     std::vector<std::vector<NetworKit::node>> neighbors(G.n);
@@ -89,8 +110,18 @@ MstComponents::MstComponents(const MstMinor &G) : label(G.n, NetworKit::none), l
     }
 }
 
-std::vector<MstMinor> MstComponents::split(const MstMinor &G) const {
-    std::vector<MstMinor> parts;
+void MinimumSpanningTree::Components::contract(Minor &G) const {
+    G.n = size.size();
+    for (auto& e : G.edges) {
+        e.u = label[e.u];
+        e.v = label[e.v];
+    }
+    std::erase_if(G.edges, [](const auto &e) noexcept { return e.u == e.v; });
+}
+
+std::vector<MinimumSpanningTree::Minor> MinimumSpanningTree::Components::split(
+    const Minor &G) const {
+    std::vector<Minor> parts;
     for (auto n : size) parts.push_back({n, {}});
     for (const auto& e : G.edges) {
         parts[label[e.u]].edges.push_back({local[e.u], local[e.v], e.id, e.weight});
@@ -98,8 +129,8 @@ std::vector<MstMinor> MstComponents::split(const MstMinor &G) const {
     return parts;
 }
 
-void MstMinor::simplify() {
-    std::vector<std::vector<MstEdge>> buckets(n);
+void MinimumSpanningTree::Minor::simplify() {
+    std::vector<std::vector<Edge>> buckets(n);
     for (auto e : edges) {
         if (e.u > e.v) std::swap(e.u, e.v);
         if (e.u != e.v) buckets[e.u].push_back(e);
@@ -120,7 +151,7 @@ void MstMinor::simplify() {
     }
 }
 
-void MstMinor::drop_isolates() {
+void MinimumSpanningTree::Minor::drop_isolates() {
     std::vector<NetworKit::node> label(n, NetworKit::none);
     n = 0;
     for (auto& e : edges) {
@@ -131,169 +162,206 @@ void MstMinor::drop_isolates() {
     }
 }
 
-std::vector<NetworKit::index> MstMinor::choices() const {
-    std::vector<NetworKit::index> choice(n, NetworKit::none);
-    for (NetworKit::index i = 0; i < edges.size(); ++i) {
-        for (auto u : {edges[i].u, edges[i].v}) {
-            if (choice[u] == NetworKit::none || edges[i] < edges[choice[u]]) choice[u] = i;
+static std::vector<NetworKit::index> choices(const auto &G) {
+    std::vector<NetworKit::index> choice(G.n, NetworKit::none);
+    for (NetworKit::index i = 0; i < G.edges.size(); ++i) {
+        const auto& e = G.edges[i];
+        for (auto u : {e.u, e.v}) {
+            if (choice[u] == NetworKit::none || e < G.edges[choice[u]]) choice[u] = i;
         }
     }
     return choice;
 }
 
-void MstMinor::contract(const std::vector<NetworKit::node> &label, NetworKit::count size) {
-    n = size;
-    for (auto& e : edges) {
-        e.u = label[e.u];
-        e.v = label[e.v];
-    }
-    std::erase_if(edges, [](const auto &e) noexcept { return e.u == e.v; });
-}
-
-MstMinor MstMinor::selected_edges(const std::vector<NetworKit::index> &choice) const {
+template<class Minor>
+static Minor selected_edges(const Minor &G, const std::vector<NetworKit::index> &choice) {
     // Each mutual choice labels two child arcs but contributes only one edge.
-    MstMinor selected{n, {}};
-    for (NetworKit::index i = 0; i < edges.size(); ++i) {
-        const auto& e = edges[i];
+    Minor selected{G.n, {}};
+    for (NetworKit::index i = 0; i < G.edges.size(); ++i) {
+        const auto& e = G.edges[i];
         if (choice[e.u] == i || choice[e.v] == i) selected.edges.push_back(e);
     }
     return selected;
 }
 
-void MstMinor::boruvka(std::vector<NetworKit::edgeid> &forest) {
-    auto selected = selected_edges(choices());
+void MinimumSpanningTree::Minor::boruvka(std::vector<NetworKit::edgeid> &forest) {
+    auto selected = selected_edges(*this, choices(*this));
     for (const auto& e : selected.edges) forest.push_back(e.id);
-    MstComponents groups(selected);
-    contract(groups.label, groups.size.size());
+    Components(selected).contract(*this);
     simplify();
     drop_isolates();
 }
 
-void KruskalMinimumSpanningTree::run() {
-    initialize();
-    MstInput input(graph);
-    auto edges = input.original.edges;
-    std::sort(edges.begin(), edges.end());
-    NetworKit::UnionFind components(input.original.n);
-    std::vector<NetworKit::edgeid> forest;
-    for (const auto& e : edges) {
-        if (components.find(e.u) == components.find(e.v)) continue;
-        components.merge(e.u, e.v);
-        forest.push_back(e.id);
-    }
-    input.write(tree, forest);
-    hasRun = true;
+std::vector<MinimumSpanningTree::Minor> MinimumSpanningTree::Minor::split() const {
+    return Components(*this).split(*this);
 }
 
-void PrimMinimumSpanningTree::run() {
-    initialize();
-    MstInput input(graph);
+static std::size_t bit(std::size_t i) {
+    return std::size_t{1} << i;
+}
+
+// Hagerup §4. Carries reach exactly the strict successors in B.
+static std::size_t down(std::size_t A, std::size_t B) {
+    return B & (~(A | B) ^ (A + (A | ~B)));
+}
+
+static std::vector<std::size_t> medians(std::size_t h) {
+    // §4 upper median table. Removing both extremes preserves the median
+    // rank relative to the remaining set. That smaller mask is already built.
+    std::vector<std::size_t> result(bit(h + 1));
+    for (std::size_t mask = 1; mask < result.size(); ++mask) {
+        auto inner = (mask & (mask - 1)) & ~std::bit_floor(mask);
+        result[mask] = inner ? result[inner] : std::bit_width(mask) - 1;
+    }
+    return result;
+}
+
+class MinimumSpanningTree::BranchingTree {
+    std::vector<std::vector<NetworKit::node>> children;
+    std::vector<Edge> up;
+    std::vector<std::vector<std::pair<std::size_t, std::size_t>>> queries;
+    std::vector<std::size_t> D, median;
+    std::vector<NetworKit::node> path;
+
+    // King's reduction, Hagerup pp. 179-180. The selected tree components
+    // become parents. Even a mutual choice labels BOTH of its child arcs.
+    std::vector<NetworKit::node> build(Minor T) {
+        std::vector<NetworKit::node> parent(T.n, NetworKit::none);
+        NetworKit::node offset = 0;
+        children.resize(T.n);
+        up.resize(T.n);
+        path.push_back(0);
+        while (T.n > 1) {
+            auto choice = choices(T);
+            Components groups(selected_edges(T, choice));
+            auto first = children.size();
+            children.resize(first + groups.size.size());
+            up.resize(children.size());
+            parent.resize(children.size(), NetworKit::none);
+            for (NetworKit::node u = 0; u < T.n; ++u) {
+                up[offset + u] = T.edges[choice[u]];
+                parent[offset + u] = first + groups.label[u];
+                children[parent[offset + u]].push_back(offset + u);
+            }
+            offset = first;
+            groups.contract(T);
+            path.push_back(0);
+        }
+        return parent;
+    }
+
+    std::size_t init(NetworKit::node u, std::size_t d) {
+        for (auto v : children[u]) D[u] |= init(v, d + 1) & ~bit(d);
+        return D[u];
+    }
+
+    std::size_t search(std::size_t X, const Edge &edge) const {
+        while (X & (X - 1)) {
+            auto j = median[X];
+            auto lower = bit(j) - 1;
+            X &= edge < up[path[j]] ? ~lower : lower;
+        }
+        return X && edge < up[path[median[X]]] ? median[X] : 0;
+    }
+
+    void visit(
+        NetworKit::node u, std::size_t d, std::size_t parent,
+        std::vector<const Edge*> &answers) {
+        path[d] = u;
+        // §3, p. 183. S = D[u] ↓ M[u], retaining only suffix maxima that
+        // can answer a query. Search the decreasing keys in D[u] ↓ S[parent].
+        std::size_t S = 0;
+        if (d) {
+            auto k = search(down(D[u], parent), up[u]);
+            S = down(D[u], (parent & (bit(k + 1) - 1)) | bit(d));
+        }
+        for (auto [i, upper] : queries[u]) {
+            const auto& e = up[path[median[down(bit(upper), S)]]];
+            if (!answers[i] || *answers[i] < e) answers[i] = &e;
+        }
+        for (auto v : children[u]) visit(v, d + 1, S, answers);
+    }
+
+ public:
+    void solve(
+        Minor T, const std::vector<Edge> &batch,
+        std::vector<NetworKit::edgeid> &result) {
+        auto parent = build(std::move(T));
+        auto root = children.size() - 1;
+        OptimalLCA lca(parent, root);
+        queries.resize(children.size());
+        D.resize(children.size());
+        for (std::size_t i = 0; i < batch.size(); ++i) {
+            const auto& e = batch[i];
+            auto upper = lca.depth(lca.query(e.u, e.v));
+            for (auto leaf : {e.u, e.v}) {
+                queries[leaf].emplace_back(i, upper);
+                D[leaf] |= bit(upper);
+            }
+        }
+        median = medians(path.size() - 1);
+        init(root, 0);
+        std::vector<const Edge*> answers(batch.size());
+        visit(root, 0, 0, answers);
+        for (std::size_t i = 0; i < batch.size(); ++i) {
+            result[batch[i].id] = answers[i]->id;
+        }
+    }
+};
+
+// Queries have distinct endpoints. Pairs in different trees get no maximum.
+std::vector<NetworKit::edgeid> MinimumSpanningTree::Minor::path_maxima(
+    const std::vector<Edge> &queries) const {
+    Components groups(*this);
+    if (edges.size() + groups.size.size() != n) {
+        throw std::runtime_error("Candidate contains a cycle");
+    }
+    auto trees = groups.split(*this);
+    std::vector<std::vector<Edge>> batches(trees.size());
+    std::vector<NetworKit::edgeid> result(queries.size(), NetworKit::none);
+    for (std::size_t i = 0; i < queries.size(); ++i) {
+        const auto& e = queries[i];
+        if (groups.label[e.u] != groups.label[e.v]) continue;
+        batches[groups.label[e.u]].push_back({groups.local[e.u], groups.local[e.v], i, 0});
+    }
+    for (std::size_t i = 0; i < trees.size(); ++i) {
+        if (!batches[i].empty()) {
+            BranchingTree().solve(std::move(trees[i]), batches[i], result);
+        }
+    }
+    return result;
+}
+
+void MinimumSpanningTree::check() const {
+    const auto& candidate = getForest();
+    Input input(graph), output(candidate);
     const auto& G = input.original;
-    std::vector<std::vector<NetworKit::edgeid>> incident(G.n);
-    for (const auto& e : G.edges) {
-        incident[e.u].push_back(e.id);
-        incident[e.v].push_back(e.id);
+    const auto& F = output.original;
+    if (candidate.isDirected() || candidate.numberOfSelfLoops() || input.vertex != output.vertex) {
+        throw std::runtime_error("Invalid spanning forest");
     }
-    auto heavier = [&](auto a, auto b) { return G.edges[b] < G.edges[a]; };
-    std::priority_queue<NetworKit::edgeid, std::vector<NetworKit::edgeid>, decltype(heavier)>
-        cut(heavier);
-    std::vector<bool> reached(G.n);
-    std::vector<NetworKit::edgeid> forest;
-    auto visit = [&](auto u) {
-        reached[u] = true;
-        for (auto id : incident[u]) {
-            const auto& e = G.edges[id];
-            if (!reached[e.u] || !reached[e.v]) cut.push(id);
+    // Match edges in linear time even for stars and parallel input edges.
+    std::vector<std::vector<const Edge*>> edges(G.n), wanted(G.n);
+    for (const auto& e : G.edges) edges[e.u].push_back(&e);
+    for (const auto& e : F.edges) wanted[e.u].push_back(&e);
+    std::vector<const Edge*> slot(G.n);
+    for (NetworKit::node u = 0; u < G.n; ++u) {
+        for (auto e : wanted[u]) slot[e->v] = e;
+        for (auto e : edges[u]) {
+            auto& f = slot[e->v];
+            if (f && f->weight == e->weight) f = nullptr;
         }
-    };
-    for (NetworKit::node root = 0; root < G.n; ++root) {
-        if (reached[root]) continue;
-        visit(root);
-        while (!cut.empty()) {
-            const auto& e = G.edges[cut.top()];
-            cut.pop();
-            if (reached[e.u] && reached[e.v]) continue;
-            forest.push_back(e.id);
-            visit(reached[e.u] ? e.v : e.u);
+        for (auto e : wanted[u]) {
+            if (slot[e->v]) throw std::runtime_error("Forest edge absent from input");
         }
     }
-    input.write(tree, forest);
-    hasRun = true;
-}
-
-void BoruvkaMinimumSpanningTree::run() {
-    initialize();
-    MstInput input(graph);
-    auto G = input.original;
-    std::vector<NetworKit::edgeid> forest;
-    while (!G.edges.empty()) G.boruvka(forest);
-    input.write(tree, forest);
-    hasRun = true;
-}
-
-static MstMinor sample_half(const MstMinor &G, const std::function<bool()> &heads) {
-    MstMinor sample{G.n, {}};
+    auto maxima = F.path_maxima(G.edges);
     for (const auto& e : G.edges) {
-        if (heads()) sample.edges.push_back(e);
+        auto id = maxima[e.id];
+        if (id == NetworKit::none) throw std::runtime_error("Forest does not span input");
+        // Compare raw weights here. Any minimum forest is a valid certificate.
+        if (F.edges[id].weight > e.weight) throw std::runtime_error("Improving swap exists");
     }
-    sample.drop_isolates();
-    return sample;
-}
-
-static void remove_heavy_edges(
-    MstMinor &G, const MstMinor &original, const std::vector<NetworKit::edgeid> &provisional,
-    std::vector<bool> &mark) {
-    // Rebind to the parent, including vertices absent from the sample.
-    MstMinor forest{G.n, {}};
-    for (const auto& e : G.edges) mark[e.id] = false;
-    for (auto id : provisional) mark[id] = true;
-    for (const auto& e : G.edges) {
-        if (mark[e.id]) forest.edges.push_back(e);
-    }
-    auto maxima = mst_path_maxima(forest, G.edges);
-    std::size_t kept = 0;
-    for (std::size_t i = 0; i < G.edges.size(); ++i) {
-        const auto& e = G.edges[i];
-        if (maxima[i] == NetworKit::none || !(original.edges[maxima[i]] < e)) {
-            G.edges[kept++] = e;
-        }
-    }
-    G.edges.resize(kept);
-}
-
-// Karger, Klein and Tarjan §3. Only the two contraction rounds and the
-// right child contribute to the answer. Marks are reset only on local IDs.
-static void sample_msf(
-    MstMinor G, const MstMinor &original, const std::function<bool()> &heads,
-    std::vector<bool> &mark, std::vector<NetworKit::edgeid> &answer) {
-    for (int step = 0; step < 2 && !G.edges.empty(); ++step) G.boruvka(answer);
-    if (G.edges.empty()) return;
-
-    std::vector<NetworKit::edgeid> provisional;
-    sample_msf(sample_half(G, heads), original, heads, mark, provisional);
-    remove_heavy_edges(G, original, provisional, mark);
-    sample_msf(std::move(G), original, heads, mark, answer);
-}
-
-std::vector<NetworKit::edgeid> MstInput::kkt(const std::function<bool()> &heads) const {
-    auto G = original;
-    G.simplify();
-    G.drop_isolates();
-    std::vector<NetworKit::edgeid> answer;
-    std::vector<bool> mark(original.edges.size());
-    sample_msf(std::move(G), original, heads, mark, answer);
-    return answer;
-}
-
-std::vector<NetworKit::edgeid> MstInput::kkt() const {
-    return kkt([] { return Aux::Random::integer(1) != 0; });
-}
-
-void KargerKleinTarjanMinimumSpanningTree::run() {
-    initialize();
-    MstInput input(graph);
-    input.write(tree, input.kkt());
-    hasRun = true;
 }
 
 }  // namespace Koala

@@ -2,14 +2,12 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <functional>
 #include <stdexcept>
 #include <vector>
 
 #include <boost/multiprecision/cpp_bin_float.hpp>
 #include <networkit/auxiliary/Random.hpp>
 
-#include "./MinimumSpanningTreeInternal.hpp"
 #include "mst/MinimumSpanningTree.hpp"
 
 namespace Koala {
@@ -58,9 +56,9 @@ class CrtQueue {
     }
 };
 
-long double mst_local_beta(
+static long double local_beta(
     const NetworKit::Graph &G, NetworKit::node root, unsigned int threshold,
-    NetworKit::count cap, NetworKit::count cutoff, const std::function<bool()> &heads) {
+    NetworKit::count cap, NetworKit::count cutoff) {
     if (cap <= 1 || G.degree(root) > cutoff) return 0;
     if (!G.degree(root)) return 2;
     CrtQueue queue;
@@ -80,7 +78,7 @@ long double mst_local_beta(
                 budget += v == u ? 2 : 1;
             } else if (edges == budget) {
                 // Flip only when a further distinct edge really exists.
-                if (!heads()) return 0;
+                if (!Aux::Random::integer(1)) return 0;
                 budget *= 2;
             }
             ++edges;
@@ -103,68 +101,6 @@ static NetworKit::edgeweight checked_weight(
     }
     return result;
 }
-
-NetworKit::edgeweight mst_exact_weight(
-    const MstMinor &G, const std::vector<NetworKit::edgeid> &ids, float eps) {
-    boost::multiprecision::cpp_bin_float_50 weight = 0;
-    for (auto id : ids) weight += G.edges[id].weight;
-    return checked_weight(weight, eps);
-}
-
-class CrtSampler {
-    const NetworKit::Graph& G;
-    std::vector<NetworKit::node> live;
-
-    NetworKit::node draw() const {
-        auto i = Aux::Random::integer(G.numberOfNodes() - 1);
-        return live.empty() ? i : live[i];
-    }
-
-    // Lemma 4. One cutoff for all thresholds. Missing the top eps/(4w)
-    // fraction of the degrees has probability at most 1/16.
-    NetworKit::count estimate_degree(NetworKit::count cap) const {
-        // 3 > ln(16). In the sampling branch 3 cap < w r < n.
-        auto draws = 3 * cap;
-        NetworKit::count cutoff = 0;
-        for (NetworKit::count j = 0; j < draws; ++j) {
-            cutoff = std::max(cutoff, G.degree(draw()));
-        }
-        return cutoff;
-    }
-
-    long double estimate_components(
-        unsigned int threshold, NetworKit::count r, NetworKit::count cap,
-        NetworKit::count cutoff) const {
-        // Summing up to 2^64 nonnegative terms can lose even a constant
-        // fraction of the answer in native floating point.
-        boost::multiprecision::cpp_bin_float_50 sum = 0;
-        for (NetworKit::count j = 0; j < r; ++j) {
-            sum += mst_local_beta(
-                G, draw(), threshold, cap, cutoff, [] { return Aux::Random::integer(1) != 0; });
-        }
-        return static_cast<long double>(G.numberOfNodes() * sum / (2 * r));
-    }
-
- public:
-    explicit CrtSampler(const NetworKit::Graph &G) : G(G) {
-        if (G.upperNodeIdBound() != G.numberOfNodes()) {
-            for (auto u : G.nodeRange()) live.push_back(u);
-        }
-    }
-
-    // Claim 5 and Fig. 2. Bound the variance of the sum, so r is
-    // independent of the number of thresholds (Theorem 6).
-    NetworKit::edgeweight estimate(unsigned int w, float eps, NetworKit::count r) const {
-        auto scale = boost::multiprecision::cpp_bin_float_50(4) * w / eps;
-        auto cap = static_cast<NetworKit::count>(ceil(scale));
-        auto cutoff = estimate_degree(cap);
-        boost::multiprecision::cpp_bin_float_50 weight = G.numberOfNodes() - w;
-        for (unsigned int i = 1; i < w; ++i) {
-            weight += estimate_components(i, r, cap, cutoff);
-        }
-        return static_cast<NetworKit::edgeweight>(weight);
-    }
-};
 
 ChazelleRubinfeldTrevisanMinimumSpanningTree::ChazelleRubinfeldTrevisanMinimumSpanningTree(
     NetworKit::Graph &graph) : input(graph) {}
@@ -198,10 +134,41 @@ void ChazelleRubinfeldTrevisanMinimumSpanningTree::run(unsigned int w, float eps
     } else if (w * trials >= n) {
         // §3.2. Expected O(d n) exact work fits the sampling budget here.
         // This also covers counters too large for NetworKit::count.
-        MstInput data(input);
-        tree_weight = mst_exact_weight(data.original, data.kkt(), eps);
+        auto G = Minor::from_graph(input);
+        boost::multiprecision::cpp_bin_float_50 weight = 0;
+        for (auto id : G.kkt()) weight += G.edges[id].weight;
+        tree_weight = checked_weight(weight, eps);
     } else {
-        tree_weight = CrtSampler(input).estimate(w, eps, static_cast<NetworKit::count>(trials));
+        std::vector<NetworKit::node> live;
+        if (input.upperNodeIdBound() != n) {
+            for (auto u : input.nodeRange()) live.push_back(u);
+        }
+        auto draw = [&] {
+            auto i = Aux::Random::integer(n - 1);
+            return live.empty() ? i : live[i];
+        };
+
+        // Lemma 4. Use one cutoff for all thresholds. Since 3 > ln(16),
+        // the chance of missing the top eps/(4w) fraction is below 1/16.
+        auto scale = boost::multiprecision::cpp_bin_float_50(4) * w / eps;
+        auto cap = static_cast<NetworKit::count>(ceil(scale));
+        NetworKit::count cutoff = 0;
+        for (NetworKit::count j = 0; j < 3 * cap; ++j) {
+            cutoff = std::max(cutoff, input.degree(draw()));
+        }
+
+        // Claim 5 and Fig. 2. Theorem 6 bounds the variance of the sum,
+        // so each threshold uses the same number of fresh roots.
+        auto r = static_cast<NetworKit::count>(trials);
+        boost::multiprecision::cpp_bin_float_50 weight = n - w;
+        for (unsigned int i = 1; i < w; ++i) {
+            boost::multiprecision::cpp_bin_float_50 sum = 0;
+            for (NetworKit::count j = 0; j < r; ++j) {
+                sum += local_beta(input, draw(), i, cap, cutoff);
+            }
+            weight += static_cast<long double>(n * sum / (2 * r));
+        }
+        tree_weight = static_cast<NetworKit::edgeweight>(weight);
     }
     hasRun = true;
 }

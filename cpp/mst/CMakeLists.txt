@@ -1,6 +1,9 @@
 koala_add_module(mst
     MinimumSpanningTree.cpp
-    Hagerup.cpp
-    Chazelle.cpp
-    ChazelleRubinfeldTrevisan.cpp
+    KruskalMinimumSpanningTree.cpp
+    PrimMinimumSpanningTree.cpp
+    BoruvkaMinimumSpanningTree.cpp
+    KargerKleinTarjanMinimumSpanningTree.cpp
+    Chazelle2000MinimumSpanningTree.cpp
+    ChazelleRubinfeldTrevisanMinimumSpanningTree.cpp
 )

@@ -1,10 +1,12 @@
 # Minimum spanning forests
 
 The public entry points are in [MinimumSpanningTree.hpp](../../include/mst/MinimumSpanningTree.hpp).
-[MinimumSpanningTreeInternal.hpp](MinimumSpanningTreeInternal.hpp) holds the shared minor
-representation and phase declarations. [The MST tests](../../test/testMinimumSpanningTree.cpp)
-exercise those phases directly. The frame, link and sampler records stay in their respective
-implementation files.
+Each algorithm's `run()` lives in a source file named after its class.
+[MinimumSpanningTree.cpp](MinimumSpanningTree.cpp) contains the shared graph operations,
+component labeling and Hagerup verification. The exact algorithms call `run_exact`, which
+maps the input vertices to dense IDs, runs the solver and writes the selected edges back
+with their original endpoints. [The MST tests](../../test/testMinimumSpanningTree.cpp)
+exercise the public algorithms and verify the resulting forests with `check()`.
 
 ## Contraction and verification
 
@@ -16,9 +18,11 @@ where U is the upper node ID bound. No arrays depend on the input's edge ID boun
 * In a Borůvka round, a strict cheapest choice at each active vertex rules out cycles of
   length greater than two in the directed choices. Scanning the edges once commits a mutual
   choice once. Component labeling, contraction and parallel-edge bucketing take linear work
-  in the current minor. Kruskal uses NetworKit union-find. Prim maintains a queue of incident
-  edges and drops entries whose endpoints have both been reached.
-* In [Hagerup.cpp](Hagerup.cpp), King's reduction keeps **both** upward labels of a mutual
+  in the current minor. [Borůvka](BoruvkaMinimumSpanningTree.cpp) repeats these rounds
+  until no edges remain. [Kruskal](KruskalMinimumSpanningTree.cpp) uses NetworKit union-find.
+  [Prim](PrimMinimumSpanningTree.cpp) maintains a queue of incident edges and drops entries
+  whose endpoints have both been reached.
+* In Hagerup's verifier, King's reduction keeps **both** upward labels of a mutual
   choice. Both reductions use `choices` and `selected_edges`. The sizes of successive
   contracted trees decrease geometrically. In the shared
   [OptimalLCA](../../include/structures/lca/OptimalLCA.hpp), half-logarithmic blocks for
@@ -30,22 +34,23 @@ where U is the upper node ID bound. No arrays depend on the input's edge ID boun
   preserves the upper median. This gives one table lookup per mask during preprocessing.
   Forest queries are grouped once. Verification checks membership and spanning separately
   and compares **raw** weights for optimality.
-* Karger–Klein–Tarjan (1995), §3, is implemented by `sample_msf`. The two rounds leave at
-  most n/4 vertices per child. Independent fair sampling in `sample_half` gives at most
-  m/2 expected left edges. Only `remove_heavy_edges` uses that provisional forest.
-  It retains disconnected pairs and compacts the light edges in place.
+* [Karger–Klein–Tarjan](KargerKleinTarjanMinimumSpanningTree.cpp) implements §3 of the
+  1995 paper in `sample_msf`. The two rounds leave at most n/4 vertices per child.
+  An independent fair coin per edge gives at most m/2 expected left edges.
+  The provisional forest from the left child is used only by `remove_heavy_edges`.
+  It retains disconnected pairs and compacts the light edges in place before the right call.
   Lemma 2.1 gives at most twice the contracted vertex count in expected right edges.
   Summing along left paths as in Theorem 4.2 gives O(n + m) expected work and hence also
   bounds expected peak storage. Exactness holds for every sequence of sample choices.
 
 ## Deterministic construction
 
-[Chazelle.cpp](Chazelle.cpp) implements Chazelle (2000), §§2–5. It uses RAM indices for
+[Chazelle (2000)](Chazelle2000MinimumSpanningTree.cpp) implements §§2–5 using RAM indices for
 records and the saturated schedule, with comparisons alone on weights. The original paper
 also gives a pointer-machine implementation. Here c = 16, so 8/c = 1/2 and the initial
 rounds reduce the vertex count by at least 2^16 whenever a hierarchy is needed.
 
-* `MstActivePath` exposes a missing parent at retraction. The paper gives a target for
+* `ActivePath` exposes a missing parent at retraction. The paper gives a target for
   height one and above and describes the increasing path on p. 1038. To reconcile these,
   a new leaf stays visible through the next fusion decision. If no fusion applies, the
   leaf retracts before its parent can extend. The border minimum is then recomputed.
@@ -54,9 +59,7 @@ rounds reduce the vertex count by at least 2^16 whenever a hierarchy is needed.
   Other unfinished frames are sealed from the deepest upward.
 * `seal` assigns a new local vertex on retraction and reuses the bridge endpoint on fusion.
   Moving a list of crossing links preserves its minimum. Each original vertex changes owner
-  O(d) times. Incident edges share that owner record. `verify_path` optionally checks the two
-  prefix comparisons of INV1, min-links, border coverage and the paired witnesses of INV2
-  after each completed transition. Only tests enable these scans.
+  O(d) times. Incident edges share that owner record.
 * `collapse` follows the order on pp. 1035–1037. `mark_bad_border` snapshots corrupted
   source entries before `destroy_and_cluster` drains the specified columns. The pending
   extension participates in this snapshot and retains its saved price. `route_winners`
@@ -84,23 +87,23 @@ rounds reduce the vertex count by at least 2^16 whenever a hierarchy is needed.
   edge counts sum to at most m₀ minus the bad count and expansions sum to at most dn₀.
   This yields the §5 bound O(t(m + d³(n−1))) including recursive allocations.
   At the top level this gives O(m α(m,n)) on connected input and also bounds peak
-  temporary storage. The hierarchy test starts after the initial contractions to
-  exercise fusions and the restoration of indispensable bad edges on small inputs.
+  temporary storage. The hierarchy test starts with a cycle of 2¹⁸ vertices whose
+  cheapest edges pair up in each of the 16 initial rounds, leaving four vertices.
 
 ## Weight estimation
 
-[ChazelleRubinfeldTrevisan.cpp](ChazelleRubinfeldTrevisan.cpp) implements the integer
-case of Chazelle, Rubinfeld and Trevisan (2005), Figs. 1–2. The estimator borrows the
-graph. Sparse node IDs require an O(U) pass for uniform sampling. On unsorted lists,
+The [weight estimator](ChazelleRubinfeldTrevisanMinimumSpanningTree.cpp) implements the
+integer case of Chazelle, Rubinfeld and Trevisan (2005), Figs. 1–2. It borrows the graph.
+Sparse node IDs require an O(U) pass for uniform sampling. On unsorted lists,
 each rejected incidence becomes a private loop as in the supplied design. Virtual
 degrees sum to twice the virtual edge count in each component. Queue positions identify
 reverse incidences even for parallel edges. A trial completing exactly at its budget
 uses no extra coin, as required by the expectation calculation on pp. 1372–1373.
 
-For independent draws, `estimate_degree` uses 3 ceil(4w/ε) samples for the common cutoff.
+In `run(w, eps)`, the estimator draws 3 ceil(4w/ε) samples for one common degree cutoff.
 This rounds the audit's ln(16) factor up to 3, keeping failure probability below 1/16.
-Otherwise the bias in the sum is at most εn/2. With r ≥ 64/ε² roots per threshold in
-`estimate_components`, Theorem 6 bounds the probability of fluctuation above εM/3 by
+Otherwise the bias in the sum is at most εn/2. With r ≥ 64/ε² fresh independent roots per
+threshold, Theorem 6 bounds the probability of fluctuation above εM/3 by
 9/(2rε²), where M is the optimum and 2w < n. Together these give success probability
 above 3/4. Each doubling halves survival probability. With average degree d, the expected
 cutoff is O(dw/ε), giving O(dw ε⁻² log(dw/ε)) expected work. A trial stores only discovered

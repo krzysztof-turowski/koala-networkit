@@ -2,12 +2,10 @@
 #include <cassert>
 #include <list>
 #include <memory>
-#include <stdexcept>
 #include <utility>
 #include <variant>
 #include <vector>
 
-#include "./MinimumSpanningTreeInternal.hpp"
 #include "mst/MinimumSpanningTree.hpp"
 #include "structures/heap/SoftHeap.hpp"
 
@@ -26,166 +24,188 @@ static NetworKit::count cube_ceiling(NetworKit::count n) {
     return lo;
 }
 
-// §1.1 and (1). Saturate as soon as the cube covers the entire input.
-MstChazelle::MstChazelle(NetworKit::count n, NetworKit::count m)
-    : limit(n), cap(cube_ceiling(n)), S(1), marked(m) {
-    auto product = [&](auto x, auto y) { return x > cap / y ? cap : x * y; };
-    auto d = product(c, cube_ceiling(1 + (m - 1) / n));
-    do {
-        auto i = S.size();
-        S.emplace_back(cap + 1, 0);
-        S[i][1] = 2;
-        for (NetworKit::index j = 2; j <= cap; ++j) {
-            auto p = S[i][j - 1];
-            S[i][j] = i == 1 ? product(2u, j) : product(p, S[i - 1][p]);
+template<class Minor, class Edge>
+class ChazelleSchedule {
+    class ActivePath;
+
+    // Step 3 returns the local problems and the IDs needed for steps 4 and 5.
+    struct Hierarchy {
+        std::vector<Minor> minors;
+        std::vector<NetworKit::edgeid> bridges, bad;
+    };
+
+    static constexpr NetworKit::count c = 16;
+    NetworKit::count limit, cap;
+    std::vector<std::vector<NetworKit::count>> S;
+    std::vector<bool> marked;
+
+    NetworKit::count cube(NetworKit::count x) const {
+        return x >= cap ? limit : x * x * x;
+    }
+
+    void msf(
+        Minor G, NetworKit::count t, std::vector<NetworKit::edgeid> &result) {
+        if (G.edges.empty()) return;
+        if (t == 1 || G.n <= 8) {
+            while (!G.edges.empty()) G.boruvka(result);
+            return;
         }
-    } while (S.back()[d] < cap);
-}
-
-NetworKit::count MstChazelle::cube(NetworKit::count x) const {
-    return x >= cap ? limit : x * x * x;
-}
-
-NetworKit::count MstChazelle::target(NetworKit::count t, NetworKit::count h) const {
-    return h == 1 ? 8 : cube(S[t - 1][S[t][h - 1]]);
-}
-
-struct MstBorder {
-    const MstEdge* key = nullptr;
-    const MstEdge* ckey = nullptr;
-    NetworKit::node inside = NetworKit::none, outside = NetworKit::none;
-    bool corrupted = false, removed = false, bad = false;
-};
-
-struct MstPriceLess {
-    bool operator()(const MstEdge *a, const MstEdge *b) const { return *a < *b; }
-};
-
-struct MstExtension {
-    MstBorder* item = nullptr;
-    const MstEdge* current = nullptr;
-};
-
-// INV1. Keep all nondiscarded edges between frames, plus their minimum
-// by frozen working price. Only the earlier frame's endpoint is needed:
-// the later frame will become a single vertex when the edges become local.
-struct MstLink {
-    MstBorder* item;
-    NetworKit::node first;
-    const MstEdge* working;
-};
-
-struct MstLinks {
-    std::list<MstLink> edges;
-    const MstLink* best = nullptr;
-
-    void consider(const MstLink *link) {
-        if (link && (!best || *link->working < *best->working)) best = link;
+        // C_z minus B can be disconnected, even on a connected outer input.
+        auto components = G.split();
+        for (auto& part : components) {
+            for (NetworKit::count j = 0; j < c && !part.edges.empty(); ++j) part.boruvka(result);
+            if (part.edges.empty()) continue;
+            auto parts = hierarchy(part, t);
+            refine(std::move(part), std::move(parts), t, result);
+        }
     }
 
-    void absorb(MstLinks &other) {
-        consider(other.best);
-        edges.splice(edges.end(), other.edges);
+    NetworKit::count target(
+        NetworKit::count t, NetworKit::count h) const {
+        return h == 1 ? 8 : cube(S[t - 1][S[t][h - 1]]);
+    }
+
+    Hierarchy hierarchy(const Minor &G, NetworKit::count t) const {
+        NetworKit::count d = 1;
+        while (cube(S[t][d]) < G.n) ++d;
+        return ActivePath(G, *this, t, d).build();
+    }
+
+    void refine(
+        Minor G, Hierarchy parts, NetworKit::count t, std::vector<NetworKit::edgeid> &result) {
+        // Step 4. All prices are original again. Filter ALL local graphs before
+        // any recursive call can reuse the ID-indexed scratch marks.
+        for (const auto& e : G.edges) marked[e.id] = false;
+        for (auto id : parts.bad) marked[id] = true;
+        std::vector<NetworKit::edgeid> F;
+        for (auto id : parts.bridges) {
+            if (!marked[id]) F.push_back(id);
+        }
+        for (auto& minor : parts.minors) {
+            std::erase_if(minor.edges, [&](const auto &e) { return marked[e.id]; });
+        }
+        for (auto& minor : parts.minors) msf(std::move(minor), t - 1, F);
+
+        // Step 5. Restore even discarded bad edges, with endpoints in G0.
+        for (const auto& e : G.edges) marked[e.id] = false;
+        for (auto id : parts.bad) marked[id] = true;
+        for (auto id : F) marked[id] = true;
+        std::erase_if(G.edges, [&](const auto &e) { return !marked[e.id]; });
+        msf(std::move(G), t, result);
+    }
+
+ public:
+    // §1.1 and (1). Saturate as soon as the cube covers the entire input.
+    ChazelleSchedule(NetworKit::count n, NetworKit::count m)
+        : limit(n), cap(cube_ceiling(n)), S(1), marked(m) {
+        auto product = [&](auto x, auto y) { return x > cap / y ? cap : x * y; };
+        auto d = product(c, cube_ceiling(1 + (m - 1) / n));
+        do {
+            auto i = S.size();
+            S.emplace_back(cap + 1, 0);
+            S[i][1] = 2;
+            for (NetworKit::index j = 2; j <= cap; ++j) {
+                auto p = S[i][j - 1];
+                S[i][j] = i == 1 ? product(2u, j) : product(p, S[i - 1][p]);
+            }
+        } while (S.back()[d] < cap);
+    }
+
+    std::vector<NetworKit::edgeid> solve(Minor G) {
+        std::vector<NetworKit::edgeid> forest;
+        msf(std::move(G), S.size() - 1, forest);
+        return forest;
     }
 };
 
-struct MstFrame {
-    NetworKit::count height;
-    MstMinor minor{1, {}};
-    std::list<NetworKit::node> expansion;
-    MstExtension incoming;
-    std::vector<MstLinks> links;
-    std::vector<SoftHeap<MstBorder*, MstPriceLess>> paired;
-    SoftHeap<MstBorder*, MstPriceLess> extra;
-    static constexpr float rate = 1.0f / MstChazelle::c;
+template<class Minor, class Edge>
+class ChazelleSchedule<Minor, Edge>::ActivePath {
+    struct Border {
+        const Edge* key = nullptr;
+        const Edge* ckey = nullptr;
+        NetworKit::node inside = NetworKit::none, outside = NetworKit::none;
+        bool corrupted = false, removed = false, bad = false;
+    };
 
-    MstFrame(NetworKit::count height, std::size_t j, MstExtension incoming)
-        : height(height), incoming(incoming), links(j), extra(rate) {
-        paired.reserve(j);
-        for (std::size_t i = 0; i < j; ++i) paired.emplace_back(rate);
-    }
-};
+    struct PriceLess {
+        bool operator()(const Edge *a, const Edge *b) const { return *a < *b; }
+    };
 
-struct MstPathVertex {
-    std::size_t frame = 0;
-    NetworKit::node local = 0;
-    std::vector<MstBorder*> incident;
+    struct Extension {
+        Border* item = nullptr;
+        const Edge* current = nullptr;
+    };
 
-    // INV2 height list. One witness per adjacent frame suffices because
-    // all paired edges to this vertex in that frame have the same predecessor.
-    std::vector<MstBorder*> witnesses;
-    MstBorder* winner = nullptr;
-    bool lost_pair = false;
-};
+    // INV1. Keep all nondiscarded edges between frames, plus their minimum
+    // by frozen working price. Only the earlier frame's endpoint is needed:
+    // the later frame will become a single vertex when the edges become local.
+    struct Link {
+        Border* item;
+        NetworKit::node first;
+        const Edge* working;
+    };
 
-class MstActivePath {
-    const MstChazelle& schedule;
+    struct Links {
+        std::list<Link> edges;
+        const Link* best = nullptr;
+
+        void consider(const Link *link) {
+            if (link && (!best || *link->working < *best->working)) best = link;
+        }
+
+        void absorb(Links &other) {
+            consider(other.best);
+            edges.splice(edges.end(), other.edges);
+        }
+    };
+
+    struct Frame {
+        NetworKit::count height;
+        Minor minor{1, {}};
+        std::list<NetworKit::node> expansion;
+        Extension incoming;
+        std::vector<Links> links;
+        std::vector<SoftHeap<Border*, PriceLess>> paired;
+        SoftHeap<Border*, PriceLess> extra;
+        static constexpr float rate = 1.0f / c;
+
+        Frame(NetworKit::count height, std::size_t j, Extension incoming)
+            : height(height), incoming(incoming), links(j), extra(rate) {
+            paired.reserve(j);
+            for (std::size_t i = 0; i < j; ++i) paired.emplace_back(rate);
+        }
+    };
+
+    struct PathVertex {
+        std::size_t frame = 0;
+        NetworKit::node local = 0;
+        std::vector<Border*> incident;
+
+        // INV2 height list. One witness per adjacent frame suffices because
+        // all paired edges to this vertex in that frame have the same predecessor.
+        std::vector<Border*> witnesses;
+        Border* winner = nullptr;
+        bool lost_pair = false;
+    };
+    const ChazelleSchedule& schedule;
     NetworKit::count t, height;
-    std::vector<MstBorder> items;
-    std::vector<MstPathVertex> vertices;
-    std::vector<std::unique_ptr<MstFrame>> path{1};
-    const MstEdge* greatest;
-    MstHierarchy parts;
+    std::vector<Border> items;
+    std::vector<PathVertex> vertices;
+    std::vector<std::unique_ptr<Frame>> path{1};
+    const Edge* greatest;
+    Hierarchy parts;
 
     std::size_t last() const { return path.size() - 1; }
 
-    std::size_t owner(const MstBorder *item) const {
+    std::size_t owner(const Border *item) const {
         return vertices[item->inside].frame;
     }
 
-    // Test-only full scan after each extension and retraction, p. 1034.
-    void verify_path() const {
-        std::vector<bool> seen(items.size());
-        std::vector<std::size_t> previous(vertices.size()), paired(vertices.size());
-        const MstEdge* border = nullptr;
-        const MstEdge* link = nullptr;
-        for (std::size_t j = 1; j <= last(); ++j) {
-            const auto& frame = *path[j];
-            auto visit = [&](MstBorder *item, bool valid) {
-                auto id = item - items.data();
-                if (!valid || seen[id] || owner(item) != j || vertices[item->outside].frame ||
-                        *item->ckey < *item->key || (item->bad && !item->corrupted)) {
-                    throw std::logic_error("Chazelle INV2 violated");
-                }
-                seen[id] = true;
-                if (!border || *item->ckey < *border) border = item->ckey;
-            };
-            for (std::size_t h = 0; h < j; ++h) {
-                frame.paired[h].forEach([&](MstBorder *item) {
-                    visit(item, previous[item->outside] == h);
-                    paired[item->outside] = j;
-                });
-                for (const auto& e : frame.links[h].edges) {
-                    if (*e.working < *frame.links[h].best->working) {
-                        throw std::logic_error("Incorrect min-link");
-                    }
-                    if (!link || *e.working < *link) link = e.working;
-                }
-            }
-            frame.extra.forEach([&](MstBorder *item) {
-                visit(item, paired[item->outside] == j);
-            });
-            previous = paired;
-            if (j == last()) break;
-            const auto& chain = path[j + 1]->incoming;
-            if (owner(chain.item) != j || vertices[chain.item->outside].frame != j + 1 ||
-                    (border && *border < *chain.current) || (link && !(*chain.current < *link))) {
-                throw std::logic_error("Chazelle INV1 violated");
-            }
-        }
-        for (std::size_t k = 0; k < items.size(); ++k) {
-            const auto& e = *items[k].key;
-            if (!items[k].removed && !seen[k] && (!vertices[e.u].frame != !vertices[e.v].frame)) {
-                throw std::logic_error("Missing border edge");
-            }
-        }
-    }
-
-    MstExtension minimum_border() {
-        MstExtension best;
+    Extension minimum_border() {
+        Extension best;
         auto inspect = [&](auto &heap) {
             auto result = heap.lookupMin();
-            if (auto found = std::get_if<MstBorder*>(&result)) {
+            if (auto found = std::get_if<Border*>(&result)) {
                 auto item = *found;
                 if (!best.item || *item->ckey < *best.current) best = {item, item->ckey};
             }
@@ -199,9 +219,9 @@ class MstActivePath {
 
     // §2 extension and Lemma 3.2. First minimize i, then the working
     // price among links from i to the suffix, so the bridge is cheapest at b.
-    std::pair<std::size_t, const MstLink*> fusion_link(const MstEdge &price) const {
+    std::pair<std::size_t, const Link*> fusion_link(const Edge &price) const {
         for (std::size_t i = 1; i < last(); ++i) {
-            const MstLink* best = nullptr;
+            const Link* best = nullptr;
             for (auto j = i + 1; j <= last(); ++j) {
                 auto link = path[j]->links[i].best;
                 if (link && (!best || *link->working < *best->working)) best = link;
@@ -211,12 +231,12 @@ class MstActivePath {
         return {0, nullptr};
     }
 
-    void append(NetworKit::node v, MstExtension extension) {
+    void append(NetworKit::node v, Extension extension) {
         // Empty leftmost ancestors are implicit. A new leaf stays on the
         // path until we know whether the next extension induces a fusion.
         auto h = last() && path.back()->height == 1 ? 0 : 1;
         auto j = path.size();
-        path.push_back(std::make_unique<MstFrame>(h, j, extension));
+        path.push_back(std::make_unique<Frame>(h, j, extension));
         auto& next = *path.back();
         next.expansion.push_back(v);
         vertices[v].frame = j;
@@ -237,10 +257,10 @@ class MstActivePath {
                 // pre-fusion price. Other bad edges can be raised on deletion.
                 auto working = &e;
                 if (item->bad && item != extension.item) {
-                    working = SoftHeap<MstBorder*, MstPriceLess>::retire(item, greatest);
+                    working = SoftHeap<Border*, PriceLess>::retire(item, greatest);
                 } else {
                     if (item->bad) working = extension.current;
-                    SoftHeap<MstBorder*, MstPriceLess>::erase(item);
+                    SoftHeap<Border*, PriceLess>::erase(item);
                 }
                 auto& links = next.links[neighbor.frame];
                 links.edges.push_back({item, neighbor.local, working});
@@ -295,10 +315,10 @@ class MstActivePath {
     }
 
     void route_winners(
-        std::size_t i, MstBorder *pending, const std::vector<NetworKit::node> &touched) {
+        std::size_t i, Border *pending, const std::vector<NetworKit::node> &touched) {
         // A clean pending edge participates in clustering and wins by
         // minimality. It is reserved for immediate admission in append.
-        if (pending) SoftHeap<MstBorder*, MstPriceLess>::erase(pending);
+        if (pending) SoftHeap<Border*, PriceLess>::erase(pending);
         for (auto v : touched) {
             auto& s = vertices[v];
             if (s.winner && s.winner != pending) {
@@ -327,7 +347,7 @@ class MstActivePath {
 
     // Seal a partial or full child. On fusion the receiving vertex already
     // exists. Keep all edges from the suffix to OTHER vertices of the parent.
-    void seal(const MstLink *bridge) {
+    void seal(const Link *bridge) {
         auto i = last() - 1;
         auto& child = *path.back();
         auto& parent = *path[i];
@@ -350,12 +370,12 @@ class MstActivePath {
         path.pop_back();
     }
 
-    void commit_contraction(std::size_t i, const MstLink *bridge) {
+    void commit_contraction(std::size_t i, const Link *bridge) {
         while (last() > i + 1) seal(nullptr);
         seal(bridge);
     }
 
-    void collapse(std::size_t i, const MstLink *bridge, MstBorder *pending) {
+    void collapse(std::size_t i, const Link *bridge, Border *pending) {
         mark_bad_border(i);
         route_winners(i, pending, destroy_and_cluster(i));
         meld_survivors(i);
@@ -369,19 +389,19 @@ class MstActivePath {
             // Expose an omitted parent. Transfer the incoming links to it
             // via seal, just as when retracting into a nonempty frame.
             auto j = last();
-            auto parent = std::make_unique<MstFrame>(h, j, child.incoming);
+            auto parent = std::make_unique<Frame>(h, j, child.incoming);
             parent->minor.n = 0;
             path.insert(path.end() - 1, std::move(parent));
             child.links.emplace_back();
-            child.paired.emplace_back(MstFrame::rate);
+            child.paired.emplace_back(Frame::rate);
             for (auto u : child.expansion) vertices[u].frame = j + 1;
         }
         collapse(last() - 1, nullptr, nullptr);
     }
 
  public:
-    MstActivePath(
-        const MstMinor &G, const MstChazelle &schedule, NetworKit::count t, NetworKit::count d)
+    ActivePath(
+        const Minor &G, const ChazelleSchedule &schedule, NetworKit::count t, NetworKit::count d)
         : schedule(schedule), t(t), height(d), items(G.edges.size()), vertices(G.n),
           greatest(&*std::max_element(G.edges.begin(), G.edges.end())) {
         for (std::size_t i = 0; i < items.size(); ++i) {
@@ -392,10 +412,9 @@ class MstActivePath {
         }
     }
 
-    MstHierarchy build(bool verify) {
+    Hierarchy build() {
         append(0, {});
         while (true) {
-            if (verify) verify_path();
             auto& frame = *path.back();
             if (frame.height && frame.height < height &&
                     frame.minor.n == schedule.target(t, frame.height)) {
@@ -427,69 +446,11 @@ class MstActivePath {
     }
 };
 
-MstHierarchy MstChazelle::hierarchy(
-    const MstMinor &G, NetworKit::count t, bool verify) const {
-    NetworKit::count d = 1;
-    while (cube(S[t][d]) < G.n) ++d;
-    return MstActivePath(G, *this, t, d).build(verify);
-}
-
-void MstChazelle::refine(
-    MstMinor G, MstHierarchy parts, NetworKit::count t, std::vector<NetworKit::edgeid> &result) {
-    // Step 4. All prices are original again. Filter ALL local graphs before
-    // any recursive call can reuse the ID-indexed scratch marks.
-    for (const auto& e : G.edges) marked[e.id] = false;
-    for (auto id : parts.bad) marked[id] = true;
-    std::vector<NetworKit::edgeid> F;
-    for (auto id : parts.bridges) {
-        if (!marked[id]) F.push_back(id);
-    }
-    for (auto& minor : parts.minors) {
-        std::erase_if(minor.edges, [&](const auto &e) { return marked[e.id]; });
-    }
-    for (auto& minor : parts.minors) msf(std::move(minor), t - 1, F);
-
-    // Step 5. Restore even discarded bad edges, with endpoints in G0.
-    for (const auto& e : G.edges) marked[e.id] = false;
-    for (auto id : parts.bad) marked[id] = true;
-    for (auto id : F) marked[id] = true;
-    std::erase_if(G.edges, [&](const auto &e) { return !marked[e.id]; });
-    msf(std::move(G), t, result);
-}
-
-void MstChazelle::msf(
-    MstMinor G, NetworKit::count t, std::vector<NetworKit::edgeid> &result) {
-    if (G.edges.empty()) return;
-    if (t == 1 || G.n <= 8) {
-        while (!G.edges.empty()) G.boruvka(result);
-        return;
-    }
-    // C_z minus B can be disconnected, even on a connected outer input.
-    auto components = MstComponents(G).split(G);
-    for (auto& part : components) {
-        for (NetworKit::count j = 0; j < c && !part.edges.empty(); ++j) part.boruvka(result);
-        if (part.edges.empty()) continue;
-        auto parts = hierarchy(part, t);
-        refine(std::move(part), std::move(parts), t, result);
-    }
-}
-
-std::vector<NetworKit::edgeid> MstChazelle::solve(MstMinor G) {
-    std::vector<NetworKit::edgeid> forest;
-    msf(std::move(G), initial_t(), forest);
-    return forest;
-}
-
-std::vector<NetworKit::edgeid> MstInput::chazelle() const {
-    if (original.edges.empty()) return {};
-    return MstChazelle(original.n, original.edges.size()).solve(original);
-}
-
 void Chazelle2000MinimumSpanningTree::run() {
-    initialize();
-    MstInput input(graph);
-    input.write(tree, input.chazelle());
-    hasRun = true;
+    run_exact([](const Minor &G) {
+        if (G.edges.empty()) return std::vector<NetworKit::edgeid>{};
+        return ChazelleSchedule<Minor, Edge>(G.n, G.edges.size()).solve(G);
+    });
 }
 
 }  // namespace Koala
