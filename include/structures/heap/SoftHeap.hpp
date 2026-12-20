@@ -2,508 +2,318 @@
 
 #include <concepts>
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
-#include <iostream>
+#include <functional>
+#include <iterator>
 #include <list>
 #include <memory>
 #include <optional>
+#include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
 
 template<typename T>
 concept SoftHeapElement = requires(T a) {
-    { a->key } -> std::convertible_to<int>;
-    { a->ckey } -> std::convertible_to<int>;
-    { a->corrupted } -> std::convertible_to<bool>;
-    { a->removed } -> std::convertible_to<bool>;
-};
+    a->ckey = a->key;
+    a->corrupted = true;
+    a->removed = true;
+} && std::copy_constructible<T>;
 
-template<SoftHeapElement T>
+/**
+ * Meldable soft heap with comparison-only keys (Chazelle, MST §1.3).
+ *
+ * Handles point to distinct records with an immutable key, a current key ckey,
+ * and corrupted and removed flags. Keep the records alive until the heap has
+ * released them, including lazy deletions. Extraction and draining release
+ * handles immediately. Each live batch shares one current price. Reading
+ * a minimum or enumerating items materializes that price in ckey.
+ *
+ * At most eps times the number of insertions are corrupt simultaneously.
+ * Insert costs O(log(1/eps)) amortized and minimum, deletion and meld O(1)
+ * amortized, charging batch transfers and suffix repairs to insertions.
+ */
+template<SoftHeapElement T, class Compare = std::less<>>
 class SoftHeap {
+    struct Entry {
+        T item;
+        // List nodes survive splicing. Cancel a pending notification in O(1)
+        // when the handle is extracted, even if it is immediately reused.
+        std::optional<typename std::list<Entry*>::iterator> notification;
+    };
+
+    struct Node {
+        unsigned rank;
+        std::remove_cv_t<decltype(std::declval<T>()->key)> price;
+        std::list<Entry> clean, raised;
+        std::unique_ptr<Node> left, right;
+
+        explicit Node(T item) : rank(0), price(item->key), clean{{item, {}}} {}
+
+        Node(std::unique_ptr<Node> a, std::unique_ptr<Node> b)
+            : rank(a->rank + 1), price(a->price), left(std::move(a)), right(std::move(b)) {}
+
+        std::size_t size() const { return clean.size() + raised.size(); }
+    };
+
+    struct Root {
+        std::unique_ptr<Node> tree;
+        typename std::list<Root>::iterator best;
+    };
+
+    std::list<Root> roots;
+    std::list<Entry*> changed;
+    Compare less;
+    unsigned threshold;
+
+    // At most I/2^k nodes have rank k after I insertions. The final splice
+    // overshoots its target by at most the child capacity minus one. Thus
+    // capacity(k)-1 <= sum_{j<=k} (target(j)-1). Summing over ranks gives
+    // <= 3I / 2^threshold corrupt items. Equal keys can stay clean together.
+    std::size_t target(unsigned rank) const {
+        return std::size_t{1} << ((std::max(rank, threshold) - threshold) / 2);
+    }
+
+    void fill(Node &x) {
+        while (x.size() < target(x.rank) && (x.left || x.right)) {
+            if (!x.left || (x.right && less(x.right->price, x.left->price))) {
+                std::swap(x.left, x.right);
+            }
+            if (!x.clean.empty() && less(x.price, x.left->price)) {
+                for (auto& entry : x.clean) {
+                    if (entry.item->removed) continue;
+                    entry.item->corrupted = true;
+                    entry.notification = changed.insert(changed.end(), &entry);
+                }
+                x.raised.splice(x.raised.end(), x.clean);
+            }
+            x.price = x.left->price;
+            x.clean.splice(x.clean.end(), x.left->clean);
+            x.raised.splice(x.raised.end(), x.left->raised);
+            fill(*x.left);
+            if (!x.left->size()) x.left.reset();
+        }
+    }
+
+    // Only the prefix before end changed. Low ranks cost at most threshold
+    // per deletion. For high ranks sum (k+1)/target(k) = O(threshold).
+    void repair(typename std::list<Root>::iterator end) {
+        while (end != roots.begin()) {
+            auto here = std::prev(end);
+            here->best = here;
+            if (end != roots.end() && less(end->best->tree->price, here->tree->price)) {
+                here->best = end->best;
+            }
+            end = here;
+        }
+    }
+
+    void pop() {
+        auto best = roots.front().best;
+        auto& x = *best->tree;
+        auto& batch = x.raised.empty() ? x.clean : x.raised;
+        if (auto slot = batch.front().notification) changed.erase(*slot);
+        batch.pop_front();
+        if (x.size()) return;
+        fill(x);
+        repair(x.size() ? std::next(best) : roots.erase(best));
+    }
+
+    template<class Visit>
+    void traverse(const Node &x, const Visit &visit) const {
+        for (const auto* batch : {&x.clean, &x.raised}) {
+            for (const auto& entry : *batch) {
+                auto item = entry.item;
+                if (item->removed) continue;
+                item->ckey = x.price;
+                visit(item);
+            }
+        }
+        if (x.left) traverse(*x.left, visit);
+        if (x.right) traverse(*x.right, visit);
+    }
+
  public:
-    explicit SoftHeap(float eps = 0.3);
-    explicit SoftHeap(T e, float eps = 0.3);
-    SoftHeap(const SoftHeap&);
-    SoftHeap(SoftHeap&&) noexcept;
-
-    SoftHeap& operator=(const SoftHeap&);
-    SoftHeap& operator=(SoftHeap&&) noexcept;
-
-    template<SoftHeapElement R>
-    friend SoftHeap<R> insert(SoftHeap<R>&&, R);
-    T extractMin();
-    T extractMinInternal();
-    std::variant<T, bool> lookupMin();
-    std::variant<T, bool> lookupMinInternal();
-    std::vector<T> corruptedElements();
-    bool empty() { return elements <= 0; }
-
-    void assertValidState(
-        std::size_t expectedElements, bool checkSize = true, bool checkMinSuf = true);
-    template<SoftHeapElement R>
-    friend SoftHeap<R> meld(SoftHeap<R>&&, SoftHeap<R>&&);
-
-
-    struct TreeNode {
-        std::shared_ptr<TreeNode> left;
-        std::shared_ptr<TreeNode> right;
-        int ckey = 0;
-        int rank = 0;
-        std::size_t size = 1;
-        std::list<T> corruptedList;
-        std::list<T> originalList;
-
-        TreeNode() noexcept = default;
-        explicit TreeNode(T val) {
-            ckey = val->key;
-            originalList = std::list{val};
-        }
-
-        void pushCorruptedElementsOnVector(std::vector<T>& vec);
-        T pickElement(bool lookup = false);
-        void sift();
-        bool leaf();
-        int corruptedCount();
-        std::size_t listsSize();
-    };
-
-    struct ListNode {
-        std::shared_ptr<TreeNode> tree;
-        std::shared_ptr<ListNode> next;
-        std::weak_ptr<ListNode> prev;
-        std::weak_ptr<ListNode> sufMin;
-        int rank = 0;
-        bool isGuard = false;
-    };
-    std::shared_ptr<TreeNode> combine(std::shared_ptr<TreeNode> x, std::shared_ptr<TreeNode> y) {
-        auto z = std::make_shared<TreeNode>();
-        z->left = std::move(x);
-        z->right = std::move(y);
-        z->rank = z->left->rank + 1;
-        if (z->rank <= r) {
-            z->size = 1;
-        } else {
-            z->size = (3 * z->left->size + 1) / 2;
-        }
-        z->sift();
-        return z;
-    }
-    void updateSuffixMin(std::shared_ptr<ListNode> t);
-    bool mergeInto(SoftHeap&& p);
-    void repeatedCombine(int k);
-    void insertTree(std::shared_ptr<ListNode> l1, std::shared_ptr<ListNode> l2);
-    void removeTree(std::shared_ptr<ListNode> listNode);
-    void assertValidListNode(std::shared_ptr<ListNode>, bool checkMinSuf = true);
-    std::size_t assertValidTreeNode(std::shared_ptr<TreeNode>);
-    int corruptedCount();
-    std::shared_ptr<ListNode> first() {
-        return guard->next;
-    }
-
+    /** Error rate shared by all trees. Keep this value fixed after construction. */
     float eps;
-    int elements = 0;
-    float r;
-    int rank = 0;
-    int insertCount = 0;
-    std::shared_ptr<ListNode> guard;
-    std::list<T> allElementsAdded;
+
+    /** Construct an empty heap with 0 < eps <= 1/2 and the given key order. */
+    explicit SoftHeap(float eps = 0.3f, Compare compare = {})
+        : less(std::move(compare)), eps(eps) {
+        if (!(eps > 0 && eps <= 0.5f)) throw std::invalid_argument("Invalid soft heap rate");
+        threshold = 2 - std::ilogb(eps);
+    }
+
+    /** Construct a singleton with the supplied rate. */
+    explicit SoftHeap(T item, float eps = 0.3f, Compare compare = {})
+        : SoftHeap(eps, std::move(compare)) {
+        item->ckey = item->key;
+        item->removed = item->corrupted = false;
+        roots.push_back({std::make_unique<Node>(item), {}});
+        repair(roots.end());
+    }
+
+    /** Transfer the root lists and pending notifications. */
+    SoftHeap(SoftHeap&&) noexcept = default;
+    /** Replace this heap by a moved heap. */
+    SoftHeap& operator=(SoftHeap&&) noexcept = default;
+
+    /** Insert a fresh handle or one released by a destructive drain. */
+    void insert(T item) {
+        SoftHeap singleton(item, eps, less);
+        meld(singleton);
+    }
+
+    /** Consume a disjoint heap with the same rate and equivalent order. */
+    void meld(SoftHeap &source) {
+        if (source.eps != eps) throw std::invalid_argument("Different soft heap rates");
+        changed.splice(changed.end(), source.changed);
+        // Binary addition. Stop at the untouched suffix of the larger heap.
+        // Each carry consumes a root, and the shorter rank range disappears.
+        std::list<Root> prefix;
+        std::unique_ptr<Node> carry;
+        while (carry || (!roots.empty() && !source.roots.empty())) {
+            if (roots.empty() || (!source.roots.empty() &&
+                    roots.front().tree->rank > source.roots.front().tree->rank)) {
+                roots.swap(source.roots);
+            }
+            if (carry && (roots.empty() || carry->rank < roots.front().tree->rank)) {
+                prefix.push_back({std::move(carry), {}});
+            } else if (carry && roots.front().tree->rank < carry->rank) {
+                // Three addends at the preceding rank left one output bit.
+                prefix.splice(prefix.end(), roots, roots.begin());
+            } else if (carry) {
+                carry = std::make_unique<Node>(std::move(carry), std::move(roots.front().tree));
+                roots.pop_front();
+                fill(*carry);
+            } else if (roots.front().tree->rank == source.roots.front().tree->rank) {
+                carry = std::move(roots.front().tree);
+                roots.pop_front();
+            } else {
+                prefix.splice(prefix.end(), roots, roots.begin());
+            }
+        }
+        roots.splice(roots.end(), source.roots);
+        auto suffix = roots.begin();
+        roots.splice(suffix, prefix);
+        repair(suffix);
+    }
+
+    /** Return the live minimum by current price, or false for an empty heap. */
+    std::variant<T, bool> lookupMin() {
+        while (!roots.empty()) {
+            auto& x = *roots.front().best->tree;
+            auto item = (x.raised.empty() ? x.clean : x.raised).front().item;
+            if (!item->removed) {
+                item->ckey = x.price;
+                return item;
+            }
+            pop();
+        }
+        return false;
+    }
+
+    /** Return whether the heap has any live handles left. */
+    bool empty() { return std::holds_alternative<bool>(lookupMin()); }
+
+    /** Remove and return the current minimum. Requires a nonempty heap. */
+    T extractMin() {
+        auto item = std::get<T>(lookupMin());
+        item->removed = true;
+        pop();
+        return item;
+    }
+
+    /** Lazily delete a live handle. The item must outlive the physical entry. */
+    static void erase(T item) { item->removed = true; }
+
+    /**
+     * Retire a nonminimum handle, raising its price to a supplied upper bound
+     * only if already corrupt. Returns the final key without walking its batch.
+     */
+    static auto retire(T item, const decltype(std::declval<T>()->key) &upper) {
+        item->ckey = item->corrupted ? upper : item->key;
+        erase(item);
+        return item->ckey;
+    }
+
+    /** Consume first-raise notifications, omitting handles deleted since the raise. */
+    std::vector<T> takeNewlyCorrupted() {
+        std::vector<T> result;
+        for (auto entry : changed) {
+            entry->notification.reset();
+            if (!entry->item->removed) result.push_back(entry->item);
+        }
+        changed.clear();
+        return result;
+    }
+
+    /** Visit every live handle with its current price in linear time. */
+    template<class Visit>
+    void forEach(const Visit &visit) const {
+        for (const auto& root : roots) traverse(*root.tree, visit);
+    }
+
+    /** Return all live corrupted items with their current prices in linear time. */
+    std::vector<T> corruptedElements() const {
+        std::vector<T> result;
+        forEach([&](T item) {
+            if (item->corrupted) result.push_back(item);
+        });
+        return result;
+    }
+
+    /** Count the live corrupted handles in linear time. */
+    std::size_t corruptedCount() const {
+        std::size_t count = 0;
+        forEach([&](T item) { count += item->corrupted; });
+        return count;
+    }
+
+    /** Release all handles and return the live ones, preserving current prices. */
+    std::vector<T> drain() {
+        std::vector<T> result;
+        forEach([&](T item) { result.push_back(item); });
+        roots.clear();
+        changed.clear();
+        return result;
+    }
+
+    /** Check root ordering, suffix minima, prices and optionally live size. */
+    void assertValidState(
+        std::size_t expected, bool check_size = true, bool check_suffix = true) const {
+        std::size_t live = 0;
+        forEach([&](T item) {
+            assert(!less(item->ckey, item->key));
+            assert(item->corrupted == less(item->key, item->ckey));
+            ++live;
+        });
+        assert(!check_size || live == expected);
+        for (auto it = roots.begin(); it != roots.end(); ++it) {
+            auto next = std::next(it);
+            assert(next == roots.end() || it->tree->rank < next->tree->rank);
+            if (!check_suffix) continue;
+            auto best = next != roots.end() && less(next->best->tree->price, it->tree->price)
+                ? next->best : it;
+            assert(it->best == best);
+        }
+    }
 };
 
-template<SoftHeapElement T>
-SoftHeap<T>::SoftHeap(float eps) : eps(eps), elements(0) {
-    r = ceil(log(1 / eps) / log(2.0)) + 5;
-
-    guard = std::make_shared<ListNode>();
-    guard->isGuard = true;
-    guard->rank = -1;
-
-    guard->next = guard;
-    guard->prev = guard;
-    guard->sufMin = guard;
+/** Insert an item into an rvalue heap and return the resulting heap. */
+template<SoftHeapElement T, class Compare>
+SoftHeap<T, Compare> insert(SoftHeap<T, Compare> &&heap, T item) {
+    heap.insert(item);
+    return std::move(heap);
 }
 
-template<SoftHeapElement T>
-SoftHeap<T>::SoftHeap(T val, float eps) : eps(eps), elements(1) {
-    r = ceil(log(1 / eps) / log(2.0)) + 5;
-
-    guard = std::make_shared<ListNode>();
-    guard->isGuard = true;
-    guard->rank = -1;
-
-    auto node = std::make_shared<ListNode>();
-    node->next = guard;
-    node->prev = guard;
-    node->sufMin = node;
-    node->tree = std::make_shared<TreeNode>(val);
-
-    guard->next = node;
-    guard->prev = node;
-    guard->sufMin = node;
-}
-
-template<SoftHeapElement T>
-SoftHeap<T>::SoftHeap(const SoftHeap& other)
-    : eps(other.eps), elements(other.elements), r(other.r), rank(other.rank),
-        guard(other.guard), allElementsAdded(other.allElementsAdded)
-{}
-
-template<SoftHeapElement T>
-SoftHeap<T>::SoftHeap(SoftHeap<T>&& other) noexcept
-    : eps(other.eps), elements(other.elements), r(other.r), rank(other.rank),
-        guard(std::move(other.guard)), allElementsAdded(std::move(other.allElementsAdded)) {
-    other.guard.reset();
-}
-
-template<SoftHeapElement T>
-SoftHeap<T>& SoftHeap<T>::operator=(const SoftHeap&) {
-    throw std::runtime_error("COPY ASSIGNMENT");
-}
-
-template<SoftHeapElement T>
-SoftHeap<T>& SoftHeap<T>::operator=(SoftHeap<T>&& other) noexcept {
-    eps = other.eps;
-    r = other.r;
-    rank = other.rank;
-    guard = std::move(other.guard);
-    elements = other.elements;
-    insertCount = other.insertCount;
-    allElementsAdded = std::move(other.allElementsAdded);
-    return *this;
-}
-
-template<SoftHeapElement T>
-SoftHeap<T> insert(SoftHeap<T>&& p, T val) {
-    auto pInserts = p.insertCount;
-    auto sh = meld(std::move(p), std::move(SoftHeap<T>(val)));
-    sh.insertCount = pInserts + 1;
-    return sh;
-}
-
-template<SoftHeapElement T>
-bool SoftHeap<T>::TreeNode::leaf() {
-    return !left && !right;
-}
-
-template<SoftHeapElement T>
-void SoftHeap<T>::TreeNode::pushCorruptedElementsOnVector(std::vector<T>& vec) {
-    for ( T t : corruptedList ) {
-        vec.push_back(t);
-    }
-    if (left) {
-        left->pushCorruptedElementsOnVector(vec);
-    }
-    if (right) {
-        right->pushCorruptedElementsOnVector(vec);
-    }
-}
-
-template<SoftHeapElement T>
-T SoftHeap<T>::TreeNode::pickElement(bool lookup) {
-    if (originalList.empty() && corruptedList.empty()) {
-        throw std::runtime_error("EMPTY LIST POP");
-    }
-    T ret;
-    if (!originalList.empty()) {
-        ret = originalList.front();
-        if (!lookup) {
-            originalList.pop_front();
-        }
-    } else {
-        ret = corruptedList.front();
-        if (!lookup) {
-            corruptedList.pop_front();
-        }
-    }
-    ret->ckey = ckey;
-    if (ret->ckey != ret->key) {
-        ret->corrupted = true;
-    }
-    return ret;
-}
-
-template<SoftHeapElement T>
-std::size_t SoftHeap<T>::TreeNode::listsSize() {
-    return originalList.size() + corruptedList.size();
-}
-
-template<SoftHeapElement T>
-void SoftHeap<T>::TreeNode::sift() {
-    while (listsSize() < size && !leaf()) {
-        if (!left || (right && left->ckey > right->ckey)) {
-            std::swap(left, right);
-        }
-        if (left->ckey != ckey) {
-            for (T t : originalList) {
-                t->corrupted = true;
-                corruptedList.push_back(t);
-            }
-            originalList.clear();
-        }
-        originalList.splice(originalList.end(), left->originalList);
-        corruptedList.splice(corruptedList.end(), left->corruptedList);
-        ckey = left->ckey;
-        left->originalList = std::list<T>{};
-        left->corruptedList = std::list<T>{};
-
-        if (left->leaf()) {
-            left.reset();
-        } else {
-            left->sift();
-        }
-    }
-
-    assert(leaf() || (size <= listsSize() && listsSize() <= 3 * size));
-}
-
-template<SoftHeapElement T>
-void SoftHeap<T>::removeTree(std::shared_ptr<SoftHeap<T>::ListNode> t) {
-    t->prev.lock()->next = t->next;
-    t->next->prev = t->prev.lock();
-}
-
-template<SoftHeapElement T>
-void SoftHeap<T>::updateSuffixMin(std::shared_ptr<SoftHeap<T>::ListNode> t) {
-    while (!t->isGuard) {
-        assert(t->tree);
-        if (t->next->isGuard
-            || t->tree->ckey <= t->next->sufMin.lock()->tree->ckey) {
-            t->sufMin = t;
-        } else {
-            t->sufMin = t->next->sufMin;
-        }
-        t = t->prev.lock();
-    }
-}
-
-template<SoftHeapElement T>
-void SoftHeap<T>::repeatedCombine(int k) {
-    auto t = first();
-    while (!t->next->isGuard) {
-        if (t->rank == t->next->rank) {
-            if (t->next->next->isGuard || t->rank != t->next->next->rank) {
-                t->tree = combine(std::move(t->tree), std::move(t->next->tree));
-                t->rank = t->tree->rank;
-                removeTree(t->next);
-            } else if (t->rank > k) {
-                break;
-            }
-        } else if (t->rank > k) {
-            // This break breaks probably because combine operation
-            // creates a heap with a larger rank so we need to keep combining...
-            //
-            // break;
-        }
-        t = t->next;
-    }
-
-    if (t->rank > rank) {
-        rank = t->rank;
-    }
-    assert(!t->isGuard);
-    updateSuffixMin(t);
-}
-
-template<SoftHeapElement T>
-SoftHeap<T> meld(SoftHeap<T>&& p, SoftHeap<T>&& q) {
-    int newElements = p.elements + q.elements;
-    if (std::holds_alternative<bool>(p.lookupMin())) return q;
-    if (std::holds_alternative<bool>(q.lookupMin())) return p;
-    if (p.rank > q.rank) std::swap(p, q);
-    int prank = p.rank;
-    q.mergeInto(std::move(p));
-    q.repeatedCombine(prank);
-    q.elements = newElements;
-    return q;
-}
-
-template<SoftHeapElement T>
-void SoftHeap<T>::insertTree(
-    std::shared_ptr<SoftHeap<T>::ListNode> l1,
-    std::shared_ptr<SoftHeap<T>::ListNode> l2
-) {
-    l1->next = l2;
-    l2->prev.lock()->next = l1;
-    l1->prev = l2->prev.lock();
-    l2->prev = l1;
-}
-
-template<SoftHeapElement T>
-bool SoftHeap<T>::mergeInto(SoftHeap<T>&& p) {
-    if (p.rank > rank) throw std::runtime_error("MERGING LARGER TO SMALLER");
-
-    auto t1 = p.first();
-    auto t2 = first();
-
-    while (t1 && !t1->isGuard) {
-        while (t1->rank > t2->rank) {
-            if (t2->isGuard) {
-                return false;
-            }
-            t2 = t2->next;
-        }
-
-        auto t1new = t1->next;
-        insertTree(t1, t2);
-        t1 = t1new;
-    }
-    return true;
-}
-
-template<SoftHeapElement T>
-std::vector<T> SoftHeap<T>::corruptedElements() {
-    auto lnode = this->first();
-
-    std::vector<T> ret;
-    while (!lnode->isGuard) {
-        lnode->tree->pushCorruptedElementsOnVector(ret);
-        lnode = lnode->next;
-    }
-    return ret;
-}
-
-template<SoftHeapElement T>
-std::variant<T, bool> SoftHeap<T>::lookupMinInternal() {
-    if (first()->isGuard) return false;
-    auto t = first()->sufMin.lock();
-    auto x = t->tree;
-    auto e = x->pickElement(true);
-    return e;
-}
-
-template<SoftHeapElement T>
-std::variant<T, bool> SoftHeap<T>::lookupMin() {
-    while (true) {
-        auto retVal = lookupMinInternal();
-        if (std::holds_alternative<bool>(retVal)) return retVal;
-        auto ret = std::get<T>(retVal);
-        if (!ret->removed) {
-            return ret;
-        }
-        extractMinInternal();
-    }
-}
-
-template<SoftHeapElement T>
-T SoftHeap<T>::extractMin() {
-    while (true) {
-        T ret = extractMinInternal();
-        if (!ret->removed) {
-            return ret;
-        }
-    }
-}
-
-template<SoftHeapElement T>
-T SoftHeap<T>::extractMinInternal() {
-    elements -= 1;
-    assert(!first()->isGuard);
-    if (first()->isGuard) throw std::runtime_error("EXTRACT FROM EMPTY HEAP");
-    auto t = first()->sufMin.lock();
-    auto x = t->tree;
-    auto e = x->pickElement();
-
-    if (x->listsSize() <= x->size / 2) {
-        if (!x->leaf()) {
-            x->sift();
-            updateSuffixMin(t);
-        } else if (x->listsSize() == 0) {
-            removeTree(t);
-        }
-    }
-
-    if (t->prev.lock()->sufMin.lock() == t) {
-        updateSuffixMin(t->prev.lock());
-    }
-    return e;
-}
-
-template<SoftHeapElement T>
-void SoftHeap<T>::assertValidListNode(std::shared_ptr<SoftHeap<T>::ListNode> node,
-    bool checkMinSuf) {
-    assert(node);
-    assert(node->next);
-    assert(node->prev.lock());
-    assert(!checkMinSuf || node->isGuard || node->sufMin.lock());
-    assert(!checkMinSuf || node->isGuard || !node->sufMin.lock()->isGuard);
-    assert(node->next->prev.lock() == node);
-    assert(node->prev.lock()->next == node);
-    assert(node->isGuard || node->tree);
-}
-
-template<SoftHeapElement T>
-std::size_t SoftHeap<T>::assertValidTreeNode(std::shared_ptr<SoftHeap<T>::TreeNode> node) {
-    assert(node);
-    auto c = node->listsSize();
-
-    for (auto e : node->originalList) {
-        assert(e->key <= node->ckey);
-    }
-    for (auto e : node->corruptedList) {
-        assert(e->key <= node->ckey);
-    }
-
-    if (node->left) {
-        c += assertValidTreeNode(node->left);
-        assert(node->rank == node->left->rank + 1);
-    }
-    if (node->right) {
-        c += assertValidTreeNode(node->right);
-        assert(node->rank == node->right->rank + 1);
-    }
-
-    return c;
-}
-
-template<SoftHeapElement T>
-int SoftHeap<T>::TreeNode::corruptedCount() {
-    int corrupted_count = 0;
-    auto corrupted_count_original = std::count_if(originalList.begin(), originalList.end(),
-        [this](T e) { return e->key < ckey; });
-    auto corrupted_count_corrupted = std::count_if(corruptedList.begin(), corruptedList.end(),
-        [this](T e) { return e->key < ckey; });
-
-    assert(corrupted_count_original == 0);
-    corrupted_count = corrupted_count_corrupted + corrupted_count_corrupted;
-
-    if (left) {
-        corrupted_count += left->corruptedCount();
-    }
-    if (right) {
-        corrupted_count += right->corruptedCount();
-    }
-    return corrupted_count;
-}
-
-template<SoftHeapElement T>
-int SoftHeap<T>::corruptedCount() {
-    auto node = first();
-    int corrupted = 0;
-    while (!node->isGuard) {
-        corrupted += node->tree->corruptedCount();
-        node = node->next;
-    }
-    return corrupted;
-}
-
-template<SoftHeapElement T>
-void SoftHeap<T>::assertValidState(std::size_t expectedElements, bool checkSize, bool checkMinSuf) {
-    assert(guard);
-    assert(guard->isGuard);
-    assertValidListNode(guard);
-    auto node = guard->next;
-    std::size_t elements = 0;
-
-    while (node != guard) {
-        assert(!node->isGuard);
-        assertValidListNode(node, checkMinSuf);
-        elements += assertValidTreeNode(node->tree);
-
-        node = node->next;
-    }
-    if (checkSize) {
-        assert(elements == expectedElements);
-    }
+/** Destructively meld two rvalue heaps and return the resulting heap. */
+template<SoftHeapElement T, class Compare>
+SoftHeap<T, Compare> meld(SoftHeap<T, Compare> &&left, SoftHeap<T, Compare> &&right) {
+    left.meld(right);
+    return std::move(left);
 }

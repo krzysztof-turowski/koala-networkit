@@ -8,14 +8,17 @@
 
 #pragma once
 
+#include <bit>
+
 #include <algorithm>
-#include <unordered_set>
+#include <cassert>
+#include <iterator>
 #include <vector>
 
 #include <networkit/graph/AdjListGraph.hpp>
 
 inline constexpr NetworKit::count log2(NetworKit::count n) {
-    return n > 1 ? 1 + log2(n >> 1) : 0;
+    return n ? std::bit_width(n) - 1 : 0;
 }
 
 struct BlockInfo { NetworKit::index block, offset; };
@@ -31,16 +34,19 @@ class OptimalLCA {
     using depth_t = NetworKit::count;
     using mask_t = NetworKit::index;
 
-    // preprocessing in O(|V|) time
+    /** Preprocess a nonempty rooted tree in O(n) time. The root has parent NetworKit::none. */
     OptimalLCA(const std::vector<NetworKit::node> &parent, NetworKit::node root);
 
-    // query in O(1) time
+    /** Return the lowest common ancestor of two vertices in O(1) time. */
     [[nodiscard]] NetworKit::node query(NetworKit::node u, NetworKit::node v) const;
 
+    /** Return the number of edges from the root to u. */
+    [[nodiscard]] depth_t depth(NetworKit::node u) const { return L[R[u]]; }
+
+    /** Check the Euler tour length. */
     void verify() const;
 
  protected:
-    static const NetworKit::count MIN_ALLOWED_BLOCK_SIZE = 2;
     std::vector<NetworKit::node> parent;
     std::vector<std::vector<NetworKit::node>> children;
     NetworKit::node root;
@@ -81,8 +87,6 @@ class OptimalLCA {
         std::vector<depth_t>::iterator begin, std::vector<depth_t>::iterator end);
     [[nodiscard]]
     NetworKit::index query_small_block(mask_t mask, NetworKit::index l, NetworKit::index r) const;
-    [[nodiscard]]
-    NetworKit::node query_naive(NetworKit::node u, NetworKit::node v) const;
 };
 
 inline OptimalLCA::OptimalLCA(const std::vector<NetworKit::node> &parent, NetworKit::node root)
@@ -93,19 +97,14 @@ inline OptimalLCA::OptimalLCA(const std::vector<NetworKit::node> &parent, Networ
         }
     }
     R.assign(parent.size(), NetworKit::none);
-    euler_DFS(root, 1);
-    block_size = log2(E.size()) / 2;
-    if (block_size >= MIN_ALLOWED_BLOCK_SIZE) {
-        populate_precomputed_RMQ_small_blocks();
-        populate_block_arrays();
-        populate_sparse_table();
-    }
+    euler_DFS(root, 0);
+    block_size = std::max<NetworKit::count>(1, log2(E.size()) / 2);
+    populate_precomputed_RMQ_small_blocks();
+    populate_block_arrays();
+    populate_sparse_table();
 }
 
 inline NetworKit::node OptimalLCA::query(NetworKit::node u, NetworKit::node v) const {
-    if (block_size < MIN_ALLOWED_BLOCK_SIZE) {
-        return query_naive(u, v);
-    }
     auto [l, r] = std::minmax(R[u], R[v]);
     BlockInfo left{l / block_size, l % block_size}, right{r / block_size, r % block_size};
     if (left.block == right.block) {
@@ -117,8 +116,9 @@ inline NetworKit::node OptimalLCA::query(NetworKit::node u, NetworKit::node v) c
     if (left.block + 1 == right.block) {
         return E[arg_min];
     }
-    auto k = log2(right.block - left.block - 2);
-    index_left = M[left.block + 1][k], index_right = M[right.block - (1 << k)][k];
+    auto k = log2(right.block - left.block - 1);
+    index_left = M[left.block + 1][k];
+    index_right = M[right.block - (mask_t{1} << k)][k];
     auto arg_min_st = A_prim[index_left] <= A_prim[index_right] ? index_left : index_right;
     return L[arg_min] <= A_prim[arg_min_st] ? E[arg_min] : E[B[arg_min_st]];
 }
@@ -153,7 +153,7 @@ inline NetworKit::index OptimalLCA::query_small_block(
 
 inline void OptimalLCA::populate_precomputed_RMQ_small_blocks() {
     // `block_size-1` because we count +-1s between elements.
-    const NetworKit::count masks_count = 1 << (block_size - 1);
+    const NetworKit::count masks_count = mask_t{1} << (block_size - 1);
     small_blocks.resize(masks_count, std::vector<std::vector<NetworKit::index>>(block_size));
     for (NetworKit::count mask = 0; mask < masks_count; mask++) {  // O(sqrt(|V|)) iterations
         for (NetworKit::index l = 0; l < block_size; l++) {  // O(log(|V|)) iterations
@@ -163,7 +163,7 @@ inline void OptimalLCA::populate_precomputed_RMQ_small_blocks() {
             // c - how many +-1 are considered. corresponds to mask[l...l+c]
             for (size_t c = 1; l + c < block_size; c++) {  // O(log(|V|))) iterations
                 // skip first `l` elements and include `c` +-1s looking to the right.
-                if (mask & (1 << (l + c - 1))) {
+                if (mask & (mask_t{1} << (l + c - 1))) {
                     current++;
                 } else {
                     current--;
@@ -198,7 +198,7 @@ inline OptimalLCA::mask_t OptimalLCA::get_mask(
     mask_t mask = 0;
     std::advance(begin, 1);
     for (NetworKit::index i = 0; begin != end; i++, std::advance(begin, 1)) {
-        mask |= ((*begin) > (*prev(begin))) << i;
+        mask |= mask_t{*begin > *std::prev(begin)} << i;
     }
     return mask;
 }
@@ -208,28 +208,14 @@ inline void OptimalLCA::populate_sparse_table() {
     for (NetworKit::index l = 0; l < A_prim.size(); l++) {
         M[l].push_back(l);
     }
-    for (std::size_t size = 2; size < A_prim.size(); size <<= 1) {
-        for (NetworKit::index l = 0; l + size < A_prim.size(); l++) {
+    for (std::size_t size = 2; size <= A_prim.size(); size <<= 1) {
+        for (NetworKit::index l = 0; l + size <= A_prim.size(); l++) {
             NetworKit::index leftArgMin = M[l].back(), rightArgMin = M[l + (size / 2)].back();
             NetworKit::index argMinForCurrentSize =
                 A_prim[leftArgMin] <= A_prim[rightArgMin] ? leftArgMin : rightArgMin;
             M[l].push_back(argMinForCurrentSize);
         }
     }
-}
-
-inline NetworKit::node OptimalLCA::query_naive(NetworKit::node u, NetworKit::node v) const {
-    std::unordered_set<NetworKit::node> visited;
-    auto vertex = u;
-    while (vertex != NetworKit::none) {
-        visited.insert(vertex);
-        vertex = parent[vertex];
-    }
-    vertex = v;
-    while (!visited.contains(vertex)) {
-        vertex = parent[vertex];
-    }
-    return vertex;
 }
 
 }  // namespace Koala

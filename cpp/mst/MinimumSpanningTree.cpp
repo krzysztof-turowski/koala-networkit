@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <queue>
 #include <stdexcept>
 #include <utility>
@@ -18,7 +19,7 @@
 #include <networkit/graph/GraphTools.hpp>
 #include <networkit/structures/UnionFind.hpp>
 
-#include "detail/MstGraph.hpp"
+#include "./MinimumSpanningTreeInternal.hpp"
 
 namespace Koala {
 
@@ -130,8 +131,8 @@ void MstMinor::drop_isolates() {
     }
 }
 
-std::vector<NetworKit::edgeid> MstMinor::choices() const {
-    std::vector<NetworKit::edgeid> choice(n, NetworKit::none);
+std::vector<NetworKit::index> MstMinor::choices() const {
+    std::vector<NetworKit::index> choice(n, NetworKit::none);
     for (NetworKit::index i = 0; i < edges.size(); ++i) {
         for (auto u : {edges[i].u, edges[i].v}) {
             if (choice[u] == NetworKit::none || edges[i] < edges[choice[u]]) choice[u] = i;
@@ -149,16 +150,19 @@ void MstMinor::contract(const std::vector<NetworKit::node> &label, NetworKit::co
     std::erase_if(edges, [](const auto &e) noexcept { return e.u == e.v; });
 }
 
-void MstMinor::boruvka(std::vector<NetworKit::edgeid> &forest) {
-    auto choice = choices();
+MstMinor MstMinor::selected_edges(const std::vector<NetworKit::index> &choice) const {
+    // Each mutual choice labels two child arcs but contributes only one edge.
     MstMinor selected{n, {}};
     for (NetworKit::index i = 0; i < edges.size(); ++i) {
         const auto& e = edges[i];
-        if (choice[e.u] == i || choice[e.v] == i) {
-            selected.edges.push_back(e);
-            forest.push_back(e.id);
-        }
+        if (choice[e.u] == i || choice[e.v] == i) selected.edges.push_back(e);
     }
+    return selected;
+}
+
+void MstMinor::boruvka(std::vector<NetworKit::edgeid> &forest) {
+    auto selected = selected_edges(choices());
+    for (const auto& e : selected.edges) forest.push_back(e.id);
     MstComponents groups(selected);
     contract(groups.label, groups.size.size());
     simplify();
@@ -227,22 +231,18 @@ void BoruvkaMinimumSpanningTree::run() {
     hasRun = true;
 }
 
-// Karger, Klein and Tarjan §3. Only the two contraction rounds and the
-// right child contribute to the answer. Marks are shared, reset on local IDs.
-static void sample_msf(
-    MstMinor G, const MstMinor &original, std::vector<bool> &mark,
-    std::vector<NetworKit::edgeid> &answer) {
-    for (int step = 0; step < 2 && !G.edges.empty(); ++step) G.boruvka(answer);
-    if (G.edges.empty()) return;
-
+static MstMinor sample_half(const MstMinor &G, const std::function<bool()> &heads) {
     MstMinor sample{G.n, {}};
     for (const auto& e : G.edges) {
-        if (Aux::Random::integer(1)) sample.edges.push_back(e);
+        if (heads()) sample.edges.push_back(e);
     }
     sample.drop_isolates();
-    std::vector<NetworKit::edgeid> provisional;
-    sample_msf(std::move(sample), original, mark, provisional);
+    return sample;
+}
 
+static void remove_heavy_edges(
+    MstMinor &G, const MstMinor &original, const std::vector<NetworKit::edgeid> &provisional,
+    std::vector<bool> &mark) {
     // Rebind to the parent, including vertices absent from the sample.
     MstMinor forest{G.n, {}};
     for (const auto& e : G.edges) mark[e.id] = false;
@@ -251,24 +251,42 @@ static void sample_msf(
         if (mark[e.id]) forest.edges.push_back(e);
     }
     auto maxima = mst_path_maxima(forest, G.edges);
-    MstMinor light{G.n, {}};
-    for (NetworKit::index i = 0; i < G.edges.size(); ++i) {
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < G.edges.size(); ++i) {
         const auto& e = G.edges[i];
         if (maxima[i] == NetworKit::none || !(original.edges[maxima[i]] < e)) {
-            light.edges.push_back(e);
+            G.edges[kept++] = e;
         }
     }
-    sample_msf(std::move(light), original, mark, answer);
+    G.edges.resize(kept);
 }
 
-std::vector<NetworKit::edgeid> MstInput::kkt() const {
+// Karger, Klein and Tarjan §3. Only the two contraction rounds and the
+// right child contribute to the answer. Marks are reset only on local IDs.
+static void sample_msf(
+    MstMinor G, const MstMinor &original, const std::function<bool()> &heads,
+    std::vector<bool> &mark, std::vector<NetworKit::edgeid> &answer) {
+    for (int step = 0; step < 2 && !G.edges.empty(); ++step) G.boruvka(answer);
+    if (G.edges.empty()) return;
+
+    std::vector<NetworKit::edgeid> provisional;
+    sample_msf(sample_half(G, heads), original, heads, mark, provisional);
+    remove_heavy_edges(G, original, provisional, mark);
+    sample_msf(std::move(G), original, heads, mark, answer);
+}
+
+std::vector<NetworKit::edgeid> MstInput::kkt(const std::function<bool()> &heads) const {
     auto G = original;
     G.simplify();
     G.drop_isolates();
     std::vector<NetworKit::edgeid> answer;
     std::vector<bool> mark(original.edges.size());
-    sample_msf(std::move(G), original, mark, answer);
+    sample_msf(std::move(G), original, heads, mark, answer);
     return answer;
+}
+
+std::vector<NetworKit::edgeid> MstInput::kkt() const {
+    return kkt([] { return Aux::Random::integer(1) != 0; });
 }
 
 void KargerKleinTarjanMinimumSpanningTree::run() {

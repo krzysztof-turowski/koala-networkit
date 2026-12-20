@@ -150,7 +150,11 @@ class ChazelleRubinfeldTrevisanMinimumSpanningTree final : public MinimumSpannin
      * Estimate the minimum spanning tree weight.
      *
      * Connectivity and the weight range are preconditions. Checking them by a full
-     * scan would exceed the sampling budget. Uses exact KKT when 2w >= n.
+     * scan would exceed the sampling budget. Uses exact KKT when
+     * w ceil(64 / eps²) >= n and the weight is not already known.
+     *
+     * @throws std::range_error if no edgeweight can represent the exact result
+     *         within the requested tolerance.
      *
      * @param w Maximum edge weight. The algorithm assumes weights from {1, ..., w}.
      * @param eps Relative-error bound in (0, 0.5).
