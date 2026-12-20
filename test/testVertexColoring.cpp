@@ -489,6 +489,34 @@ TEST(VertexColoring, random_sequential_respects_seed) {
     EXPECT_EQ(first, algorithm.getColoring());
 }
 
+TEST(VertexColoring, enumeration_restarts_after_backtracking) {
+    // All four orders initially use four colors. Recoloring reduces this to three.
+    auto G = build_graph(
+        8, {{0, 3}, {0, 4}, {0, 5}, {0, 6}, {1, 2}, {1, 3}, {1, 4}, {1, 7},
+            {2, 3}, {2, 6}, {2, 7}, {4, 5}, {4, 6}, {5, 7}}, false);
+    Koala::BrownEnumerationVertexColoring brown(G);
+    Koala::ChristofidesEnumerationVertexColoring christofides(G);
+    Koala::BrelazEnumerationVertexColoring brelaz(G);
+    Koala::KormanEnumerationVertexColoring korman(G);
+    std::array<Koala::VertexColoring*, 4> algorithms{&brown, &christofides, &brelaz, &korman};
+    auto check_all = [&](NetworKit::count expected) {
+        for (auto algorithm : algorithms) {
+            algorithm->run();
+            verify_coloring(G, *algorithm, expected);
+        }
+    };
+    check_all(3);
+    EXPECT_FALSE(christofides.getTransitiveClosure()[5][6]);
+
+    G.addEdge(5, 6);  // Complete the clique on 0, 4, 5, 6.
+    check_all(4);
+    EXPECT_TRUE(christofides.getTransitiveClosure()[5][6]);
+
+    G.removeEdge(5, 6);
+    check_all(3);
+    EXPECT_FALSE(christofides.getTransitiveClosure()[5][6]);
+}
+
 TEST(VertexColoring, exact_on_all_graphs_through_six_vertices) {
     for (uint32_t n = 0; n <= 6; ++n) {
         const auto limit = 1u << ((n * n - n) / 2);

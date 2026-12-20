@@ -22,6 +22,28 @@ namespace Koala {
 class EnumerationVertexColoring : public VertexColoring {
  public:
     using VertexColoring::VertexColoring;
+
+ protected:
+    // Only the prefix [0, depth) has nonzero colors. Its maximum is prefix[depth].
+    std::vector<NetworKit::node> order;
+    std::vector<NetworKit::count> colors;
+    NetworKit::index depth = 0;
+    // The persistent CP set for fixed orders with restricted backtracking.
+    // Brown and Korman leave it empty to consider every predecessor.
+    std::vector<bool> pending;
+
+    void initialize(NetworKit::count bound);
+    void enumerate(NetworKit::count lower);
+    bool assign(NetworKit::count first);
+    bool advance(NetworKit::count lower);
+    virtual bool backwards();
+    bool pop_predecessor();
+    bool can_resume() const;
+
+ private:
+    std::vector<NetworKit::count> best, prefix, next;
+    std::vector<bool> blocked;
+    NetworKit::count upper = 0;
 };
 
 /** Brown's ordinary algorithm (§3.1.1), with a fixed greedy largest-first order. */
@@ -49,6 +71,7 @@ class ChristofidesEnumerationVertexColoring : public BrownEnumerationVertexColor
 
  private:
     std::vector<std::vector<bool>> closure;
+    bool backwards() override;
 };
 
 /** Corrected Brélaz algorithm (§3.3) with Matula–DSATUR preordering. */
@@ -58,6 +81,12 @@ class BrelazEnumerationVertexColoring : public EnumerationVertexColoring {
 
     /** Fix the initial clique and backtrack using earliest representatives of colors. */
     void run() override;
+
+ private:
+    NetworKit::count clique = 0;
+    std::vector<NetworKit::index> rank, representative;
+    void add_representatives(NetworKit::index i);
+    bool backwards() override;
 };
 
 /** Korman's dynamic reordering algorithm (§3.4). */

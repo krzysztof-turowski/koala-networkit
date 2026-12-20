@@ -13,12 +13,8 @@ std::vector<NetworKit::node> smallest_last(const NetworKit::Graph &graph);
 
 std::vector<NetworKit::node> greedy_largest_first(const NetworKit::Graph &graph);
 
-struct SequentialColoring {
-    std::vector<NetworKit::node> order;
-    std::vector<NetworKit::count> colors;
-};
-
-SequentialColoring dsatur(const NetworKit::Graph &graph);
+std::vector<NetworKit::count> dsatur(
+    const NetworKit::Graph &graph, std::vector<NetworKit::node> &order);
 
 // The minimum cursor moves down only on insertion, by at most one on a decrement.
 // Aux::BucketPQ also searches for a new maximum before reinsertion, which can

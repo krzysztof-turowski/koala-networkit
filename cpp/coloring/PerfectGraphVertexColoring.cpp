@@ -55,75 +55,59 @@ static NTL::vec_ZZ separating_vector(NTL::mat_ZZ &matrix) {
 // (2.3.9)–(2.3.12). Store the center and shape with a common denominator.
 // Integer square roots round each center displacement toward zero. The
 // rank-one update to the shape needs no square root.
-class ThetaEllipsoid {
- public:
-    ThetaEllipsoid(int64_t n, int64_t dimension)
-        : d(dimension), guard(1024 * NTL::power_ZZ(d, 3)), scale(n * guard * 4),
-          eigen_bound(scale), center(NTL::INIT_SIZE, d) {
-        NTL::ident(shape, d);
-        shape *= scale;
-        for (int64_t i = 0; i < n - 1; ++i) {
-            center[i] = scale / n;
+static void cut_ellipsoid(
+    const NTL::vec_ZZ &direction, NTL::vec_ZZ &center, NTL::mat_ZZ &shape,
+    NTL::ZZ &scale, NTL::ZZ &eigen_bound, const NTL::ZZ &guard) {
+    const auto d = center.length();
+    const auto projected = shape * direction;
+    const auto norm = direction * projected;
+    const auto divisor = (d + 1) * norm;
+    const auto factor = 2 * NTL::sqr(NTL::to_ZZ(d));
+    for (int64_t i = 0; i < d; ++i) {
+        const auto step = NTL::SqrRoot(NTL::sqr(projected[i]) * scale / (divisor * (d + 1)));
+        center[i] += projected[i] < 0 ? -step : step;
+        for (int64_t j = i; j < d; ++j) {
+            const auto entry = divisor * shape[i][j] - 2 * projected[i] * projected[j];
+            shape[i][j] = (factor + 3) * entry / (factor * divisor);
+            shape[j][i] = shape[i][j];
         }
     }
 
-    void cut(const NTL::vec_ZZ &direction) {
-        const auto projected = shape * direction;
-        const auto norm = direction * projected;
-        const auto divisor = (d + 1) * norm;
-        const auto factor = 2 * NTL::sqr(NTL::to_ZZ(d));
-        for (int64_t i = 0; i < d; ++i) {
-            const auto step = NTL::SqrRoot(NTL::sqr(projected[i]) * scale / (divisor * (d + 1)));
-            center[i] += projected[i] < 0 ? -step : step;
-            for (int64_t j = i; j < d; ++j) {
-                const auto entry = divisor * shape[i][j] - 2 * projected[i] * projected[j];
-                shape[i][j] = (factor + 3) * entry / (factor * divisor);
-                shape[j][i] = shape[i][j];
-            }
-        }
-
-        // Adaptive precision in place of allocating the final bit budget up front.
-        // Before the GLS inflation, H = A - 2bb'/(d+1) >= (d-1)A/(d+1).
-        // Keep scale * lambda_min(H) >= 1024 d^3. Rounding then costs at most
-        // 1/(1024 d²) in relative shape and in the H-norm of the center shift.
-        // The extra inflation over d²/(d²-1) exceeds 1/(8d²), absorbing both.
-        eigen_bound = eigen_bound * (d - 1) / (d + 1);
-        while (eigen_bound < 4 * guard) {
-            scale *= 2;
-            shape *= 2;
-            center *= 2;
-            eigen_bound *= 2;
-        }
+    // Adaptive precision in place of allocating the final bit budget up front.
+    // Before the GLS inflation, H = A - 2bb'/(d+1) >= (d-1)A/(d+1).
+    // Keep scale * lambda_min(H) >= 1024 d^3. Rounding then costs at most
+    // 1/(1024 d²) in relative shape and in the H-norm of the center shift.
+    // The extra inflation over d²/(d²-1) exceeds 1/(8d²), absorbing both.
+    eigen_bound = eigen_bound * (d - 1) / (d + 1);
+    while (eigen_bound < 4 * guard) {
+        scale *= 2;
+        shape *= 2;
+        center *= 2;
+        eigen_bound *= 2;
     }
-
-    const int64_t d;
-    const NTL::ZZ guard;
-    NTL::ZZ scale, eigen_bound;
-    NTL::vec_ZZ center;
-    NTL::mat_ZZ shape;
-};
+}
 
 // Coordinates from §5 are the first n-1 diagonal entries followed by nonedges.
 // The last diagonal is fixed by the trace. All other entries are zero.
 static NTL::vec_ZZ separate(
     int64_t n, const std::vector<std::pair<int64_t, int64_t>> &nonedges,
-    const ThetaEllipsoid &ellipsoid) {
+    const NTL::vec_ZZ &center, const NTL::ZZ &scale) {
     NTL::mat_ZZ matrix(NTL::INIT_SIZE, n, n);
-    matrix[n - 1][n - 1] = ellipsoid.scale;
+    matrix[n - 1][n - 1] = scale;
     for (int64_t i = 0; i < n - 1; ++i) {
-        matrix[i][i] = ellipsoid.center[i];
+        matrix[i][i] = center[i];
         matrix[n - 1][n - 1] -= matrix[i][i];
     }
     int64_t index = n - 1;
     for (auto [i, j] : nonedges) {
-        matrix[i][j] = ellipsoid.center[index++];
+        matrix[i][j] = center[index++];
     }
     const auto v = separating_vector(matrix);
     if (!v.length()) {
         return {};
     }
     // Return -D in (5.5.6), the gradient of v'Bv pointing into the retained half.
-    NTL::vec_ZZ direction(NTL::INIT_SIZE, ellipsoid.d);
+    NTL::vec_ZZ direction(NTL::INIT_SIZE, center.length());
     for (int64_t i = 0; i < n - 1; ++i) {
         direction[i] = NTL::sqr(v[i]) - NTL::sqr(v[n - 1]);
     }
@@ -177,7 +161,18 @@ static NetworKit::count perfect_theta(
         objective[index++] = 2 * NTL::SqrRoot(product * Q * Q);
     }
 
-    ThetaEllipsoid ellipsoid(n, d);
+    // (6.3.3) Project I/n to the free coordinates and start with the unit ball.
+    const auto guard = 1024 * NTL::power_ZZ(d, 3);
+    NTL::ZZ scale = n * guard * 4;
+    NTL::ZZ eigen_bound = scale;
+    NTL::vec_ZZ center(NTL::INIT_SIZE, d);
+    NTL::mat_ZZ shape;
+    NTL::ident(shape, d);
+    shape *= scale;
+    for (int64_t i = 0; i < n - 1; ++i) {
+        center[i] = scale / n;
+    }
+
     NTL::ZZ high = std::min(sum, NTL::to_ZZ(upper));
     // (5.2) gives R=1 and r >= 1/n³. With E=1/8, the near-optimal body
     // contains a ball of radius r/(16 ||c||). The log volume ratio per cut
@@ -187,15 +182,14 @@ static NetworKit::count perfect_theta(
     auto steps = 4 * NTL::power_ZZ(d, 2) * bits;
     NTL::ZZ best, denominator(1);
     while (low < high && steps > 0) {
-        auto direction = separate(n, nonedges, ellipsoid);
+        auto direction = separate(n, nonedges, center, scale);
         if (!direction.length()) {
             // The center is feasible. Its value bounds theta from below.
             // Every cut retains an optimum, hence ellipsoid support bounds it
             // from above. Intersect both bounds with the integer lattice.
-            const auto& scale = ellipsoid.scale;
-            const auto value = constant * scale + objective * ellipsoid.center;
+            const auto value = constant * scale + objective * center;
             const auto unit = Q * scale;
-            const auto radius = NTL::SqrRoot(scale * (objective * (ellipsoid.shape * objective)));
+            const auto radius = NTL::SqrRoot(scale * (objective * (shape * objective)));
             if (value * denominator > best * unit) {
                 best = value;
                 denominator = unit;
@@ -204,7 +198,7 @@ static NetworKit::count perfect_theta(
             high = std::min(high, (value + unit / 16 + radius + 1) / unit);
             direction = objective;
         }
-        ellipsoid.cut(direction);
+        cut_ellipsoid(direction, center, shape, scale, eigen_bound, guard);
         --steps;
     }
     if (steps == 0 && low < high) {

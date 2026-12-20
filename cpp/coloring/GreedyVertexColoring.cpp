@@ -13,7 +13,6 @@
 #include <iterator>
 #include <set>
 #include <tuple>
-#include <utility>
 #include <vector>
 
 #include "details/ColoringOrder.hpp"
@@ -166,11 +165,14 @@ void SmallestLastVertexColoring::run() {
 
 // Kubale–Jackowski §3.1.1 (GLF) counts earlier neighbors and uses original degree.
 // Brélaz §1 (DSATUR) counts distinct colors and uses degree in the uncolored graph.
-static SequentialColoring priority_order(const NetworKit::Graph &graph, bool saturation) {
+static std::vector<NetworKit::count> priority_order(
+    const NetworKit::Graph &graph, bool saturation, std::vector<NetworKit::node> &order) {
     const auto n = graph.numberOfNodes();
     const auto bound = graph.upperNodeIdBound();
     std::vector<NetworKit::count> score(bound), degree(bound), colors(bound);
-    std::vector<NetworKit::node> seen(n + 1, NetworKit::none), active, isolated, order;
+    std::vector<NetworKit::node> seen(n + 1, NetworKit::none), active, isolated;
+    order.clear();
+    order.reserve(n);
     NeighborColors adjacent(saturation ? bound : 0);
     auto priority = [&](NetworKit::node u) noexcept {
         return std::tuple(score[u], degree[u], NetworKit::none - u);
@@ -224,20 +226,24 @@ static SequentialColoring priority_order(const NetworKit::Graph &graph, bool sat
         colors[u] = 1;
         order.push_back(u);
     }
-    return {std::move(order), std::move(colors)};
+    return colors;
 }
 
 std::vector<NetworKit::node> greedy_largest_first(const NetworKit::Graph &graph) {
-    return priority_order(graph, false).order;
+    std::vector<NetworKit::node> order;
+    priority_order(graph, false, order);
+    return order;
 }
 
-SequentialColoring dsatur(const NetworKit::Graph &graph) {
-    return priority_order(graph, true);
+std::vector<NetworKit::count> dsatur(
+    const NetworKit::Graph &graph, std::vector<NetworKit::node> &order) {
+    return priority_order(graph, true, order);
 }
 
 void SaturatedLargestFirstVertexColoring::run() {
     hasRun = false;
-    finish(dsatur(graph).colors);
+    std::vector<NetworKit::node> order;
+    finish(dsatur(graph, order));
 }
 
 void GreedyIndependentSetVertexColoring::run() {
