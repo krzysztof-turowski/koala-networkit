@@ -15,9 +15,10 @@ namespace Koala {
 
 /**
  * @ingroup coloring
- * Minimum coloring by implicit enumeration with positive color labels.
- * Each forward pass takes O(n + m) time. Backtracking takes O(n) time for Brown,
- * Christofides and Korman, and O(n + m) for Brélaz. The search is exponential.
+ * Minimum coloring by implicit enumeration with positive color labels. The search is exponential.
+ * Forward passes take O(n + m) time (average case for Korman).
+ * In DSATUR and Korman, hash set insertion takes O(1) on average and O(n) in the worst case.
+ * Backtracking takes O(n) time for Brown, Christofides and Korman, and O(n + m) for Brélaz.
  * @see M. Kubale and B. Jackowski, A Generalized Implicit Enumeration Algorithm for
  *      Graph Coloring, §§2–3 (1985). https://doi.org/10.1145/3341.3350
  */
@@ -26,7 +27,7 @@ class EnumerationVertexColoring : public VertexColoring {
     using VertexColoring::VertexColoring;
 
  protected:
-    // Only the prefix [0, depth) has nonzero colors. Its maximum is prefix[depth].
+    // Only [0, depth) has nonzero colors in the partial coloring C'.
     std::vector<NetworKit::node> order;
     std::vector<NetworKit::count> colors;
     NetworKit::index depth = 0;
@@ -34,21 +35,25 @@ class EnumerationVertexColoring : public VertexColoring {
     // Brown and Korman leave it empty to consider every predecessor.
     std::vector<bool> pending;
 
-    void initialize(NetworKit::count bound);
-    void enumerate(NetworKit::count lower);
+    void initialize(NetworKit::count upper_bound);
+    void enumerate(NetworKit::count lower_bound);
     bool assign(NetworKit::count first);
-    bool advance(NetworKit::count lower);
+    bool advance(NetworKit::count lower_bound);
+
+    /** Restore a prefix that admits another feasible color, if one exists. */
     virtual bool backwards();
     bool pop_predecessor();
     bool can_resume() const;
 
  private:
     void record_improvement();
-    std::vector<NetworKit::count> best, prefix;
-    // Next member of FC(i) for this prefix, or none. The strict bound can still shrink.
-    std::vector<NetworKit::count> next;
-    std::vector<bool> blocked;
-    NetworKit::count upper = 0;
+
+    // Incumbent C and the maximum of C' before each position in the order.
+    std::vector<NetworKit::count> best, prefix_max;
+    // Next member of FC(i) for this prefix, or none. The strict bound ub can still shrink.
+    std::vector<NetworKit::count> next_color;
+    std::vector<bool> pc;  // Prohibited colors for the current vertex.
+    NetworKit::count ub = 0;
 };
 
 /** Brown's ordinary algorithm (§3.1.1), with a fixed greedy largest-first order. */
@@ -80,6 +85,7 @@ class ChristofidesEnumerationVertexColoring : public BrownEnumerationVertexColor
 
  private:
     std::vector<std::vector<bool>> closure;
+
     bool backwards() override;
 };
 
@@ -96,10 +102,11 @@ class BrelazEnumerationVertexColoring : public EnumerationVertexColoring {
     void run() override;
 
  private:
-    NetworKit::count clique = 0;
-    std::vector<NetworKit::index> rank, representative;
-    void add_representatives(NetworKit::index i);
+    NetworKit::count w = 0;  // Size of the fixed initial clique.
+    std::vector<NetworKit::index> rank, rep;
+
     bool backwards() override;
+    void add_representatives(NetworKit::index i);
 };
 
 /** Korman's dynamic reordering algorithm (§3.4). */

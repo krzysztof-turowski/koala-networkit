@@ -1,5 +1,5 @@
 /*
- * PerfectGraphVertexColoring.cpp
+ * PerfectGraphColoring.cpp
  *
  *  Created on: 30.03.2023
  *      Author: Adrian Siwiec
@@ -16,41 +16,127 @@
 #include <utility>
 #include <vector>
 
-#include "details/PerfectGraphColoring.hpp"
+#include <NTL/mat_ZZ.h>
 
 namespace Koala {
 
-// Grötschel–Lovász–Schrijver (5.5). Symmetric fraction-free elimination
-// computes the successive principal minors. A zero Schur row is dependent
-// and can be skipped. At the first bad pivot, back substitution gives the
-// cofactor column of (5.5.5), with quadratic form <= 0. A zero pivot with
-// a nonzero row gives a valid central cut even in the equality case.
-NTL::vec_ZZ separating_vector(NTL::mat_ZZ &matrix) {
-    const auto n = matrix.NumRows();
+/**
+ * Find a separating direction for a symmetric matrix stored in the upper triangle.
+ * Elimination overwrites that triangle. The lower triangle must be zero.
+ * @return The vector d from GLS (5.5), or an empty vector for a positive semidefinite B.
+ */
+NTL::vec_ZZ separating_vector(NTL::mat_ZZ &B) {
+    // Symmetric fraction-free elimination computes the successive principal minors.
+    // A zero Schur row is dependent and can be skipped. At the first bad pivot,
+    // back substitution gives the cofactor column of (5.5.5), with quadratic form
+    // <= 0. A zero pivot with a nonzero row gives a central cut even in the equality case.
+    const auto n = B.NumRows();
     NTL::ZZ minor(1);
     for (int64_t i = 0; i < n; ++i) {
-        const auto& pivot = matrix[i][i];
+        const auto& pivot = B[i][i];
         if (pivot <= 0) {
-            if (pivot == 0 && NTL::IsZero(matrix[i])) {
+            if (pivot == 0 && NTL::IsZero(B[i])) {
                 continue;
             }
-            NTL::vec_ZZ vector(NTL::INIT_SIZE, n);
-            vector[i] = minor;
+            NTL::vec_ZZ d(NTL::INIT_SIZE, n);
+            d[i] = minor;
             for (int64_t j = i - 1; j >= 0; --j) {
-                if (matrix[j][j] > 0) {
-                    vector[j] = -(matrix[j] * vector) / matrix[j][j];
+                if (B[j][j] > 0) {
+                    d[j] = -(B[j] * d) / B[j][j];
                 }
             }
-            return vector;
+            return d;
         }
         for (int64_t j = i + 1; j < n; ++j) {
             for (int64_t k = j; k < n; ++k) {
-                matrix[j][k] = (pivot * matrix[j][k] - matrix[i][j] * matrix[i][k]) / minor;
+                B[j][k] = (pivot * B[j][k] - B[i][j] * B[i][k]) / minor;
             }
         }
         minor = pivot;
     }
     return {};
+}
+
+// Coordinates from §5 are the first n-1 diagonal entries followed by nonedges.
+// The last diagonal is fixed by the trace. All other entries are zero.
+static NTL::vec_ZZ separate(
+    int64_t n, const std::vector<std::pair<int64_t, int64_t>> &nonedges,
+    const NTL::vec_ZZ &center, const NTL::ZZ &scale) {
+    NTL::mat_ZZ B(NTL::INIT_SIZE, n, n);
+    B[n - 1][n - 1] = scale;
+    for (int64_t i = 0; i < n - 1; ++i) {
+        B[i][i] = center[i];
+        B[n - 1][n - 1] -= B[i][i];
+    }
+    int64_t index = n - 1;
+    for (const auto& [i, j] : nonedges) {
+        B[i][j] = center[index++];
+    }
+    const auto d = separating_vector(B);
+    if (!d.length()) {
+        return {};
+    }
+    // Return -D in (5.5.6), the gradient of d'Bd pointing into the retained half.
+    NTL::vec_ZZ direction(NTL::INIT_SIZE, center.length());
+    for (int64_t i = 0; i < n - 1; ++i) {
+        direction[i] = NTL::sqr(d[i]) - NTL::sqr(d[n - 1]);
+    }
+    index = n - 1;
+    for (const auto& [i, j] : nonedges) {
+        direction[index++] = 2 * d[i] * d[j];
+    }
+    return direction;
+}
+
+// GLS (6.3.1). The trace constraint eliminates the last diagonal coordinate.
+static NTL::vec_ZZ theta_objective(
+    const std::vector<NetworKit::node> &vertices, const std::vector<NetworKit::count> &w,
+    const std::vector<std::pair<int64_t, int64_t>> &nonedges, const NTL::ZZ &Q,
+    NTL::ZZ &constant) {
+    // (4.21), (6.1)–(6.3). Approximate each square root down to a multiple
+    // of 1/Q. Since |B_ij| <= 1, total objective error is below 1/16.
+    const int64_t n = vertices.size();
+    const int64_t d = n - 1 + nonedges.size();
+    NTL::vec_ZZ objective(NTL::INIT_SIZE, d);
+    constant = Q * NTL::to_ZZ(w[vertices.back()]);
+    for (int64_t i = 0; i < n - 1; ++i) {
+        objective[i] = Q * NTL::to_ZZ(w[vertices[i]]) - constant;
+    }
+    int64_t index = n - 1;
+    for (const auto& [i, j] : nonedges) {
+        const auto product = NTL::to_ZZ(w[vertices[i]]) * NTL::to_ZZ(w[vertices[j]]);
+        objective[index++] = 2 * NTL::SqrRoot(product * Q * Q);
+    }
+    return objective;
+}
+
+// GLS (6.3.2). Return the rounding guard for cut_ellipsoid and the cut limit.
+static std::pair<NTL::ZZ, NTL::ZZ> theta_precision(
+    int64_t n, const NTL::vec_ZZ &objective, const NTL::ZZ &Q) {
+    const auto d = objective.length();
+    // Volume argument of (2.4) with the adaptive rounding above. By (5.2),
+    // R = 1 and r >= 1/n³. Contracting the inner ball toward the optimum by
+    // 1/(16 ||c||), c = objective/Q, gives a ball within 1/8 of the optimum.
+    // Until a feasible center reaches this accuracy, every cut retains that ball.
+    // The rank-one update has determinant ratio (d-1)/(d+1) before inflation.
+    // Using log(1+x) <= x, inflation and rounding give a log volume ratio
+    // <= -(1/4 - 1/1024)/d. Thus 4 d² log2(16 n³ ||c||) cuts suffice.
+    const auto norm_bound = NTL::SqrRoot(objective * objective) + 1;
+    const auto bits = NTL::NumBits(16 * NTL::power_ZZ(n, 3) * norm_bound / Q + 1);
+    return {1024 * NTL::power_ZZ(d, 3), 4 * NTL::power_ZZ(d, 2) * bits};
+}
+
+// GLS (6.3.3). Project I/n to the free coordinates and start with the unit ball.
+static std::pair<NTL::vec_ZZ, NTL::mat_ZZ> initial_ellipsoid(
+    int64_t n, int64_t d, const NTL::ZZ &scale) {
+    NTL::vec_ZZ center(NTL::INIT_SIZE, d);
+    for (int64_t i = 0; i < n - 1; ++i) {
+        center[i] = scale / n;
+    }
+    NTL::mat_ZZ shape;
+    NTL::ident(shape, d);
+    shape *= scale;
+    return {std::move(center), std::move(shape)};
 }
 
 // (2.3.9)–(2.3.12). Store the center and shape with a common denominator.
@@ -92,91 +178,12 @@ static void cut_ellipsoid(
     }
 }
 
-// Coordinates from §5 are the first n-1 diagonal entries followed by nonedges.
-// The last diagonal is fixed by the trace. All other entries are zero.
-static NTL::vec_ZZ separate(
-    int64_t n, const std::vector<std::pair<int64_t, int64_t>> &nonedges,
-    const NTL::vec_ZZ &center, const NTL::ZZ &scale) {
-    NTL::mat_ZZ matrix(NTL::INIT_SIZE, n, n);
-    matrix[n - 1][n - 1] = scale;
-    for (int64_t i = 0; i < n - 1; ++i) {
-        matrix[i][i] = center[i];
-        matrix[n - 1][n - 1] -= matrix[i][i];
-    }
-    int64_t index = n - 1;
-    for (auto [i, j] : nonedges) {
-        matrix[i][j] = center[index++];
-    }
-    const auto v = separating_vector(matrix);
-    if (!v.length()) {
-        return {};
-    }
-    // Return -D in (5.5.6), the gradient of v'Bv pointing into the retained half.
-    NTL::vec_ZZ direction(NTL::INIT_SIZE, center.length());
-    for (int64_t i = 0; i < n - 1; ++i) {
-        direction[i] = NTL::sqr(v[i]) - NTL::sqr(v[n - 1]);
-    }
-    index = n - 1;
-    for (auto [i, j] : nonedges) {
-        direction[index++] = 2 * v[i] * v[j];
-    }
-    return direction;
-}
-
-// GLS (6.3.1). The trace constraint eliminates the last diagonal coordinate.
-static NTL::vec_ZZ theta_objective(
-    const std::vector<NetworKit::node> &vertices, const std::vector<NetworKit::count> &weight,
-    const std::vector<std::pair<int64_t, int64_t>> &nonedges, const NTL::ZZ &Q,
-    NTL::ZZ &constant) {
-    // (4.21), (6.1)–(6.3). Approximate each square root down to a multiple
-    // of 1/Q. Since |B_ij| <= 1, total objective error is below 1/16.
-    const int64_t n = vertices.size();
-    const int64_t d = n - 1 + nonedges.size();
-    NTL::vec_ZZ objective(NTL::INIT_SIZE, d);
-    constant = Q * NTL::to_ZZ(weight[vertices.back()]);
-    for (int64_t i = 0; i < n - 1; ++i) {
-        objective[i] = Q * NTL::to_ZZ(weight[vertices[i]]) - constant;
-    }
-    int64_t index = n - 1;
-    for (auto [i, j] : nonedges) {
-        auto product = NTL::to_ZZ(weight[vertices[i]]) * NTL::to_ZZ(weight[vertices[j]]);
-        objective[index++] = 2 * NTL::SqrRoot(product * Q * Q);
-    }
-    return objective;
-}
-
-// GLS (6.3.2). Return the rounding guard for cut_ellipsoid and the cut limit.
-static std::pair<NTL::ZZ, NTL::ZZ> theta_precision(
-    int64_t n, const NTL::vec_ZZ &objective, const NTL::ZZ &Q) {
-    const auto d = objective.length();
-    // Volume argument of (2.4) with the adaptive rounding above. By (5.2),
-    // R = 1 and r >= 1/n³. Contracting the inner ball toward the optimum by
-    // 1/(16 ||c||), c = objective/Q, gives a ball within 1/8 of the optimum.
-    // Until a feasible center reaches this accuracy, every cut retains that ball.
-    // The rank-one update has determinant ratio (d-1)/(d+1) before inflation.
-    // Using log(1+x) <= x, inflation and rounding give a log volume ratio
-    // <= -(1/4 - 1/1024)/d. Thus 4 d² log2(16 n³ ||c||) cuts suffice.
-    const auto norm_bound = NTL::SqrRoot(objective * objective) + 1;
-    const auto bits = NTL::NumBits(16 * NTL::power_ZZ(n, 3) * norm_bound / Q + 1);
-    return {1024 * NTL::power_ZZ(d, 3), 4 * NTL::power_ZZ(d, 2) * bits};
-}
-
-// GLS (6.3.3). Project I/n to the free coordinates and start with the unit ball.
-static std::pair<NTL::vec_ZZ, NTL::mat_ZZ> initial_ellipsoid(
-    int64_t n, int64_t d, const NTL::ZZ &scale) {
-    NTL::vec_ZZ center(NTL::INIT_SIZE, d);
-    for (int64_t i = 0; i < n - 1; ++i) {
-        center[i] = scale / n;
-    }
-    NTL::mat_ZZ shape;
-    NTL::ident(shape, d);
-    shape *= scale;
-    return {std::move(center), std::move(shape)};
-}
-
-// A feasible center gives a lower bound. The ellipsoid still contains a maximizer
-// of the rounded objective, so its support gives an upper bound. Allow 1/16 for
-// coefficient error and one numerator unit for the truncated support radius.
+/**
+ * Tighten the integral theta bounds using a feasible center and its support radius.
+ * The ellipsoid still contains a maximizer of the rounded objective, so its support
+ * gives an upper bound. Allow 1/16 for coefficient error and one numerator unit for
+ * the truncated support radius.
+ */
 void update_theta_bounds(
     const NTL::ZZ &value, const NTL::ZZ &unit, const NTL::ZZ &radius,
     NTL::ZZ &low, NTL::ZZ &high) {
@@ -184,9 +191,12 @@ void update_theta_bounds(
     high = std::min(high, (value + unit / 16 + radius + 1) / unit);
 }
 
-// GLS (6.3.5). Only after the full cut budget does the volume argument guarantee
-// a gap of at most 1/8 for the best feasible center. Adding the coefficient
-// error gives an upper bound of best/denominator + 3/16 on the integral optimum.
+/**
+ * GLS (6.3.5). Only after the full cut budget does the volume argument guarantee
+ * a gap of at most 1/8 for the best feasible center. Adding the coefficient
+ * error gives an upper bound of best/denominator + 3/16 on the integral optimum.
+ * @return The integral upper bound after exhausting the ellipsoid cut budget.
+ */
 NTL::ZZ theta_volume_bound(const NTL::ZZ &best, const NTL::ZZ &denominator) {
     return (best + 3 * denominator / 16) / denominator;
 }
@@ -228,20 +238,23 @@ static NetworKit::count maximize_theta(
     return NTL::conv<NetworKit::count>(low);
 }
 
-// Integral weighted theta of an induced perfect graph or its complement.
-// Weights are positive on the supplied vertices. A known upper bound can be
-// supplied when testing whether a vertex is dispensable in (6.4).
+/**
+ * The weights w must be positive on vertices. A known upper bound can be supplied
+ * when testing whether a vertex is dispensable in (6.4). NetworKit::none indicates
+ * no prior bound.
+ * @return Weighted theta of the induced perfect graph or its complement.
+ */
 NetworKit::count perfect_theta(
     const NetworKit::Graph &graph, const std::vector<NetworKit::node> &vertices,
-    const std::vector<NetworKit::count> &weight, bool complement,
-    NetworKit::count upper) {
+    const std::vector<NetworKit::count> &w, bool complement,
+    NetworKit::count upper = NetworKit::none) {
     const int64_t n = vertices.size();
     std::vector<std::pair<int64_t, int64_t>> nonedges;
     NTL::ZZ sum, low;
     for (int64_t i = 0; i < n; ++i) {
-        const auto w = NTL::to_ZZ(weight[vertices[i]]);
-        low = std::max(low, w);
-        sum += w;
+        const auto vertex_weight = NTL::to_ZZ(w[vertices[i]]);
+        low = std::max(low, vertex_weight);
+        sum += vertex_weight;
         for (int64_t j = i + 1; j < n; ++j) {
             if (graph.hasEdge(vertices[i], vertices[j]) == complement) {
                 nonedges.emplace_back(i, j);
@@ -255,7 +268,7 @@ NetworKit::count perfect_theta(
     }
     const auto Q = 16 * NTL::power_ZZ(n, 2);
     NTL::ZZ constant;
-    const auto objective = theta_objective(vertices, weight, nonedges, Q, constant);
+    const auto objective = theta_objective(vertices, w, nonedges, Q, constant);
     // A constant objective has no direction for the cut in (6.3.4).
     if (NTL::IsZero(objective)) {
         return NTL::conv<NetworKit::count>(constant / Q);
@@ -264,28 +277,32 @@ NetworKit::count perfect_theta(
         n, nonedges, objective, constant, Q, low, std::min(sum, NTL::to_ZZ(upper)));
 }
 
-// GLS (6.4). A retained vertex belongs to every remaining optimum. Removing
-// dispensable vertices preserves that fact, so the final set itself is optimal.
+/**
+ * GLS (6.4). A retained vertex belongs to every remaining optimum. Removing
+ * dispensable vertices preserves that fact, so the final set itself is optimal.
+ * @return A stable set of given optimum weight t in the graph or its complement.
+ */
 std::vector<NetworKit::node> stable_set(
     const NetworKit::Graph &graph, std::vector<NetworKit::node> vertices,
-    const std::vector<NetworKit::count> &weight, bool complement, NetworKit::count optimum) {
-    for (size_t i = vertices.size(); i > 0 && vertices.size() > 1; --i) {
+    const std::vector<NetworKit::count> &w, bool complement, NetworKit::count t) {
+    for (NetworKit::index i = vertices.size(); i > 0 && vertices.size() > 1; --i) {
         const auto u = vertices[i - 1];
         vertices.erase(vertices.begin() + i - 1);
-        if (perfect_theta(graph, vertices, weight, complement, optimum) < optimum) {
+        const auto s = perfect_theta(graph, vertices, w, complement, t);
+        if (s < t) {
             vertices.insert(vertices.begin() + i - 1, u);
         }
     }
     NetworKit::count total = 0;
     for (auto u : vertices) {
-        total += weight[u];
+        total += w[u];
         for (auto v : vertices) {
             if (u < v && graph.hasEdge(u, v) != complement) {
                 throw std::runtime_error("GLS found an unstable optimum");
             }
         }
     }
-    if (total != optimum) {
+    if (total != t) {
         throw std::runtime_error("GLS could not certify the optimum weight");
     }
     return vertices;
@@ -310,12 +327,9 @@ static std::vector<NetworKit::node> tight_facet(
         // is tight there by (3.2), since otherwise we could scale the average up.
         // Thus the maximum stable set weight for their sum is exactly t.
         std::vector<NetworKit::node> support;
-        for (auto u : active) {
-            if (hits[u]) {
-                support.push_back(u);
-            }
-        }
-        auto facet = stable_set(graph, support, hits, false, t);
+        std::ranges::copy_if(
+            active, std::back_inserter(support), [&](auto u) noexcept { return hits[u] != 0; });
+        auto facet = stable_set(graph, std::move(support), hits, false, t);
         std::vector<NetworKit::node> missed;
         std::ranges::set_difference(active, facet, std::back_inserter(missed));
         if (perfect_theta(graph, missed, unit, true, optimum) < optimum) {
@@ -332,14 +346,18 @@ static std::vector<NetworKit::node> tight_facet(
         // A missed row has dot product zero with the candidate, versus one
         // for every previous row. Equal row sums force coefficients to sum to
         // one in any linear combination, so at most |active| rows can arise.
-        witness = stable_set(graph, missed, unit, true, optimum);
+        witness = stable_set(graph, std::move(missed), unit, true, optimum);
     }
 }
 
-// Construct the dual of (2.6c) for the all-ones objective of (7.2.1).
-// Subtract a tight clique facet with multiplier 1. The residual optimum drops
-// exactly one since each maximum clique loses one vertex, and all other clique
-// sizes are integral. Overlap gives the multipliers of the facets -x_u <= 0.
+/**
+ * Construct the dual of (2.6c) on the complement for the all-ones objective of
+ * (7.2.1), recording row counts in coverage. Subtract a tight clique facet with
+ * multiplier 1. The residual optimum drops exactly one since each maximum clique
+ * loses one vertex, and all other clique sizes are integral. Overlap gives the
+ * multipliers of the facets -x_u <= 0.
+ * @return Maximal stable sets covering the vertices in exactly omega rows.
+ */
 std::vector<std::vector<NetworKit::node>> unit_dual(
     const NetworKit::Graph &graph, const std::vector<NetworKit::node> &vertices,
     const std::vector<NetworKit::count> &unit, NetworKit::count omega,
@@ -365,18 +383,22 @@ std::vector<std::vector<NetworKit::node>> unit_dual(
     return facets;
 }
 
-// GLS (7.1). Each clique multiplier is one, so each excess occurrence can
-// be removed outright. Preserve the row order for the choice of C_1 in (7.2.2).
+/**
+ * GLS (7.1). Remove excess occurrences from the cover and update coverage.
+ * Each clique multiplier is one, so each excess occurrence can be removed outright.
+ * Preserve the row order for the choice of C_1 in (7.2.2).
+ */
 void normalize_clique_cover(
     std::vector<std::vector<NetworKit::node>> &facets, std::vector<NetworKit::count> &coverage) {
     for (auto& facet : facets) {
-        std::erase_if(facet, [&](auto u) noexcept {
-            if (coverage[u] == 1) {
-                return false;
-            }
-            --coverage[u];
-            return true;
-        });
+        std::erase_if(
+            facet, [&](auto u) noexcept {
+                if (coverage[u] == 1) {
+                    return false;
+                }
+                --coverage[u];
+                return true;
+            });
     }
 }
 
@@ -394,9 +416,7 @@ static std::vector<std::vector<NetworKit::node>> clique_cover(
 void PerfectGraphVertexColoring::run() {
     hasRun = false;
     std::vector<NetworKit::node> remaining;
-    for (auto u : graph.nodeRange()) {
-        remaining.push_back(u);
-    }
+    std::ranges::copy(graph.nodeRange(), std::back_inserter(remaining));
     const auto bound = graph.upperNodeIdBound();
     std::vector<NetworKit::count> colors(bound), unit(bound, 1), hits(bound), coverage(bound);
     auto omega = perfect_theta(graph, remaining, unit, true);
@@ -417,9 +437,9 @@ void PerfectGraphVertexColoring::run() {
 void PerfectGraphVertexColoring::check() const {
     VertexColoring::check();
     assert(clique.size() == getMaximumColor());
-    for (size_t i = 0; i < clique.size(); ++i) {
+    for (NetworKit::index i = 0; i < clique.size(); ++i) {
         assert(graph.hasNode(clique[i]));
-        for (size_t j = 0; j < i; ++j) {
+        for (NetworKit::index j = 0; j < i; ++j) {
             assert(graph.hasEdge(clique[i], clique[j]));
         }
     }

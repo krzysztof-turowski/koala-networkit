@@ -1,42 +1,70 @@
-#include <gtest/gtest.h>
-#include <NTL/mat_ZZ.h>
-#include <ranges>
-
 #include <algorithm>
 #include <cstdint>
+#include <ranges>
 #include <vector>
 
-#include "cpp/coloring/details/PerfectGraphColoring.hpp"
+#include <NTL/mat_ZZ.h>
+#include <gtest/gtest.h>
+#include <networkit/graph/AdjListGraph.hpp>
+
+namespace Koala {
+
+// These tests exercise intermediate GLS certificates outside the public coloring API.
+NTL::vec_ZZ separating_vector(NTL::mat_ZZ &B);
+
+void update_theta_bounds(
+    const NTL::ZZ &value, const NTL::ZZ &unit, const NTL::ZZ &radius,
+    NTL::ZZ &low, NTL::ZZ &high);
+
+NTL::ZZ theta_volume_bound(const NTL::ZZ &best, const NTL::ZZ &denominator);
+
+NetworKit::count perfect_theta(
+    const NetworKit::Graph &graph, const std::vector<NetworKit::node> &vertices,
+    const std::vector<NetworKit::count> &w, bool complement, NetworKit::count upper);
+
+std::vector<NetworKit::node> stable_set(
+    const NetworKit::Graph &graph, std::vector<NetworKit::node> vertices,
+    const std::vector<NetworKit::count> &w, bool complement, NetworKit::count t);
+
+std::vector<std::vector<NetworKit::node>> unit_dual(
+    const NetworKit::Graph &graph, const std::vector<NetworKit::node> &vertices,
+    const std::vector<NetworKit::count> &unit, NetworKit::count omega,
+    std::vector<NetworKit::count> &hits, std::vector<NetworKit::count> &coverage);
+
+void normalize_clique_cover(
+    std::vector<std::vector<NetworKit::node>> &facets, std::vector<NetworKit::count> &coverage);
+
+} /* namespace Koala */
 
 TEST(PerfectGraphColoring, separation_at_the_semidefinite_boundary) {
     // Dividing by the trace gives the rational matrices for GLS (5.5).
     const auto scale = NTL::power2_ZZ(100);
     for (int delta : {-1, 0, 1}) {
-        NTL::mat_ZZ matrix(NTL::INIT_SIZE, 2, 2);
-        matrix[0][0] = matrix[1][1] = scale;
-        matrix[0][1] = matrix[1][0] = scale + delta;
-        auto work = matrix;
+        NTL::mat_ZZ B(NTL::INIT_SIZE, 2, 2);
+        B[0][0] = B[1][1] = scale;
+        B[0][1] = B[1][0] = scale + delta;
+        auto work = B;
         work[1][0] = 0;  // Separation stores only the upper triangle.
-        const auto v = Koala::separating_vector(work);
+        const auto d = Koala::separating_vector(work);
         if (delta <= 0) {
-            EXPECT_EQ(v.length(), 0);
+            EXPECT_EQ(d.length(), 0);
         } else {
-            ASSERT_EQ(v.length(), 2);
-            EXPECT_LT(v * (matrix * v), 0);
+            ASSERT_EQ(d.length(), 2);
+            EXPECT_LT(d * (B * d), 0);
         }
     }
 
     // A zero pivot with a nonzero row gives equality at the center in (5.7).
-    NTL::mat_ZZ matrix(NTL::INIT_SIZE, 2, 2);
-    matrix[0][1] = matrix[1][0] = matrix[1][1] = 1;
-    auto work = matrix;
+    NTL::mat_ZZ B(NTL::INIT_SIZE, 2, 2);
+    B[0][1] = B[1][0] = B[1][1] = 1;
+    auto work = B;
     work[1][0] = 0;
-    const auto v = Koala::separating_vector(work);
-    ASSERT_EQ(v.length(), 2);
-    EXPECT_FALSE(NTL::IsZero(v));
-    EXPECT_EQ(v * (matrix * v), 0);
-    matrix[0][0] = 1;
-    EXPECT_GT(v * (matrix * v), 0);
+    const auto d = Koala::separating_vector(work);
+    ASSERT_EQ(d.length(), 2);
+    EXPECT_FALSE(NTL::IsZero(d));
+    EXPECT_EQ(d * (B * d), 0);
+    B[0][0] = 1;
+    EXPECT_GT(d * (B * d), 0);
 }
 
 TEST(PerfectGraphColoring, integer_certificates_at_rounding_boundaries) {
@@ -67,10 +95,10 @@ static NetworKit::count maximum_weight(
     for (uint32_t mask = 1; mask < (1u << vertices.size()); ++mask) {
         NetworKit::count weight = 0;
         bool valid = true;
-        for (size_t i = 0; i < vertices.size(); ++i) {
+        for (NetworKit::index i = 0; i < vertices.size(); ++i) {
             if (mask & (1u << i)) {
                 weight += weights[vertices[i]];
-                for (size_t j = 0; j < i; ++j) {
+                for (NetworKit::index j = 0; j < i; ++j) {
                     if ((mask & (1u << j)) && graph.hasEdge(vertices[i], vertices[j]) != clique) {
                         valid = false;
                     }
@@ -149,19 +177,20 @@ TEST(PerfectGraphColoring, weighted_theta_deletions_and_all_dual_rows) {
             }
         }
         for (bool complement : {false, true}) {
-            const auto optimum = maximum_weight(graph, vertices, weights, complement);
-            EXPECT_EQ(Koala::perfect_theta(graph, vertices, weights, complement), optimum);
+            const auto t = maximum_weight(graph, vertices, weights, complement);
+            EXPECT_EQ(
+                Koala::perfect_theta(graph, vertices, weights, complement, NetworKit::none), t);
             // GLS (6.4) tests deletions in reverse order. A retained vertex
             // must belong to every optimum of the current induced subgraph.
             auto expected = vertices;
             for (auto u : std::views::reverse(vertices)) {
                 auto trial = expected;
                 std::erase(trial, u);
-                if (maximum_weight(graph, trial, weights, complement) == optimum) {
+                if (maximum_weight(graph, trial, weights, complement) == t) {
                     expected = trial;
                 }
             }
-            EXPECT_EQ(Koala::stable_set(graph, vertices, weights, complement, optimum), expected);
+            EXPECT_EQ(Koala::stable_set(graph, vertices, weights, complement, t), expected);
         }
         check_unit_dual(graph, vertices);
     }

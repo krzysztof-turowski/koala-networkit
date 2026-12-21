@@ -1,8 +1,6 @@
-#include <bit>
-#include <gtest/gtest.h>
-
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <list>
 #include <set>
@@ -11,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include <gtest/gtest.h>
 #include <networkit/auxiliary/Random.hpp>
 
 #include "coloring/ChordalVertexColoring.hpp"
@@ -23,71 +22,12 @@
 #include "recognition/CographRecognition.hpp"
 #include "test/helpers.hpp"
 
+/** A simple undirected graph and its expected number of colors. */
 struct VertexColoringParameters {
     int N;
     std::list<std::pair<int, int>> E;
     int colors;
 };
-
-class RandomSequentialVertexColoringTest : public testing::TestWithParam<VertexColoringParameters> {
-};
-
-class LargestFirstVertexColoringTest : public testing::TestWithParam<VertexColoringParameters> {};
-
-class SmallestLastVertexColoringTest : public testing::TestWithParam<VertexColoringParameters> {};
-
-class SaturatedLargestFirstVertexColoringTest
-    : public testing::TestWithParam<VertexColoringParameters> {};
-
-class GreedyIndependentSetVertexColoringTest
-    : public testing::TestWithParam<VertexColoringParameters> {};
-
-class BrownEnumerationVertexColoringTest : public testing::TestWithParam<VertexColoringParameters> {
-};
-
-class ChristofidesEnumerationVertexColoringTest
-    : public testing::TestWithParam<VertexColoringParameters> {};
-
-class BrelazEnumerationVertexColoringTest
-    : public testing::TestWithParam<VertexColoringParameters> {};
-
-class KormanEnumerationVertexColoringTest
-    : public testing::TestWithParam<VertexColoringParameters> {};
-
-class CographVertexColoringTest : public testing::TestWithParam<VertexColoringParameters> {};
-
-class PerfectGraphVertexColoringTest : public testing::TestWithParam<VertexColoringParameters> {};
-
-auto test_set_exact = testing::Values(
-    VertexColoringParameters{4, {{0, 1}, {0, 2}, {1, 3}, {2, 3}}, 2},
-    VertexColoringParameters{6, {{0, 1}, {0, 2}, {1, 2}, {0, 3}, {3, 4}, {1, 5}, {4, 5}}, 3},
-    VertexColoringParameters{
-        10,
-        {{0, 2}, {0, 3}, {0, 4}, {0, 5}, {1, 2}, {1, 3}, {1, 4}, {1, 5}, {2, 6}, {2, 8}, {3, 4},
-         {3, 6}, {4, 6}, {5, 6}, {5, 7}, {5, 9}, {7, 8}, {7, 9}, {8, 9}},
-        3},
-    VertexColoringParameters{
-        8,
-        {{0, 1}, {0, 2}, {0, 4}, {0, 6}, {1, 2}, {1, 3}, {1, 7}, {2, 3}, {2, 4}, {3, 5}, {3, 7},
-         {4, 5}, {4, 6}, {5, 6}, {5, 7}, {6, 7}},
-        4},
-    VertexColoringParameters{
-        8,
-        {{0, 1}, {0, 2}, {0, 4}, {0, 6}, {1, 3}, {1, 5}, {1, 7}, {2, 3}, {2, 4}, {2, 5}, {2, 6},
-         {3, 4}, {3, 5}, {3, 7}, {4, 6}, {4, 7}, {5, 6}, {5, 7}, {6, 7}},
-        4},
-    VertexColoringParameters{
-        10,
-        {{0, 1}, {0, 2}, {0, 3}, {0, 5}, {0, 6}, {0, 7}, {1, 2}, {1, 3}, {1, 4}, {1, 6}, {1, 7},
-         {2, 3}, {2, 4}, {2, 5}, {2, 7}, {3, 4}, {3, 5}, {3, 6}, {4, 5}, {4, 7}, {4, 8}, {4, 9},
-         {5, 6}, {5, 8}, {5, 9}, {6, 7}, {6, 8}, {6, 9}, {7, 8}, {7, 9}, {8, 9}},
-        5},
-    VertexColoringParameters{4, {{0, 2}, {1, 3}, {2, 3}}, 2},
-    VertexColoringParameters{
-        9,
-        {{0, 4}, {0, 5}, {0, 6}, {0, 8}, {1, 5}, {1, 6}, {1, 7}, {1, 8}, {2, 6}, {3, 7}, {3, 8},
-         {4, 5}, {4, 7}, {4, 8}, {5, 7}, {5, 8}, {6, 7}, {7, 8}},
-        4});
 
 static void verify_coloring(
     const NetworKit::Graph &G, const Koala::VertexColoring &algorithm,
@@ -109,10 +49,13 @@ static void verify_coloring(
     algorithm.check();
 }
 
+class RandomSequentialVertexColoringTest
+    : public testing::TestWithParam<VertexColoringParameters> {};
+
 TEST_P(RandomSequentialVertexColoringTest, test) {
-    VertexColoringParameters const& parameters = GetParam();
-    NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
-    auto algorithm = Koala::RandomSequentialVertexColoring(G);
+    const auto& parameters = GetParam();
+    auto G = build_graph(parameters.N, parameters.E, false);
+    Koala::RandomSequentialVertexColoring algorithm(G);
     algorithm.run();
     verify_coloring(G, algorithm, parameters.colors);
 }
@@ -121,10 +64,13 @@ INSTANTIATE_TEST_SUITE_P(
     test_example, RandomSequentialVertexColoringTest,
     testing::Values(VertexColoringParameters{4, {{0, 1}, {0, 2}, {1, 3}, {2, 3}}, 2}));
 
+class LargestFirstVertexColoringTest
+    : public testing::TestWithParam<VertexColoringParameters> {};
+
 TEST_P(LargestFirstVertexColoringTest, test) {
-    VertexColoringParameters const& parameters = GetParam();
-    NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
-    auto algorithm = Koala::LargestFirstVertexColoring(G);
+    const auto& parameters = GetParam();
+    auto G = build_graph(parameters.N, parameters.E, false);
+    Koala::LargestFirstVertexColoring algorithm(G);
     algorithm.run();
     verify_coloring(G, algorithm, parameters.colors);
 }
@@ -160,10 +106,13 @@ INSTANTIATE_TEST_SUITE_P(
              {5, 8}, {5, 9}, {6, 9}, {7, 9}, {8, 9}},
             5}));
 
+class SmallestLastVertexColoringTest
+    : public testing::TestWithParam<VertexColoringParameters> {};
+
 TEST_P(SmallestLastVertexColoringTest, test) {
-    VertexColoringParameters const& parameters = GetParam();
-    NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
-    auto algorithm = Koala::SmallestLastVertexColoring(G);
+    const auto& parameters = GetParam();
+    auto G = build_graph(parameters.N, parameters.E, false);
+    Koala::SmallestLastVertexColoring algorithm(G);
     algorithm.run();
     verify_coloring(G, algorithm, parameters.colors);
 }
@@ -205,10 +154,13 @@ INSTANTIATE_TEST_SUITE_P(
              {5, 8}, {5, 9}, {6, 9}, {7, 9}, {8, 9}},
             5}));
 
+class SaturatedLargestFirstVertexColoringTest
+    : public testing::TestWithParam<VertexColoringParameters> {};
+
 TEST_P(SaturatedLargestFirstVertexColoringTest, test) {
-    VertexColoringParameters const& parameters = GetParam();
-    NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
-    auto algorithm = Koala::SaturatedLargestFirstVertexColoring(G);
+    const auto& parameters = GetParam();
+    auto G = build_graph(parameters.N, parameters.E, false);
+    Koala::SaturatedLargestFirstVertexColoring algorithm(G);
     algorithm.run();
     verify_coloring(G, algorithm, parameters.colors);
 }
@@ -239,10 +191,13 @@ INSTANTIATE_TEST_SUITE_P(
              {5, 8}, {5, 9}, {6, 9}, {7, 9}, {8, 9}},
             5}));
 
+class GreedyIndependentSetVertexColoringTest
+    : public testing::TestWithParam<VertexColoringParameters> {};
+
 TEST_P(GreedyIndependentSetVertexColoringTest, test) {
-    VertexColoringParameters const& parameters = GetParam();
-    NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
-    auto algorithm = Koala::GreedyIndependentSetVertexColoring(G);
+    const auto& parameters = GetParam();
+    auto G = build_graph(parameters.N, parameters.E, false);
+    Koala::GreedyIndependentSetVertexColoring algorithm(G);
     algorithm.run();
     verify_coloring(G, algorithm, parameters.colors);
 }
@@ -258,50 +213,96 @@ INSTANTIATE_TEST_SUITE_P(
              {5, 8}, {5, 9}, {6, 9}, {7, 9}, {8, 9}},
             5}));
 
+const auto test_set_exact = testing::Values(
+    VertexColoringParameters{4, {{0, 1}, {0, 2}, {1, 3}, {2, 3}}, 2},
+    VertexColoringParameters{6, {{0, 1}, {0, 2}, {1, 2}, {0, 3}, {3, 4}, {1, 5}, {4, 5}}, 3},
+    VertexColoringParameters{
+        10,
+        {{0, 2}, {0, 3}, {0, 4}, {0, 5}, {1, 2}, {1, 3}, {1, 4}, {1, 5}, {2, 6}, {2, 8}, {3, 4},
+         {3, 6}, {4, 6}, {5, 6}, {5, 7}, {5, 9}, {7, 8}, {7, 9}, {8, 9}},
+        3},
+    VertexColoringParameters{
+        8,
+        {{0, 1}, {0, 2}, {0, 4}, {0, 6}, {1, 2}, {1, 3}, {1, 7}, {2, 3}, {2, 4}, {3, 5}, {3, 7},
+         {4, 5}, {4, 6}, {5, 6}, {5, 7}, {6, 7}},
+        4},
+    VertexColoringParameters{
+        8,
+        {{0, 1}, {0, 2}, {0, 4}, {0, 6}, {1, 3}, {1, 5}, {1, 7}, {2, 3}, {2, 4}, {2, 5}, {2, 6},
+         {3, 4}, {3, 5}, {3, 7}, {4, 6}, {4, 7}, {5, 6}, {5, 7}, {6, 7}},
+        4},
+    VertexColoringParameters{
+        10,
+        {{0, 1}, {0, 2}, {0, 3}, {0, 5}, {0, 6}, {0, 7}, {1, 2}, {1, 3}, {1, 4}, {1, 6}, {1, 7},
+         {2, 3}, {2, 4}, {2, 5}, {2, 7}, {3, 4}, {3, 5}, {3, 6}, {4, 5}, {4, 7}, {4, 8}, {4, 9},
+         {5, 6}, {5, 8}, {5, 9}, {6, 7}, {6, 8}, {6, 9}, {7, 8}, {7, 9}, {8, 9}},
+        5},
+    VertexColoringParameters{4, {{0, 2}, {1, 3}, {2, 3}}, 2},
+    VertexColoringParameters{
+        9,
+        {{0, 4}, {0, 5}, {0, 6}, {0, 8}, {1, 5}, {1, 6}, {1, 7}, {1, 8}, {2, 6}, {3, 7}, {3, 8},
+         {4, 5}, {4, 7}, {4, 8}, {5, 7}, {5, 8}, {6, 7}, {7, 8}},
+        4});
+
+class BrownEnumerationVertexColoringTest
+    : public testing::TestWithParam<VertexColoringParameters> {};
+
 TEST_P(BrownEnumerationVertexColoringTest, test) {
-    VertexColoringParameters const& parameters = GetParam();
-    NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
-    auto algorithm = Koala::BrownEnumerationVertexColoring(G);
+    const auto& parameters = GetParam();
+    auto G = build_graph(parameters.N, parameters.E, false);
+    Koala::BrownEnumerationVertexColoring algorithm(G);
     algorithm.run();
     verify_coloring(G, algorithm, parameters.colors);
 }
 
 INSTANTIATE_TEST_SUITE_P(test_example, BrownEnumerationVertexColoringTest, test_set_exact);
 
+class ChristofidesEnumerationVertexColoringTest
+    : public testing::TestWithParam<VertexColoringParameters> {};
+
 TEST_P(ChristofidesEnumerationVertexColoringTest, test) {
-    VertexColoringParameters const& parameters = GetParam();
-    NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
-    auto algorithm = Koala::ChristofidesEnumerationVertexColoring(G);
+    const auto& parameters = GetParam();
+    auto G = build_graph(parameters.N, parameters.E, false);
+    Koala::ChristofidesEnumerationVertexColoring algorithm(G);
     algorithm.run();
     verify_coloring(G, algorithm, parameters.colors);
 }
 
 INSTANTIATE_TEST_SUITE_P(test_example, ChristofidesEnumerationVertexColoringTest, test_set_exact);
 
+class BrelazEnumerationVertexColoringTest
+    : public testing::TestWithParam<VertexColoringParameters> {};
+
 TEST_P(BrelazEnumerationVertexColoringTest, test) {
-    VertexColoringParameters const& parameters = GetParam();
-    NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
-    auto algorithm = Koala::BrelazEnumerationVertexColoring(G);
+    const auto& parameters = GetParam();
+    auto G = build_graph(parameters.N, parameters.E, false);
+    Koala::BrelazEnumerationVertexColoring algorithm(G);
     algorithm.run();
     verify_coloring(G, algorithm, parameters.colors);
 }
 
 INSTANTIATE_TEST_SUITE_P(test_example, BrelazEnumerationVertexColoringTest, test_set_exact);
 
+class KormanEnumerationVertexColoringTest
+    : public testing::TestWithParam<VertexColoringParameters> {};
+
 TEST_P(KormanEnumerationVertexColoringTest, test) {
-    VertexColoringParameters const& parameters = GetParam();
-    NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
-    auto algorithm = Koala::KormanEnumerationVertexColoring(G);
+    const auto& parameters = GetParam();
+    auto G = build_graph(parameters.N, parameters.E, false);
+    Koala::KormanEnumerationVertexColoring algorithm(G);
     algorithm.run();
     verify_coloring(G, algorithm, parameters.colors);
 }
 
 INSTANTIATE_TEST_SUITE_P(test_example, KormanEnumerationVertexColoringTest, test_set_exact);
 
+class PerfectGraphVertexColoringTest
+    : public testing::TestWithParam<VertexColoringParameters> {};
+
 TEST_P(PerfectGraphVertexColoringTest, test) {
-    VertexColoringParameters const& parameters = GetParam();
-    NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
-    auto algorithm = Koala::PerfectGraphVertexColoring(G);
+    const auto& parameters = GetParam();
+    auto G = build_graph(parameters.N, parameters.E, false);
+    Koala::PerfectGraphVertexColoring algorithm(G);
     for (int i = 0; i < 2; ++i) {
         algorithm.run();
         EXPECT_EQ(G.numberOfNodes(), parameters.N);
@@ -317,13 +318,16 @@ INSTANTIATE_TEST_SUITE_P(
         VertexColoringParameters{
             6, {{0, 1}, {0, 2}, {1, 2}, {0, 3}, {1, 4}, {2, 5}, {3, 4}, {3, 5}, {4, 5}}, 3}));
 
+class CographVertexColoringTest
+    : public testing::TestWithParam<VertexColoringParameters> {};
+
 TEST_P(CographVertexColoringTest, test) {
-    VertexColoringParameters const& parameters = GetParam();
-    NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
-    auto recognition = Koala::HabibPaulCographRecognition(G);
+    const auto& parameters = GetParam();
+    auto G = build_graph(parameters.N, parameters.E, false);
+    Koala::HabibPaulCographRecognition recognition(G);
     recognition.run();
     EXPECT_TRUE(recognition.isCograph());
-    auto algorithm = Koala::CographVertexColoring(G, recognition.getCotree());
+    Koala::CographVertexColoring algorithm(G, recognition.getCotree());
     algorithm.run();
     verify_coloring(G, algorithm, parameters.colors);
 }
@@ -334,9 +338,9 @@ TEST(CographVertexColoring, colors_only_leaves_under_the_selected_root) {
     G.removeNode(2);
     G.addEdge(1, 3);
     Koala::Cotree tree;
-    auto root = tree.addOperation(NetworKit::none, Koala::NodeType::UNION_NODE);
+    const auto root = tree.addOperation(NetworKit::none, Koala::NodeType::UNION_NODE);
     tree.addLeaf(root, 4);
-    auto join = tree.addOperation(root, Koala::NodeType::JOIN_NODE);
+    const auto join = tree.addOperation(root, Koala::NodeType::JOIN_NODE);
     tree.addLeaf(join, 1);
     tree.addLeaf(join, 3);
     tree.setRoot(join);
@@ -358,15 +362,16 @@ INSTANTIATE_TEST_SUITE_P(
         VertexColoringParameters{
             6, {{0, 2}, {0, 3}, {0, 4}, {0, 1}, {5, 1}, {5, 2}, {5, 3}, {5, 4}}, 2}));
 
-class ChordalVertexColoringTest : public testing::TestWithParam<VertexColoringParameters> {};
+class ChordalVertexColoringTest
+    : public testing::TestWithParam<VertexColoringParameters> {};
 
 TEST_P(ChordalVertexColoringTest, test) {
-    VertexColoringParameters const& parameters = GetParam();
-    NetworKit::Graph G = build_graph(parameters.N, parameters.E, false);
-    auto recognition = Koala::MaximumCardinalitySearchChordalGraphRecognition(G);
+    const auto& parameters = GetParam();
+    auto G = build_graph(parameters.N, parameters.E, false);
+    Koala::MaximumCardinalitySearchChordalGraphRecognition recognition(G);
     recognition.run();
     EXPECT_TRUE(recognition.isChordal());
-    auto algorithm = Koala::ChordalVertexColoring(G, recognition.getPEO());
+    Koala::ChordalVertexColoring algorithm(G, recognition.getPEO());
     algorithm.run();
     verify_coloring(G, algorithm, parameters.colors);
 }
@@ -497,16 +502,17 @@ TEST(VertexColoring, random_sequential_respects_seed) {
     auto G = build_graph(5, {{0, 1}, {1, 2}, {2, 3}, {3, 4}}, false);
     Koala::RandomSequentialVertexColoring algorithm(G);
     std::vector<NetworKit::node> order;
-    Aux::Random::setSeed(1234, false);
+    constexpr uint64_t seed = 1234;
+    Aux::Random::setSeed(seed, false);
     G.forNodesInRandomOrder([&](auto u) { order.push_back(u); });
     const auto expected = Koala::first_fit(G, order);
-    Aux::Random::setSeed(1234, false);
+    Aux::Random::setSeed(seed, false);
     algorithm.run();
     const auto first = algorithm.getColoring();
     for (auto u : G.nodeRange()) {
         EXPECT_EQ(first.at(u), expected[u]);
     }
-    Aux::Random::setSeed(1234, false);
+    Aux::Random::setSeed(seed, false);
     algorithm.run();
     EXPECT_EQ(first, algorithm.getColoring());
 }
@@ -522,7 +528,7 @@ TEST(VertexColoring, feasible_colors_after_rewind) {
         void verify() {
             order = {0, 1, 2, 3, 4};
             initialize(order.size());
-            for (size_t i = 0; i < order.size(); ++i) {
+            for (NetworKit::index i = 0; i < order.size(); ++i) {
                 ASSERT_TRUE(assign(1));
             }
             EXPECT_EQ(colors, (std::vector<NetworKit::count>{1, 1, 1, 2, 3}));
@@ -533,7 +539,7 @@ TEST(VertexColoring, feasible_colors_after_rewind) {
             ASSERT_TRUE(advance(1));
             EXPECT_EQ(depth, 2u);
             EXPECT_EQ(colors, (std::vector<NetworKit::count>{1, 2, 0, 0, 0}));
-            for (size_t i = depth; i < order.size(); ++i) {
+            for (NetworKit::index i = depth; i < order.size(); ++i) {
                 ASSERT_TRUE(assign(1));
             }
             EXPECT_FALSE(advance(1));
@@ -545,8 +551,8 @@ TEST(VertexColoring, feasible_colors_after_rewind) {
 
         bool backwards() override {
             rewinds.push_back(depth);
-            for (size_t i = 0; i < order.size(); ++i) {
-                EXPECT_EQ(colors[order[i]] != 0, i < depth);
+            for (NetworKit::index i = 0; i < order.size(); ++i) {
+                EXPECT_EQ(colors[order[i]] != Koala::UNCOLORED, i < depth);
             }
             return EnumerationVertexColoring::backwards();
         }
@@ -644,15 +650,15 @@ TEST(VertexColoring, enumeration_restarts_after_backtracking) {
         }
 
      private:
-        size_t start = 0;
+        NetworKit::index start = 0;
 
         bool backwards() override {
             // Every candidate has the same palette. Count distinct prohibited
             // colors from the prefix independently of the ordering buckets.
-            for (size_t i = start; i <= depth; ++i) {
+            for (NetworKit::index i = start; i <= depth; ++i) {
                 auto prohibited = [&](auto u) {
                     std::set<NetworKit::count> used;
-                    for (size_t j = 0; j < i; ++j) {
+                    for (NetworKit::index j = 0; j < i; ++j) {
                         if (graph.hasEdge(u, order[j])) {
                             used.insert(colors[order[j]]);
                         }
@@ -660,7 +666,7 @@ TEST(VertexColoring, enumeration_restarts_after_backtracking) {
                     return used.size();
                 };
                 const auto selected = prohibited(order[i]);
-                for (size_t j = i + 1; j < order.size(); ++j) {
+                for (NetworKit::index j = i + 1; j < order.size(); ++j) {
                     EXPECT_GE(selected, prohibited(order[j]));
                 }
             }
@@ -703,12 +709,13 @@ TEST(VertexColoring, enumeration_restarts_after_backtracking) {
 }
 
 TEST(VertexColoring, exact_on_all_graphs_through_six_vertices) {
-    for (uint32_t n = 0; n <= 6; ++n) {
+    constexpr uint32_t max_vertices = 6;
+    for (uint32_t n = 0; n <= max_vertices; ++n) {
         const auto limit = 1u << ((n * n - n) / 2);
         for (uint32_t mask = 0; mask < limit; ++mask) {
             SCOPED_TRACE(testing::Message() << "n=" << n << " mask=" << mask);
             NetworKit::Graph G(n);
-            std::array<uint32_t, 6> neighbors{};
+            std::array<uint32_t, max_vertices> neighbors{};
             uint32_t bit = 1;
             for (uint32_t u = 0; u < n; ++u) {
                 for (uint32_t v = 0; v < u; ++v, bit <<= 1) {
@@ -721,7 +728,7 @@ TEST(VertexColoring, exact_on_all_graphs_through_six_vertices) {
             }
 
             // Partition each subset into independent sets, independently of vertex order.
-            std::array<uint32_t, 64> optimum{};
+            std::array<uint32_t, 1u << max_vertices> optimum{};
             for (uint32_t s = 1; s < (1u << n); ++s) {
                 optimum[s] = n;
                 for (auto t = s; t; t = (t - 1) & s) {

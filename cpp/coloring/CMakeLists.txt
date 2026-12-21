@@ -3,6 +3,6 @@ koala_add_module(coloring
     GreedyVertexColoring.cpp
     EnumerationVertexColoring.cpp
     CographVertexColoring.cpp
-    PerfectGraphVertexColoring.cpp
+    PerfectGraphColoring.cpp
     ChordalVertexColoring.cpp
 )

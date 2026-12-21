@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <cassert>
+#include <map>
 #include <stdexcept>
+#include <vector>
 
 namespace Koala {
 
@@ -46,13 +48,13 @@ void VertexColoring::check() const {
     std::vector<NetworKit::count> colors(graph.upperNodeIdBound());
     assert(maximum <= graph.numberOfNodes());
     std::vector<bool> used(maximum + 1);
-    for (auto [u, color] : coloring) {
+    for (const auto& [u, color] : coloring) {
         assert(graph.hasNode(u));
         assert(color > 0 && color <= maximum);
         used[color] = true;
         colors[u] = color;
     }
-    assert(std::find(used.begin() + 1, used.end(), false) == used.end());
+    assert(std::all_of(used.begin() + 1, used.end(), [](bool present) { return present; }));
     for (auto [u, v] : graph.edgeRange()) {
         assert(colors[u] != colors[v]);
     }
