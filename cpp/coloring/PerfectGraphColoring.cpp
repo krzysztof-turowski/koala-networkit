@@ -21,9 +21,12 @@
 namespace Koala {
 
 /**
- * Find a separating direction for a symmetric matrix stored in the upper triangle.
- * Elimination overwrites that triangle. The lower triangle must be zero.
- * @return The vector d from GLS (5.5), or an empty vector for a positive semidefinite B.
+ * Find the separating vector of Grötschel, Lovász and Schrijver (GLS), procedure (5.5).
+ *
+ * @param B Upper triangle of a symmetric matrix, overwritten by elimination.
+ *          Entries below the diagonal must be zero.
+ * @return An empty vector if the matrix is positive semidefinite, otherwise a nonzero
+ *         vector \f$d\f$ with \f$d^T B d \leq 0\f$ for the original symmetric matrix.
  */
 NTL::vec_ZZ separating_vector(NTL::mat_ZZ &B) {
     // Symmetric fraction-free elimination computes the successive principal minors.
@@ -180,9 +183,16 @@ static void cut_ellipsoid(
 
 /**
  * Tighten the integral theta bounds using a feasible center and its support radius.
- * The ellipsoid still contains a maximizer of the rounded objective, so its support
- * gives an upper bound. Allow 1/16 for coefficient error and one numerator unit for
- * the truncated support radius.
+ *
+ * The ellipsoid contains a maximizer of the rounded objective. Its support gives an
+ * upper bound after allowing \f$1/16\f$ for coefficient error and one numerator unit
+ * for truncation of the radius.
+ *
+ * @param value  Objective numerator at the center.
+ * @param unit   Common positive denominator of the objective and radius.
+ * @param radius Support radius numerator rounded down.
+ * @param low    Lower bound to raise if the center improves it.
+ * @param high   Upper bound to lower if the support improves it.
  */
 void update_theta_bounds(
     const NTL::ZZ &value, const NTL::ZZ &unit, const NTL::ZZ &radius,
@@ -192,10 +202,12 @@ void update_theta_bounds(
 }
 
 /**
- * GLS (6.3.5). Only after the full cut budget does the volume argument guarantee
- * a gap of at most 1/8 for the best feasible center. Adding the coefficient
- * error gives an upper bound of best/denominator + 3/16 on the integral optimum.
- * @return The integral upper bound after exhausting the ellipsoid cut budget.
+ * Bound the integral optimum after exhausting the ellipsoid cut budget in GLS (6.3.5).
+ *
+ * @param best        Numerator of the best feasible objective value.
+ * @param denominator Its positive denominator.
+ * @return The integral upper bound allowing \f$1/8\f$ for the remaining optimality gap
+ *         and \f$1/16\f$ for coefficient error.
  */
 NTL::ZZ theta_volume_bound(const NTL::ZZ &best, const NTL::ZZ &denominator) {
     return (best + 3 * denominator / 16) / denominator;
@@ -239,10 +251,14 @@ static NetworKit::count maximize_theta(
 }
 
 /**
- * The weights w must be positive on vertices. A known upper bound can be supplied
- * when testing whether a vertex is dispensable in (6.4). NetworKit::none indicates
- * no prior bound.
- * @return Weighted theta of the induced perfect graph or its complement.
+ * Compute the weighted Lovász theta number of an induced perfect graph or its complement.
+ *
+ * @param graph      Input perfect graph.
+ * @param vertices   Vertices inducing the subgraph.
+ * @param w          Weights indexed by vertex ID, positive on the supplied vertices.
+ * @param complement Use the complement of the induced graph if true.
+ * @param upper      Known upper bound for deletion tests in (6.4), or NetworKit::none.
+ * @return The integral theta value, equal to the maximum stable set weight.
  */
 NetworKit::count perfect_theta(
     const NetworKit::Graph &graph, const std::vector<NetworKit::node> &vertices,
@@ -278,9 +294,17 @@ NetworKit::count perfect_theta(
 }
 
 /**
- * GLS (6.4). A retained vertex belongs to every remaining optimum. Removing
- * dispensable vertices preserves that fact, so the final set itself is optimal.
- * @return A stable set of given optimum weight t in the graph or its complement.
+ * Recover a maximum-weight stable set by vertex deletion as in GLS (6.4).
+ *
+ * A retained vertex belongs to every remaining optimum. Removing dispensable vertices
+ * preserves that fact, so the final set itself is optimal.
+ *
+ * @param graph      Input perfect graph.
+ * @param vertices   Vertices to test for deletion in reverse order.
+ * @param w          Weights indexed by vertex ID, positive on the supplied vertices.
+ * @param complement Use the complement of the induced graph if true.
+ * @param t          Known maximum stable set weight in the chosen graph.
+ * @return A stable set of weight t in the original order of the supplied vertices.
  */
 std::vector<NetworKit::node> stable_set(
     const NetworKit::Graph &graph, std::vector<NetworKit::node> vertices,
@@ -351,12 +375,19 @@ static std::vector<NetworKit::node> tight_facet(
 }
 
 /**
- * Construct the dual of (2.6c) on the complement for the all-ones objective of
- * (7.2.1), recording row counts in coverage. Subtract a tight clique facet with
- * multiplier 1. The residual optimum drops exactly one since each maximum clique
- * loses one vertex, and all other clique sizes are integral. Overlap gives the
- * multipliers of the facets -x_u <= 0.
- * @return Maximal stable sets covering the vertices in exactly omega rows.
+ * Construct the dual of GLS (2.6c) on the complement for the unit objective of (7.2.1).
+ *
+ * Each tight clique facet has multiplier one. Subtracting it lowers the residual optimum
+ * by one because each maximum clique loses one vertex and all clique sizes are integral.
+ * Excess coverage gives the multipliers of the coordinate facets \f$-x_u \leq 0\f$.
+ *
+ * @param graph    Input perfect graph.
+ * @param vertices Vertices of the current induced subgraph in increasing ID order.
+ * @param unit     Vertex weights equal to one on the subgraph.
+ * @param omega    Clique number \f$\omega\f$ of the subgraph.
+ * @param hits     Workspace indexed by vertex ID for counting witness occurrences.
+ * @param coverage Output number of rows containing each supplied vertex, indexed by ID.
+ * @return A cover by \f$\omega\f$ maximal stable sets of the subgraph.
  */
 std::vector<std::vector<NetworKit::node>> unit_dual(
     const NetworKit::Graph &graph, const std::vector<NetworKit::node> &vertices,
@@ -384,9 +415,10 @@ std::vector<std::vector<NetworKit::node>> unit_dual(
 }
 
 /**
- * GLS (7.1). Remove excess occurrences from the cover and update coverage.
- * Each clique multiplier is one, so each excess occurrence can be removed outright.
- * Preserve the row order for the choice of C_1 in (7.2.2).
+ * Remove excess occurrences from a unit-multiplier cover to satisfy GLS (7.1).
+ *
+ * @param facets   Cover rows to trim in order, preserving the choice of \f$C_1\f$ in (7.2.2).
+ * @param coverage Row counts indexed by vertex ID, reduced to one for each covered vertex.
  */
 void normalize_clique_cover(
     std::vector<std::vector<NetworKit::node>> &facets, std::vector<NetworKit::count> &coverage) {

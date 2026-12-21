@@ -17,11 +17,11 @@
 #include <utility>
 #include <vector>
 
-#include "details/ColoringOrder.hpp"
+#include "coloring/ColoringOrder.hpp"
 
 namespace Koala {
 
-// Kubale–Jackowski §2. The initial strict bound admits the first complete coloring.
+// The initial strict bound admits the first complete coloring.
 void EnumerationVertexColoring::initialize(NetworKit::count upper_bound) {
     depth = 0;
     ub = upper_bound + 1;
@@ -42,7 +42,7 @@ void EnumerationVertexColoring::enumerate(NetworKit::count lower_bound) {
     } while (advance(lower_bound));
 }
 
-// §3.1.1. FC is implicit. Cache just its second element for BACKWARDS.
+// FC is implicit. Cache just its second element for BACKWARDS.
 // On resumption the first element is already known and the prefix is unchanged.
 bool EnumerationVertexColoring::assign(NetworKit::count first) {
     const auto u = order[depth];
@@ -136,7 +136,7 @@ static std::vector<NetworKit::index> inverse_order(
     return rank;
 }
 
-// §3.2. Row i contains the endpoints of increasing paths from i.
+// Row i contains the endpoints of increasing paths from i.
 // Process in reverse order so each successor row is already complete.
 static std::vector<std::vector<bool>> increasing_path_closure(
     const NetworKit::Graph &graph, const std::vector<NetworKit::node> &order) {
@@ -240,8 +240,8 @@ bool BrelazEnumerationVertexColoring::backwards() {
     return false;
 }
 
-// §3.3, Peemöller's correction. For each prohibited color add only its
-// earliest adjacent predecessor, excluding the fixed initial clique.
+// Peemöller's correction. Choose the earliest adjacent predecessor of each
+// prohibited color before excluding representatives in the fixed clique.
 void BrelazEnumerationVertexColoring::add_representatives(NetworKit::index i) {
     graph.forNeighborsOf(
         order[i], [&](NetworKit::node v) {
@@ -266,7 +266,7 @@ void KormanEnumerationVertexColoring::run() {
     initialize(order.size());
     ColoringBuckets remaining(graph);
     std::vector<std::unordered_set<NetworKit::count>> adjacent(graph.upperNodeIdBound());
-    // §3.4. Every candidate has the same initial color range. The minimum
+    // Every candidate has the same initial color range. The minimum
     // bucket key n - saturation therefore minimizes the number of feasible colors.
     auto prohibit = [&](NetworKit::node u) {
         graph.forNeighborsOf(

@@ -17,7 +17,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "details/ColoringOrder.hpp"
+#include "coloring/ColoringOrder.hpp"
 
 namespace Koala {
 
@@ -185,7 +185,7 @@ static std::vector<NetworKit::node> priority_order(
     return order;
 }
 
-// Kubale–Jackowski §3.1.1. Count all earlier neighbors and retain original degrees.
+// Count all earlier neighbors and retain original degrees.
 std::vector<NetworKit::node> greedy_largest_first(const NetworKit::Graph &graph) {
     return priority_order(
         graph, [](auto) {}, [](auto, auto, auto &earlier, auto&) { ++earlier; });

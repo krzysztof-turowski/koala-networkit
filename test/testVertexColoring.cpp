@@ -14,10 +14,10 @@
 
 #include "coloring/ChordalVertexColoring.hpp"
 #include "coloring/CographVertexColoring.hpp"
+#include "coloring/ColoringOrder.hpp"
 #include "coloring/ExactVertexColoring.hpp"
 #include "coloring/GreedyVertexColoring.hpp"
 #include "coloring/PerfectGraphVertexColoring.hpp"
-#include "cpp/coloring/details/ColoringOrder.hpp"
 #include "recognition/ChordalGraphRecognition.hpp"
 #include "recognition/CographRecognition.hpp"
 #include "test/helpers.hpp"

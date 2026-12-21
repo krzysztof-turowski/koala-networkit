@@ -7,7 +7,7 @@
 
 #include "coloring/ChordalVertexColoring.hpp"
 
-#include "details/ColoringOrder.hpp"
+#include "coloring/ColoringOrder.hpp"
 
 namespace Koala {
 
