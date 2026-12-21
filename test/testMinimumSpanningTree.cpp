@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <list>
 #include <stdexcept>
 #include <tuple>
@@ -498,6 +499,18 @@ TEST(CrtEstimator, exact_weight_at_small_tolerances) {
         estimate.run(2, eps);
         EXPECT_EQ(estimate.getTreeWeight(), 5);
     }
+}
+
+TEST(CrtEstimator, exact_weight_when_trial_count_exceeds_integer_range) {
+    constexpr auto w = std::numeric_limits<unsigned int>::max();
+    constexpr float eps = std::numeric_limits<float>::denorm_min();
+    NetworKit::Graph G(4, true, false, false);
+    G.addEdge(0, 1, w);
+    G.addEdge(1, 2, w - 1);
+    G.addEdge(2, 3, w - 2);
+    Koala::ChazelleRubinfeldTrevisanMinimumSpanningTree estimate(G);
+    estimate.run(w, eps);
+    EXPECT_EQ(estimate.getTreeWeight(), 3.0 * w - 3);
 }
 
 TEST(CrtEstimator, switches_at_sampling_budget) {

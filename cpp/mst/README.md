@@ -128,12 +128,23 @@ vertices.
 
 When wr ≥ n, the expected O(dn) work of exact KKT fits this budget. This extends the
 large-weight case in §3.2 and avoids overflowing sample counters at tiny tolerances.
-A sum of 64-bit counts of 32-bit integer weights needs at most 96 bits. Including the
-24-bit tolerance significand needs at most 120. The fixed-precision binary accumulator
-holds both exactly. `checked_weight` rejects a rounded answer outside the tolerance.
+The branch test uses r > ⌊(n−1)/w⌋. For w ≥ 2, any r ≥ 2⁶³ selects KKT.
+`sample_count` computes the ceiling in two 32-bit parts so each part fits exactly
+even with binary64 `long double`. The square of a binary32 tolerance is exact at
+that precision. If division rounds to an integer, a fused multiply-add reveals
+which side of that integer the true quotient lies on.
+
+The exact branch accumulates integer weights in `long double`. Each addition must
+recover the edge weight when the previous sum is subtracted. This subtraction is
+exact once the previous sum is at least the edge weight. Smaller sums fit exactly
+because the weights have at most 32 bits. The unit-weight shortcut checks the
+significant bits of n−1 directly. Any rounding here raises `std::range_error`, even
+if the requested tolerance is loose. `checked_weight` separately checks the final
+conversion to `edgeweight` against ε using a fused multiply-add.
 
 In the sampling branch wr < n ≤ 2⁶⁴ and w ≥ 2 imply ε > 2⁻²⁹ and n > 512. The bias and
 fluctuation bounds above leave over εM/8 for rounding. Both sums have nonnegative terms.
-With over 160 significand bits, even 2⁶⁴ additions incur relative error below 2⁻⁹⁵.
-Rounding the individual ratios, threshold means and final result at binary64 precision
-or better uses less than 2⁻⁴⁸ relative error, well within this margin.
+Pairwise summation preserves the draw order and limits each term to at most 63 additions
+within a threshold and 32 across thresholds. Including the ratios, scaling and final
+conversion, fewer than 110 roundings affect any term. At binary64 precision or better
+with round-to-nearest, the relative error is below 2⁻⁴⁵, well within this margin.

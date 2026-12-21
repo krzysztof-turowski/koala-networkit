@@ -208,8 +208,8 @@ class ChazelleRubinfeldTrevisanMinimumSpanningTree final : public MinimumSpannin
      * scan would exceed the sampling budget. Uses exact KKT when
      * w ceil(64 / eps²) >= n and the weight is not already known.
      *
-     * @throws std::range_error if no edgeweight can represent the exact result
-     *         within the requested tolerance.
+     * @throws std::range_error if computing the exact weight would round an integer
+     *         in long double, or converting the exact total to edgeweight exceeds eps.
      *
      * @param w Maximum edge weight. The algorithm assumes weights from {1, ..., w}.
      * @param eps Relative-error bound in (0, 0.5).

@@ -1,11 +1,12 @@
 #include <bit>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
-#include <boost/multiprecision/cpp_bin_float.hpp>
 #include <networkit/auxiliary/Random.hpp>
 
 #include "mst/MinimumSpanningTree.hpp"
@@ -92,12 +93,43 @@ static long double local_beta(
     return static_cast<long double>(budget) / edges;
 }
 
-// A sum of at most 2^64 integer weights needs 96 bits. Its product
-// with a float tolerance needs at most 120. Round only the final answer.
-static NetworKit::edgeweight checked_weight(
-    const boost::multiprecision::cpp_bin_float_50 &weight, float eps) {
+// Compute ceil(a / b) even if long double has only 53 significand bits.
+// For w >= 2, any trial count reaching 2^63 already implies exact KKT.
+static NetworKit::count sample_count(long double a, long double b) {
+    if (a >= 0x1p63L * b) return NetworKit::none;
+    // Split the quotient into 32-bit parts. A division can round onto an
+    // integer from either side, so check the residual before accepting it.
+    auto block = 0x1p32L * b;
+    auto high = std::floor(a / block);
+    if (std::fma(high, block, -a) > 0) --high;
+    auto remainder = std::fmod(a, block);
+    auto low = std::ceil(remainder / b);
+    if (std::fma(low, b, -remainder) < 0) ++low;
+    return (static_cast<NetworKit::count>(high) << 32) + static_cast<NetworKit::count>(low);
+}
+
+// Sum nonnegative estimates in logarithmic depth, keeping the draw order.
+static long double pairwise_sum(
+    NetworKit::count begin, NetworKit::count end, const auto &term) {
+    if (end - begin == 1) return term(begin);
+    auto middle = begin + (end - begin) / 2;
+    auto left = pairwise_sum(begin, middle, term);
+    return left + pairwise_sum(middle, end, term);
+}
+
+static long double add_weight(long double sum, NetworKit::edgeweight weight) {
+    auto next = sum + weight;
+    // Small integer sums are exact. Once sum >= weight, next and sum are
+    // within a factor of two, so their difference is exact (Sterbenz's lemma).
+    if (next - sum != weight) {
+        throw std::range_error("Rounding during MST weight accumulation");
+    }
+    return next;
+}
+
+static NetworKit::edgeweight checked_weight(long double weight, float eps) {
     auto result = static_cast<NetworKit::edgeweight>(weight);
-    if (abs(weight - result) > weight * eps) {
+    if (std::fma(weight, eps, -std::abs(weight - result)) < 0) {
         throw std::range_error("No representable MST weight within the requested tolerance");
     }
     return result;
@@ -129,17 +161,21 @@ void ChazelleRubinfeldTrevisanMinimumSpanningTree::run(unsigned int w, float eps
         throw std::runtime_error("Expected w >= 1 and 0 < eps < 1/2");
     }
     auto n = input.numberOfNodes();
-    auto trials = ceil(boost::multiprecision::cpp_bin_float_50(64) / eps / eps);
+    auto r = sample_count(64, static_cast<long double>(eps) * eps);
     if (n == 1 || w == 1) {
+        if (std::bit_width(n - 1) > std::numeric_limits<long double>::digits +
+                std::countr_zero(n - 1)) {
+            throw std::range_error("Rounding during MST weight conversion to long double");
+        }
         tree_weight = checked_weight(n - 1, eps);
-    } else if (w * trials >= n) {
+    } else if (r > (n - 1) / w) {
         // §3.2. Expected O(d n) exact work fits the sampling budget here.
         // This also covers counters too large for NetworKit::count.
         std::vector<NetworKit::node> vertices;
         const auto edges = collect_edges(input, vertices);
-        boost::multiprecision::cpp_bin_float_50 weight = 0;
+        long double weight = 0;
         for (auto id : KargerKleinTarjanMinimumSpanningTree::solve(edges, vertices)) {
-            weight += edges[id].weight;
+            weight = add_weight(weight, edges[id].weight);
         }
         tree_weight = checked_weight(weight, eps);
     } else {
@@ -154,8 +190,7 @@ void ChazelleRubinfeldTrevisanMinimumSpanningTree::run(unsigned int w, float eps
 
         // Lemma 4. Use one cutoff for all thresholds. Since 3 > ln(16),
         // the chance of missing the top eps/(4w) fraction is below 1/16.
-        auto scale = boost::multiprecision::cpp_bin_float_50(4) * w / eps;
-        auto cap = static_cast<NetworKit::count>(ceil(scale));
+        auto cap = sample_count(4.0L * w, eps);
         NetworKit::count cutoff = 0;
         for (NetworKit::count j = 0; j < 3 * cap; ++j) {
             cutoff = std::max(cutoff, input.degree(draw()));
@@ -163,16 +198,13 @@ void ChazelleRubinfeldTrevisanMinimumSpanningTree::run(unsigned int w, float eps
 
         // Claim 5 and Fig. 2. Theorem 6 bounds the variance of the sum,
         // so each threshold uses the same number of fresh roots.
-        auto r = static_cast<NetworKit::count>(trials);
-        boost::multiprecision::cpp_bin_float_50 weight = n - w;
-        for (unsigned int i = 1; i < w; ++i) {
-            boost::multiprecision::cpp_bin_float_50 sum = 0;
-            for (NetworKit::count j = 0; j < r; ++j) {
-                sum += local_beta(input, draw(), i, cap, cutoff);
-            }
-            weight += static_cast<long double>(n * sum / (2 * r));
-        }
-        tree_weight = static_cast<NetworKit::edgeweight>(weight);
+        auto components = pairwise_sum(1, w, [&](unsigned int i) {
+            auto sum = pairwise_sum(0, r, [&](auto) {
+                return local_beta(input, draw(), i, cap, cutoff);
+            });
+            return n * sum / (2 * r);
+        });
+        tree_weight = static_cast<NetworKit::edgeweight>((n - w) + components);
     }
     hasRun = true;
 }
