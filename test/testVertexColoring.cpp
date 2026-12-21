@@ -558,26 +558,55 @@ TEST(VertexColoring, feasible_colors_after_rewind) {
     verify_coloring(G, steps, 2);
 }
 
-TEST(VertexColoring, brelaz_uses_both_bounds_from_the_larger_initial_clique) {
-    // DSATUR has a two-vertex prefix and three colors. Smallest-last has a
-    // three-vertex prefix and four colors, so the latter must be enumerated.
-    auto G = build_graph(
-        7, {{0, 1}, {2, 3}, {0, 4}, {1, 4}, {3, 4}, {1, 5}, {2, 5}, {3, 5},
-            {0, 6}, {2, 6}, {5, 6}}, false);
+TEST(VertexColoring, brelaz_continues_dsatur_from_the_selected_clique) {
     class CheckedBrelaz : public Koala::BrelazEnumerationVertexColoring {
      public:
         using BrelazEnumerationVertexColoring::BrelazEnumerationVertexColoring;
 
-        /** The two initial orders lead to the same optimum, so check the order itself. */
-        void verifyOrder() const {
-            EXPECT_EQ(order, (std::vector<NetworKit::node>{0, 1, 4, 3, 5, 2, 6}));
-            EXPECT_EQ(colors.size(), graph.upperNodeIdBound());
+        /** Check the completed order and whether its bounds require enumeration. */
+        void verify(
+            const std::vector<NetworKit::node> &expected_order,
+            NetworKit::count optimum, bool search) {
+            run();
+            EXPECT_EQ(order, expected_order);
+            // On a fresh instance, only initialize() allocates the search colors.
+            EXPECT_EQ(!colors.empty(), search);
+            verify_coloring(graph, *this, optimum);
         }
     };
-    CheckedBrelaz algorithm(G);
-    algorithm.run();
-    algorithm.verifyOrder();
-    verify_coloring(G, algorithm, 3);
+
+    // Smallest-last wins with 0,1,4. Vertices 3,5,6 tie on saturation, but 5
+    // has three uncolored neighbors. Choosing it next reduces four colors to three.
+    auto G = build_graph(
+        7, {{0, 1}, {2, 3}, {0, 4}, {1, 4}, {3, 4}, {1, 5}, {2, 5}, {3, 5},
+            {0, 6}, {2, 6}, {5, 6}}, false);
+    CheckedBrelaz(G).verify({0, 1, 4, 5, 3, 2, 6}, 3, false);
+
+    // The four-vertex clique survives, but continuing DSATUR needs five colors.
+    G = build_graph(
+        8, {{0, 1}, {0, 2}, {0, 4}, {0, 6}, {0, 7}, {1, 3}, {1, 6}, {1, 7},
+            {2, 4}, {2, 5}, {2, 6}, {3, 4}, {3, 5}, {3, 6}, {3, 7}, {4, 5},
+            {4, 7}, {5, 7}, {6, 7}}, false);
+    CheckedBrelaz(G).verify({0, 1, 6, 7, 3, 2, 4, 5}, 4, true);
+
+    // Equal clique sizes favor the four-color smallest-last trial. DSATUR
+    // extends its clique 0,1,8 with 6, certifying the optimum immediately.
+    G = build_graph(
+        10, {{0, 1}, {0, 2}, {0, 4}, {0, 6}, {0, 7}, {0, 8}, {1, 5}, {1, 6},
+             {1, 8}, {1, 9}, {2, 3}, {2, 4}, {2, 6}, {2, 8}, {2, 9}, {3, 4},
+             {3, 6}, {4, 5}, {4, 7}, {4, 9}, {5, 7}, {5, 8}, {5, 9}, {6, 7},
+             {6, 8}, {7, 9}, {8, 9}}, false);
+    CheckedBrelaz(G).verify({0, 1, 8, 6, 2, 4, 7, 3, 5, 9}, 4, false);
+}
+
+TEST(VertexColoring, brelaz_seed_can_leave_saturated_vertices_with_no_uncolored_neighbors) {
+    auto G = build_graph(7, {{1, 2}, {1, 3}, {2, 3}, {1, 4}, {4, 5}}, false);
+    G.removeNode(0);
+    const std::array<NetworKit::node, 2> seed{1, 2};
+    std::vector<NetworKit::node> order;
+    const auto colors = Koala::dsatur(G, order, seed);
+    EXPECT_EQ(order, (std::vector<NetworKit::node>{1, 2, 3, 4, 5, 6}));
+    EXPECT_EQ(colors[3], 3u);
 }
 
 TEST(VertexColoring, christofides_preserves_unused_predecessors) {

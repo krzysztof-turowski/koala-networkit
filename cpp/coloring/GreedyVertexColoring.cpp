@@ -8,6 +8,7 @@
 #include "coloring/GreedyVertexColoring.hpp"
 
 #include <bit>
+#include <span>
 
 #include <algorithm>
 #include <iterator>
@@ -167,7 +168,8 @@ void SmallestLastVertexColoring::run() {
 // Only the selection and neighbor updates depend on the ordering rule.
 template <class Select, class Update>
 static std::vector<NetworKit::node> priority_order(
-    const NetworKit::Graph &graph, Select &&select, Update &&update) {
+    const NetworKit::Graph &graph, Select &&select, Update &&update,
+    std::span<const NetworKit::node> seed = {}) {
     const auto n = graph.numberOfNodes();
     const auto bound = graph.upperNodeIdBound();
     std::vector<NetworKit::count> score(bound), degree(bound);
@@ -180,9 +182,36 @@ static std::vector<NetworKit::node> priority_order(
     // O(B + min(n², m log n)) time. Isolates follow all positive-degree vertices.
     const bool scan = graph.numberOfEdges() / (n + 1) > n / std::bit_width(n + 1);
     std::set<std::tuple<NetworKit::count, NetworKit::count, NetworKit::node>> queue;
+    auto place = [&](NetworKit::node u, bool queued) {
+        order.push_back(u);
+        placed[u] = true;
+        select(u);
+        graph.forNeighborsOf(u, [&](NetworKit::node v) {
+            if (placed[v]) {
+                return;
+            }
+            if (queued) {
+                queue.erase(priority(v));
+            }
+            update(u, v, score[v], degree[v]);
+            if (queued) {
+                queue.insert(priority(v));
+            }
+        });
+    };
     for (auto u : graph.nodeRange()) {
         degree[u] = graph.degree(u);
-        if (!degree[u]) {
+    }
+    // Build priorities only after the clique has updated all remaining vertices.
+    for (auto u : seed) {
+        place(u, false);
+    }
+    for (auto u : graph.nodeRange()) {
+        if (placed[u]) {
+            continue;
+        }
+        // A vertex with zero residual degree can still have positive saturation.
+        if (!graph.degree(u)) {
             isolated.push_back(u);
         } else if (scan) {
             active.push_back(u);
@@ -202,21 +231,7 @@ static std::vector<NetworKit::node> priority_order(
             u = NetworKit::none - std::get<2>(*it);
             queue.erase(it);
         }
-        order.push_back(u);
-        placed[u] = true;
-        select(u);
-        graph.forNeighborsOf(u, [&](NetworKit::node v) {
-            if (placed[v]) {
-                return;
-            }
-            if (!scan) {
-                queue.erase(priority(v));
-            }
-            update(u, v, score[v], degree[v]);
-            if (!scan) {
-                queue.insert(priority(v));
-            }
-        });
+        place(u, !scan);
     }
     for (auto u : isolated) {
         select(u);
@@ -233,7 +248,8 @@ std::vector<NetworKit::node> greedy_largest_first(const NetworKit::Graph &graph)
 
 // Brélaz §1. Count distinct colors and use degree in the uncolored subgraph.
 std::vector<NetworKit::count> dsatur(
-    const NetworKit::Graph &graph, std::vector<NetworKit::node> &order) {
+    const NetworKit::Graph &graph, std::vector<NetworKit::node> &order,
+    std::span<const NetworKit::node> seed) {
     std::vector<NetworKit::count> colors(graph.upperNodeIdBound());
     std::vector<NetworKit::node> seen(graph.numberOfNodes() + 1, NetworKit::none);
     NeighborColors adjacent(graph.upperNodeIdBound());
@@ -242,7 +258,7 @@ std::vector<NetworKit::count> dsatur(
         [&](auto u, auto v, auto &saturation, auto &degree) {
             saturation += adjacent.insert(v, colors[u]);
             --degree;
-        });
+        }, seed);
     return colors;
 }
 

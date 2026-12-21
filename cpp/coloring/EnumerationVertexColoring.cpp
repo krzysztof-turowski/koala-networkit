@@ -5,6 +5,8 @@
  *   Author: Zofia Glapa (zofia.glapa@student.uj.edu.pl)
  */
 
+#include <span>
+
 #include <algorithm>
 #include <cassert>
 #include <tuple>
@@ -191,20 +193,19 @@ static std::pair<NetworKit::count, NetworKit::count> coloring_bounds(
     return {clique, upper};
 }
 
-// Brélaz §2, step 1. Both bounds must belong to the chosen ordering.
+// Brélaz §1, p. 252. Start DSATUR with the larger of the two initial cliques.
+// Break ties by fewer trial colors, then favor the ordinary DSATUR order.
 static std::vector<NetworKit::count> matula_dsatur(
     const NetworKit::Graph &graph, std::vector<NetworKit::node> &order,
     NetworKit::count &clique, NetworKit::count &bound) {
     auto initial = dsatur(graph, order);
-    auto matula = smallest_last(graph);
-    auto other = first_fit(graph, matula);
+    const auto matula = smallest_last(graph);
     std::tie(clique, bound) = coloring_bounds(order, initial);
-    const auto [other_size, other_bound] = coloring_bounds(matula, other);
+    const auto [other_size, other_bound] = coloring_bounds(matula, first_fit(graph, matula));
     if (other_size > clique || (other_size == clique && other_bound < bound)) {
-        order = std::move(matula);
-        initial = std::move(other);
-        clique = other_size;
-        bound = other_bound;
+        initial = dsatur(graph, order, std::span(matula).first(other_size));
+        // §2, step 1. The continuation can extend the clique or change the color count.
+        std::tie(clique, bound) = coloring_bounds(order, initial);
     }
     return initial;
 }
