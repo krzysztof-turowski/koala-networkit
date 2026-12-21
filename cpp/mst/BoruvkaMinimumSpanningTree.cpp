@@ -5,15 +5,17 @@
 namespace Koala {
 
 void BoruvkaMinimumSpanningTree::iterate(
-    Minor &G, std::vector<NetworKit::edgeid> &forest, NetworKit::count steps) {
-    for (NetworKit::count i = 0; i < steps && !G.edges.empty(); ++i) step(G, forest);
+    NetworKit::count &n, std::vector<Edge> &edges, std::vector<NetworKit::edgeid> &forest,
+    NetworKit::count steps) {
+    for (NetworKit::count i = 0; i < steps && !edges.empty(); ++i) step(n, edges, forest);
 }
 
 void BoruvkaMinimumSpanningTree::run() {
-    run_exact([](const Minor &original) {
-        auto G = original;
+    run_exact([](const auto &original, const auto &vertices) {
+        NetworKit::count n = vertices.size();
+        auto edges = original;
         std::vector<NetworKit::edgeid> forest;
-        iterate(G, forest);
+        iterate(n, edges, forest);
         return forest;
     });
 }

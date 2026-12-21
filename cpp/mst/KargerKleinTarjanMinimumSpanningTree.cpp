@@ -10,53 +10,59 @@ namespace Koala {
 
 // Karger, Klein and Tarjan §3. Only the two contraction rounds and the
 // right child contribute to the answer. Marks are reset only on local IDs.
-std::vector<NetworKit::edgeid> MinimumSpanningTree::Minor::kkt() const {
-    std::vector<bool> mark(edges.size());
-    auto remove_heavy_edges = [&](Minor &G, const std::vector<NetworKit::edgeid> &provisional) {
+std::vector<NetworKit::edgeid> KargerKleinTarjanMinimumSpanningTree::solve(
+    const std::vector<Edge> &original, const std::vector<NetworKit::node> &vertices) {
+    std::vector<bool> mark(original.size());
+    auto remove_heavy_edges = [&](
+        NetworKit::count n, std::vector<Edge> &edges,
+        const std::vector<NetworKit::edgeid> &provisional) {
         // Rebind to the parent, including vertices absent from the sample.
-        Minor forest{G.n, {}};
-        for (const auto& e : G.edges) mark[e.id] = false;
+        std::vector<Edge> forest;
+        for (const auto& e : edges) mark[e.id] = false;
         for (auto id : provisional) mark[id] = true;
-        for (const auto& e : G.edges) {
-            if (mark[e.id]) forest.edges.push_back(e);
+        for (const auto& e : edges) {
+            if (mark[e.id]) forest.push_back(e);
         }
-        auto maxima = forest.path_maxima(G.edges);
+        auto maxima = path_maxima(n, forest, edges);
         std::size_t kept = 0;
-        for (std::size_t i = 0; i < G.edges.size(); ++i) {
-            const auto& e = G.edges[i];
-            if (maxima[i] == NetworKit::none || !(edges[maxima[i]] < e)) {
-                G.edges[kept++] = e;
+        for (std::size_t i = 0; i < edges.size(); ++i) {
+            const auto& e = edges[i];
+            if (maxima[i] == NetworKit::none || !(original[maxima[i]] < e)) {
+                edges[kept++] = e;
             }
         }
-        G.edges.resize(kept);
+        edges.resize(kept);
     };
 
     auto sample_msf = [&](
-        auto &recurse, Minor G, std::vector<NetworKit::edgeid> &answer) -> void {
-        BoruvkaMinimumSpanningTree::iterate(G, answer, 2);
-        if (G.edges.empty()) return;
+        auto &recurse, NetworKit::count n, std::vector<Edge> edges,
+        std::vector<NetworKit::edgeid> &answer) -> void {
+        iterate(n, edges, answer, 2);
+        if (edges.empty()) return;
 
-        Minor sample{G.n, {}};
-        for (const auto& e : G.edges) {
-            if (Aux::Random::integer(1)) sample.edges.push_back(e);
+        std::vector<Edge> sample;
+        for (const auto& e : edges) {
+            if (Aux::Random::integer(1)) sample.push_back(e);
         }
-        sample.drop_isolates();
+        auto sample_n = n;
+        drop_isolates(sample_n, sample);
         std::vector<NetworKit::edgeid> provisional;
-        recurse(recurse, std::move(sample), provisional);
-        remove_heavy_edges(G, provisional);
-        recurse(recurse, std::move(G), answer);
+        recurse(recurse, sample_n, std::move(sample), provisional);
+        remove_heavy_edges(n, edges, provisional);
+        recurse(recurse, n, std::move(edges), answer);
     };
 
-    auto G = *this;
-    G.simplify();
-    G.drop_isolates();
+    NetworKit::count n = vertices.size();
+    auto edges = original;
+    simplify(n, edges);
+    drop_isolates(n, edges);
     std::vector<NetworKit::edgeid> answer;
-    sample_msf(sample_msf, std::move(G), answer);
+    sample_msf(sample_msf, n, std::move(edges), answer);
     return answer;
 }
 
 void KargerKleinTarjanMinimumSpanningTree::run() {
-    run_exact([](const Minor &G) { return G.kkt(); });
+    run_exact(solve);
 }
 
 }  // namespace Koala

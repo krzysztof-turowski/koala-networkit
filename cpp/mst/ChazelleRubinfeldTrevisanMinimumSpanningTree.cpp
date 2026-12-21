@@ -12,55 +12,56 @@
 
 namespace Koala {
 
-// A trial cannot afford a graph-sized visited array. Chaining with a random
-// odd multiply-shift multiplier gives expected O(1) probes for any fixed BFS.
-// Queue order (and thus the search) is independent of collisions.
-class CrtQueue {
-    struct Entry {
-        NetworKit::node vertex;
-        NetworKit::index next;
-    };
-    std::vector<Entry> queue;
-    std::vector<NetworKit::index> first;
-    std::uint64_t multiplier = Aux::Random::integer() | 1;
-
-    std::size_t bucket(NetworKit::node u) const {
-        return (u * multiplier) >> (64 - std::countr_zero(first.size()));
-    }
-
- public:
-    CrtQueue() : first(4, NetworKit::none) {}
-
-    NetworKit::node operator[](std::size_t i) const { return queue[i].vertex; }
-    std::size_t size() const { return queue.size(); }
-
-    NetworKit::index position(NetworKit::node u) const {
-        for (auto i = first[bucket(u)]; i != NetworKit::none; i = queue[i].next) {
-            if (queue[i].vertex == u) return i;
-        }
-        return NetworKit::none;
-    }
-
-    void push(NetworKit::node u) {
-        if (queue.size() == first.size()) {
-            first.assign(2 * first.size(), NetworKit::none);
-            for (std::size_t i = 0; i < queue.size(); ++i) {
-                auto& head = first[bucket(queue[i].vertex)];
-                queue[i].next = head;
-                head = i;
-            }
-        }
-        auto& head = first[bucket(u)];
-        queue.push_back({u, head});
-        head = queue.size() - 1;
-    }
-};
-
 static long double local_beta(
     const NetworKit::Graph &G, NetworKit::node root, unsigned int threshold,
     NetworKit::count cap, NetworKit::count cutoff) {
     if (cap <= 1 || G.degree(root) > cutoff) return 0;
     if (!G.degree(root)) return 2;
+
+    // A trial cannot afford a graph-sized visited array. Chaining with a random
+    // odd multiply-shift multiplier gives expected O(1) probes for any fixed BFS.
+    // Queue order (and thus the search) is independent of collisions.
+    class CrtQueue {
+        struct Entry {
+            NetworKit::node vertex;
+            NetworKit::index next;
+        };
+        std::vector<Entry> queue;
+        std::vector<NetworKit::index> first;
+        std::uint64_t multiplier = Aux::Random::integer() | 1;
+
+        std::size_t bucket(NetworKit::node u) const {
+            return (u * multiplier) >> (64 - std::countr_zero(first.size()));
+        }
+
+     public:
+        CrtQueue() : first(4, NetworKit::none) {}
+
+        NetworKit::node operator[](std::size_t i) const { return queue[i].vertex; }
+        std::size_t size() const { return queue.size(); }
+
+        NetworKit::index position(NetworKit::node u) const {
+            for (auto i = first[bucket(u)]; i != NetworKit::none; i = queue[i].next) {
+                if (queue[i].vertex == u) return i;
+            }
+            return NetworKit::none;
+        }
+
+        void push(NetworKit::node u) {
+            if (queue.size() == first.size()) {
+                first.assign(2 * first.size(), NetworKit::none);
+                for (std::size_t i = 0; i < queue.size(); ++i) {
+                    auto& head = first[bucket(queue[i].vertex)];
+                    queue[i].next = head;
+                    head = i;
+                }
+            }
+            auto& head = first[bucket(u)];
+            queue.push_back({u, head});
+            head = queue.size() - 1;
+        }
+    };
+
     CrtQueue queue;
     queue.push(root);
     NetworKit::count budget = 0, edges = 0;
@@ -134,9 +135,12 @@ void ChazelleRubinfeldTrevisanMinimumSpanningTree::run(unsigned int w, float eps
     } else if (w * trials >= n) {
         // §3.2. Expected O(d n) exact work fits the sampling budget here.
         // This also covers counters too large for NetworKit::count.
-        auto G = Minor::from_graph(input);
+        std::vector<NetworKit::node> vertices;
+        const auto edges = collect_edges(input, vertices);
         boost::multiprecision::cpp_bin_float_50 weight = 0;
-        for (auto id : G.kkt()) weight += G.edges[id].weight;
+        for (auto id : KargerKleinTarjanMinimumSpanningTree::solve(edges, vertices)) {
+            weight += edges[id].weight;
+        }
         tree_weight = checked_weight(weight, eps);
     } else {
         std::vector<NetworKit::node> live;

@@ -8,6 +8,7 @@
 #pragma once
 
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <networkit/base/Algorithm.hpp>
@@ -49,7 +50,7 @@ class MinimumSpanningTree : public NetworKit::Algorithm {
     NetworKit::Graph graph, tree;
     void initialize();
 
-    // Minor endpoints change under contraction. Original IDs break weight ties
+    // Endpoints change under contraction. Original IDs break weight ties
     // and identify output edges independently of the input graph's indexing.
     struct Edge {
         NetworKit::node u, v;
@@ -61,25 +62,21 @@ class MinimumSpanningTree : public NetworKit::Algorithm {
         }
     };
 
-    struct Minor {
-        NetworKit::count n = 0;
-        std::vector<Edge> edges;
-
-        void simplify();
-        void drop_isolates();
-        std::vector<Minor> split() const;
-        std::vector<NetworKit::edgeid> path_maxima(const std::vector<Edge> &queries) const;
-
-        static Minor from_graph(const NetworKit::Graph &G);
-        std::vector<NetworKit::edgeid> kkt() const;
-    };
-
     struct Components;
-    void run_exact(std::vector<NetworKit::edgeid> (*solve)(const Minor&));
+    static std::vector<Edge> collect_edges(
+        const NetworKit::Graph &G, std::vector<NetworKit::node> &vertices);
+    static std::vector<std::pair<NetworKit::count, std::vector<Edge>>> split(
+        NetworKit::count n, const std::vector<Edge> &edges);
+    static std::vector<NetworKit::edgeid> path_maxima(
+        NetworKit::count n, const std::vector<Edge> &forest, const std::vector<Edge> &queries);
+    void run_exact(
+        std::vector<NetworKit::edgeid> (*solve)(
+            const std::vector<Edge>&, const std::vector<NetworKit::node>&));
 
  private:
-    struct Input;
-    class BranchingTree;
+    static void solve_tree(
+        NetworKit::count n, std::vector<Edge> edges, const std::vector<Edge> &batch,
+        std::vector<NetworKit::edgeid> &result);
 
     friend class ChazelleRubinfeldTrevisanMinimumSpanningTree;
     MinimumSpanningTree() = default;
@@ -143,16 +140,21 @@ class BoruvkaMinimumSpanningTree : public MinimumSpanningTree {
     void run() override;
 
  protected:
+    static void simplify(NetworKit::count n, std::vector<Edge> &edges);
+    static void drop_isolates(NetworKit::count &n, std::vector<Edge> &edges);
+
     /** Append the chosen original edge IDs and contract one round in place. */
-    static void step(Minor &G, std::vector<NetworKit::edgeid> &forest);
+    static void step(
+        NetworKit::count &n, std::vector<Edge> &edges, std::vector<NetworKit::edgeid> &forest);
 
     /** Perform at most steps rounds, stopping when no edges remain. */
     static void iterate(
-        Minor &G, std::vector<NetworKit::edgeid> &forest, NetworKit::count steps = NetworKit::none);
+        NetworKit::count &n, std::vector<Edge> &edges, std::vector<NetworKit::edgeid> &forest,
+        NetworKit::count steps = NetworKit::none);
 
  private:
     // King's reduction needs the choices and component labels before contraction.
-    static void step(Minor &G, const auto &record);
+    static void step(NetworKit::count &n, std::vector<Edge> &edges, const auto &record);
 };
 
 /**
@@ -165,6 +167,8 @@ class BoruvkaMinimumSpanningTree : public MinimumSpanningTree {
  * @see https://doi.org/10.1145/201019.201022
  */
 class KargerKleinTarjanMinimumSpanningTree final : public BoruvkaMinimumSpanningTree {
+    friend class ChazelleRubinfeldTrevisanMinimumSpanningTree;
+
  public:
     using BoruvkaMinimumSpanningTree::BoruvkaMinimumSpanningTree;
 
@@ -172,6 +176,10 @@ class KargerKleinTarjanMinimumSpanningTree final : public BoruvkaMinimumSpanning
      * Execute the Karger-Klein-Tarjan randomized minimum spanning tree algorithm.
      */
     void run() override;
+
+ private:
+    static std::vector<NetworKit::edgeid> solve(
+        const std::vector<Edge> &original, const std::vector<NetworKit::node> &vertices);
 };
 
 /**
@@ -250,7 +258,9 @@ class Chazelle2000MinimumSpanningTree final : public MinimumSpanningTree {
     void run() override;
 
  private:
-    class Schedule;
+    static auto build_hierarchy(
+        NetworKit::count n, const std::vector<Edge> &edges, NetworKit::count height,
+        const auto &target, std::vector<NetworKit::edgeid> &retained);
 };
 
 }  // namespace Koala

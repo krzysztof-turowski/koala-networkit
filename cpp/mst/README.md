@@ -4,16 +4,19 @@ The public entry points are in [MinimumSpanningTree.hpp](../../include/mst/Minim
 Each algorithm's `run()` lives in a source file named after its class.
 [MinimumSpanningTree.cpp](MinimumSpanningTree.cpp) contains the shared graph operations,
 component labeling and Hagerup verification. The exact algorithms call `run_exact`, which
-maps the input vertices to dense IDs, runs the solver and writes the selected edges back
-with their original endpoints. [The MST tests](../../test/testMinimumSpanningTree.cpp)
+passes the solver an edge list with dense endpoints and a separate list of original vertex
+IDs. It uses the latter to restore the endpoints of selected edges.
+[The MST tests](../../test/testMinimumSpanningTree.cpp)
 exercise the public algorithms and verify the resulting forests with `check()`.
 
 ## Contraction and verification
 
 [MinimumSpanningTree.cpp](MinimumSpanningTree.cpp) assigns a dense, immutable ID to each
-nonloop input edge. The ID breaks weight ties throughout construction. Each minor renumbers
-only its vertices. Reading the input and writing the result cost O(U + m) time and space,
-where U is the upper node ID bound. No arrays depend on the input's edge ID bound.
+nonloop input edge. The ID breaks weight ties throughout construction. Each contraction
+updates a vertex count and an edge vector. Only the vertices are renumbered, so every
+selected ID still indexes the original input. Reading the input and writing the result
+cost O(U + m) time and space, where U is the upper node ID bound. No arrays depend on
+the input's edge ID bound.
 
 * In a Borůvka round, a strict cheapest choice at each active vertex rules out cycles of
   length greater than two in the directed choices. Scanning the edges once commits a mutual
@@ -33,7 +36,9 @@ where U is the upper node ID bound. No arrays depend on the input's edge ID boun
   [OptimalLCA](../../include/structures/lca/OptimalLCA.hpp), half-logarithmic blocks for
   an Euler tour of length L cost O(sqrt(L) log² L) for all shapes and O(L) for the sparse
   table over block minima. Each query splits at its LCA in constant time.
-  Hagerup §§3–4 apply to each resulting full branching tree. The depth masks fit in a word,
+  `solve_tree` numbers parents after their children. A forward pass therefore propagates
+  the depth masks bottom-up, removing each parent's depth as in Hagerup §3. The subsequent
+  traversal answers the queries on the full branching tree. The depth masks fit in a word,
   the median table has at most twice as many entries as leaves, and Komlós's bound on the
   binary searches gives linear total work. Deleting the smallest and largest set bits
   preserves the upper median. This gives one table lookup per mask during preprocessing.
@@ -51,11 +56,13 @@ where U is the upper node ID bound. No arrays depend on the input's edge ID boun
 ## Deterministic construction
 
 [Chazelle (2000)](Chazelle2000MinimumSpanningTree.cpp) implements §§2–5 using RAM indices for
-records and the saturated schedule, with comparisons alone on weights. The original paper
-also gives a pointer-machine implementation. Here c = 16, so 8/c = 1/2 and the initial
-rounds reduce the vertex count by at least 2^16 whenever a hierarchy is needed.
+records and the saturated schedule, with comparisons alone on weights. Each `run()`
+builds the table S and allocates the edge marks once for all recursive calls to `msf`.
+The original paper also gives a pointer-machine implementation. Here c = 16, so
+8/c = 1/2 and the initial rounds reduce the vertex count by at least 2^16 whenever
+a hierarchy is needed.
 
-* `ActivePath` exposes a missing parent at retraction. The paper gives a target for
+* `build_hierarchy` exposes a missing parent at retraction. The paper gives a target for
   height one and above and describes the increasing path on p. 1038. To reconcile these,
   a new leaf stays visible through the next fusion decision. If no fusion applies, the
   leaf retracts before its parent can extend. The border minimum is then recomputed.
@@ -63,15 +70,18 @@ rounds reduce the vertex count by at least 2^16 whenever a hierarchy is needed.
   cheapest working link resolves that cut directly, as in the final fusion of the example.
   Other unfinished frames are sealed from the deepest upward.
 * `seal` assigns a new local vertex on retraction and reuses the bridge endpoint on fusion.
-  Moving a list of crossing links preserves its minimum. Each original vertex changes owner
-  O(d) times. Incident edges share that owner record.
+  Crossing links point to the original border records. Their working prices freeze on
+  admission, and the earlier endpoint stays in its frame until all later frames are sealed.
+  Moving a list of links preserves its minimum. Each original vertex changes owner O(d) times.
+  Only border edges can become bad (§1.2), so `seal` can emit each local graph C_z minus B
+  directly. A fusion contributes its designated bridge to F only when that bridge is good.
 * `collapse` follows the order on pp. 1035–1037. `mark_bad_border` snapshots corrupted
   source entries before `destroy_and_cluster` drains the specified columns. The pending
   extension participates in this snapshot and retains its saved price. `route_winners`
   distinguishes the two reinsertion cases using each outside vertex's stack of paired
   witnesses. A collapse removes a suffix of the stack and at most one paired group survives
   among the merged frames. Its witness follows its owner through `meld_survivors` and
-  `commit_contraction`. Routing costs constant time per item plus O(d²) per path operation.
+  `seal`. Routing costs constant time per item plus O(d²) per path operation.
 * The shared [SoftHeap](../../include/structures/heap/SoftHeap.hpp) implements the interface
   of §1.3. Handles keep their original keys and share a current price per batch. A batch
   moves by list splicing. At rank k, each full transfer accounts for at least s(k) items
@@ -86,14 +96,16 @@ rounds reduce the vertex count by at least 2^16 whenever a hierarchy is needed.
   count without traversing the batch. [Heap tests](../../test/testHeap.cpp) check prices,
   rates, equal keys, arbitrary deletion, destructive melds and first-raise notifications.
 * Lemmas 4.1–4.2 give at most 4m₀ inserts and m₀/2 + d³n₀ bad edges. Heap operations
-  and bookkeeping thus cost O(m₀ + d²n₀). In `refine`, the local forests use t−1
-  and exclude all bad IDs. The final recursion uses t and restores those IDs with
-  their original endpoints. Lemma 3.1 permits dropping every other edge. The local
+  and bookkeeping thus cost O(m₀ + d²n₀). In step 4, the local calls use t−1 and
+  append their forests to `retained`, which already contains B and the good bridges.
+  Step 5 restricts G₀ to these IDs (F ∪ B) and recurses with t, restoring the original
+  endpoints even for discarded bad edges. Lemma 3.1 permits dropping every other edge. The local
   edge counts sum to at most m₀ minus the bad count and expansions sum to at most dn₀.
   This yields the §5 bound O(t(m + d³(n−1))) including recursive allocations.
   At the top level this gives O(m α(m,n)) on connected input and also bounds peak
-  temporary storage. The hierarchy test starts with a cycle of 2¹⁸ vertices whose
-  cheapest edges pair up in each of the 16 initial rounds, leaving four vertices.
+  temporary storage. The hierarchy tests start with 2¹⁸ vertices whose cheapest edges
+  pair up in each of the 16 initial rounds. The four remaining vertices exercise a
+  cycle and a fusion into an existing parent vertex after a retraction.
 
 ## Weight estimation
 

@@ -419,6 +419,27 @@ TEST(Chazelle2000MinimumSpanningTreeTest, hierarchy_after_initial_contractions) 
     expect_forest<Koala::Chazelle2000MinimumSpanningTree>(G, n - 1, optimum);
 }
 
+TEST(Chazelle2000MinimumSpanningTreeTest, fusion_after_retraction) {
+    // The first 16 rounds contract each block. In the remaining graph the
+    // decreasing costs 4, 2 cause a retraction. The next cost 3 fuses block
+    // two into block one, leaving the heavier chord to block zero in the minor.
+    constexpr NetworKit::count block = 1u << 16;
+    NetworKit::Graph G(4 * block, true, false, false);
+    double optimum = 0;
+    for (NetworKit::node i = 1; i < G.numberOfNodes(); ++i) {
+        if (i % block == 0) continue;
+        double w = i & -i;
+        G.addEdge(i - 1, i, w);
+        optimum += w;
+    }
+    G.addEdge(0, block, 4 * block);
+    G.addEdge(block, 2 * block, 2 * block);
+    G.addEdge(2 * block, 3 * block, 3 * block);
+    G.addEdge(0, 2 * block, 5 * block);
+    expect_forest<Koala::Chazelle2000MinimumSpanningTree>(
+        G, G.numberOfNodes() - 1, optimum + 9 * block);
+}
+
 TEST(Chazelle2000MinimumSpanningTreeTest, paths_with_heavy_chords) {
     constexpr NetworKit::count n = 1025;
     for (int sign : {-1, 1}) {
